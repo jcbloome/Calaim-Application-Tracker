@@ -225,7 +225,7 @@ export default function KaiserSdsClaimsPage() {
       title: '837P downloaded',
       description: `${built.included} claim${built.included === 1 ? '' : 's'}${
         built.skipped.length ? `, ${built.skipped.length} skipped` : ''
-      }. Upload this `.edi` manually in the Smart Data Solutions claims portal (Sender/Receiver IDs not required yet).`,
+      }. Upload this .edi file manually in the Smart Data Solutions claims portal (Sender/Receiver IDs not required yet).`,
     });
 
     setIsLogging(true);
