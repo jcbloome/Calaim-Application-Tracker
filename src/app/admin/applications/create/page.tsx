@@ -2638,9 +2638,52 @@ export default function CreateApplicationPage() {
     } catch {
       createAppExcludedKeys = new Set();
     }
+    // Members we declined (ILS notified) drop out of the picker on refresh.
+    const declinedKeys = new Set<string>();
+    try {
+      if (firestore) {
+        const declinedSnap = await getDocs(collection(firestore, ILS_MIF_DECLINED_COLLECTION));
+        declinedSnap.forEach((docSnap) => {
+          const data = docSnap.data() as any;
+          if (docSnap.id) declinedKeys.add(docSnap.id);
+          const dk = String(data.dedupeKey || '').trim();
+          if (dk) declinedKeys.add(dk);
+          const keyFromFields = buildIlsMifDedupeKey({
+            clientId2: String(data.clientId2 || ''),
+            memberMrn: String(data.memberMrn || ''),
+            memberMediCalNum: String(data.memberMediCalNum || ''),
+            memberFirstName: String(data.memberFirstName || ''),
+            memberLastName: String(data.memberLastName || ''),
+            memberDob: String(data.memberDob || ''),
+            memberAddress: '',
+            memberZip: '',
+            authorizationNumberT2038: '',
+          })
+            .replace(/[\/#?[\]]/g, '_')
+            .slice(0, 700);
+          if (keyFromFields) declinedKeys.add(keyFromFields);
+        });
+      }
+    } catch {
+      declinedKeys.clear();
+    }
     const visibleRows = annotatedRows.filter((row) => {
       const key = getIlsRowCreateAppDedupeKey(row);
-      return !(key && createAppExcludedKeys.has(key));
+      if (key && createAppExcludedKeys.has(key)) return false;
+      if (ilsDecisionLogByRowId[row.rowId]?.choice === 'decline') return false;
+      const rowKey = buildIlsMifDedupeKey(row)
+        .replace(/[\/#?[\]]/g, '_')
+        .slice(0, 700);
+      const isDeclined =
+        (key && declinedKeys.has(key)) || (rowKey && declinedKeys.has(rowKey)) || declinedKeys.has(row.rowId);
+      if (
+        isDeclined &&
+        (isIlsServedCounty(row.memberCounty) ||
+          isIlsServedCounty(findCountyByCity(String(row.memberCity || '').trim())))
+      ) {
+        return true;
+      }
+      return !isDeclined;
     });
     setIlsImportRows(visibleRows);
     setIlsImportSelected((prev) => {
@@ -3367,11 +3410,21 @@ export default function CreateApplicationPage() {
         }
       }
       setPendingIlsDecisionDraft(null);
+      // Declined + ILS notified: remove from the spreadsheet picker right away (no manual refresh needed).
+      if (draft.choice === 'decline' && !isSingleAuthForm) {
+        setIlsImportRows((prev) => prev.filter((row) => row.rowId !== draft.rowId));
+        setIlsImportSelected((prev) => {
+          const next = { ...prev };
+          delete next[draft.rowId];
+          return next;
+        });
+        setPickedIlsRowId((prev) => (prev === draft.rowId ? '' : prev));
+      }
       toast({
         title: draft.choice === 'accept' ? 'Accepted update sent' : 'Declined update sent',
         description:
           draft.choice === 'decline'
-            ? `${draft.memberName} (${draft.memberCounty || 'County N/A'}) was emailed to ILS and will show as Denied on MIF consolidator monthly updates.`
+            ? `${draft.memberName} (${draft.memberCounty || 'County N/A'}) was emailed to ILS, removed from this picker, and will show as Denied on MIF consolidator monthly updates.`
             : `${draft.memberName} (${draft.memberCounty || 'County N/A'}) was logged and emailed to ILS recipients.`,
       });
     } catch (error: any) {
@@ -4232,7 +4285,7 @@ export default function CreateApplicationPage() {
         toast({
           title: isKaiserAuthReceived ? "Created" : "Application Created",
           description: isKaiserAuthReceived
-            ? `Application created for ${memberData.memberFirstName} ${memberData.memberLastName}. Redirecting to Application Pathway for eligibility checks.`
+            ? `Application created for ${memberData.memberFirstName} ${memberData.memberLastName}. Open Application Pathway for eligibility checks, or stay here to create more.`
             : `Application created for ${memberData.memberFirstName} ${memberData.memberLastName}. Redirecting to CS Summary form.`,
           action: (
             <ToastAction
@@ -4297,7 +4350,23 @@ export default function CreateApplicationPage() {
         }
       }
       setIntroEmailDraft(null);
-      const shouldSkipNavigate = options?.skipNavigate ?? false;
+      let shouldSkipNavigate = options?.skipNavigate ?? false;
+      if (!shouldSkipNavigate && isKaiserAuthReceived) {
+        // Let staff keep creating more skeletons before leaving this page.
+        const goToPathway = await appConfirm({
+          title: 'Skeleton application created',
+          description: `Go to Application Pathway for ${memberName}, or stay on this page to create more skeleton applications?`,
+          confirmText: 'Go to Application Pathway',
+          cancelText: 'Stay on this page',
+        });
+        if (!goToPathway) {
+          shouldSkipNavigate = true;
+          toast({
+            title: 'Staying on Create Application',
+            description: `${memberName} was created. Pick the next member to continue.`,
+          });
+        }
+      }
       if (!shouldSkipNavigate) {
         navigateWithHardFallback(nextTarget);
       }

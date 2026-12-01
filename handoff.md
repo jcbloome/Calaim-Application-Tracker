@@ -19,6 +19,20 @@
 
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
+- **Application Pathway — Back to Create Application link:** Added a "Back to Create Application" button next to "Back to Applications" in the sticky header (`/admin/applications/create`).
+  - Files: `src/app/admin/applications/[applicationId]/page.tsx`, `handoff.md`. (Uncommitted.)
+
+- **Create Application — post-skeleton prompt:** After creating a Kaiser-auth skeleton (single create from the picker), a dialog asks **Go to Application Pathway** or **Stay on this page** so staff can create more skeletons before leaving. Batch/skipNavigate flows unchanged; success toast no longer says "Redirecting".
+  - Files: `src/app/admin/applications/create/page.tsx`, `handoff.md`. (Uncommitted.)
+
+- **Create Application spreadsheet picker — decline removes member:** After a decline notice is sent to ILS, the member is removed from the spreadsheet member picker immediately (rows, selection, picked row). "Refresh Caspio + MIF Match" now also drops members on the Declined list (and any declined this session); Sacramento/served-county members keep the existing exemption on refresh. Existing refresh buttons (Refresh Caspio + MIF Match / Refresh Consolidated Run) unchanged.
+  - Files: `src/app/admin/applications/create/page.tsx`, `handoff.md`. (Uncommitted.)
+
+- **Rollout fix — SDS claims page build error (commit `f81bd917`):** App Hosting rollout failed on a TypeScript error in `kaiser-sds-claims/page.tsx` (nested backticks inside a template-literal toast description made `built.edi` parse as a property of a string). Removed the inner backticks. `tsc --noEmit` and `next build` compile + type-check pass.
+  - Files: `src/app/admin/tools/kaiser-sds-claims/page.tsx`, `handoff.md`.
+
+- **Commit `b8de2f00`:** Kaiser cover sheet county / In ALW County from Caspio; MIF Not in Caspio = S. CA + Sacramento only.
+
 - **Kaiser ISP cover sheet — In ALW County (Dropdown9 auth / Dropdown21 reauth):** Uses Caspio `In_ALW_County` (accepts Yes/No variants like "Yes - ..."). If blank, derived from Caspio `ALW_Counties` (a county → Yes; "Member Does Not Live in ALW County" → No) so it no longer stays on "Select from drop down". Still placeholder only when both Caspio fields are blank.
   - Files: `src/app/api/forms/kaiser-isp-cover-sheet/template/route.ts`, `handoff.md`. (Uncommitted.)
 

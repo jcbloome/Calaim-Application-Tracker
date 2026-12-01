@@ -10884,6 +10884,9 @@ function ApplicationDetailPageContent() {
             <Button type="button" variant="outline" size="sm" onClick={() => router.push('/admin/applications')}>
               Back to Applications
             </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => router.push('/admin/applications/create')}>
+              Back to Create Application
+            </Button>
           </div>
         </div>
         {inactiveCalaimLabel ? (
