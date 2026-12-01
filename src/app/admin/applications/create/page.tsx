@@ -2445,6 +2445,18 @@ export default function CreateApplicationPage() {
     }, 80);
   };
 
+  // Deep link from the application pathway page: ?focus=not-in-caspio reloads the MIF run and
+  // re-applies the "not in Caspio" picker filter so staff can keep assigning staff / creating skeletons.
+  const focusNotInCaspioHandledRef = useRef(false);
+  useEffect(() => {
+    if (focusNotInCaspioHandledRef.current) return;
+    if (searchParams.get('focus') !== 'not-in-caspio') return;
+    if (!firestore || intakeType !== 'kaiser_auth_received_via_ils') return;
+    focusNotInCaspioHandledRef.current = true;
+    void focusNotInCaspioMembers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, firestore, intakeType]);
+
   const selectOnlyInCaspio = () => {
     setIlsImportSelected((prev) => {
       const next = { ...prev };

@@ -19,6 +19,8 @@
 
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
+- **Pathway page → Not-in-Caspio list link:** `/admin/applications/[applicationId]` header has a new "Back to Not-in-Caspio List" button → `/admin/applications/create?intake=ils_mif&focus=not-in-caspio#create-app-mif-member-picker`. `create/page.tsx` handles `focus=not-in-caspio` once (after Firestore + ILS intake are ready) by calling `focusNotInCaspioMembers()` (reloads latest MIF run, turns on "Show only rows not in Caspio", picks first row, scrolls to the picker). Files: `src/app/admin/applications/[applicationId]/page.tsx`, `src/app/admin/applications/create/page.tsx`. Commit: pending.
+
 - **Quality-of-life batch 1 (CI gates, shared helpers, workflow shortcut, line endings):**
   - **CI / lint gate:** `npm run lint` now scopes to `src/` (`next lint --dir src`) and `deploy.yml` no longer ignores lint errors (`|| true` removed). Fixed the 13 errors that were in `src/` (unused imports/vars in `layout.tsx`, `RealTimeNotifications.tsx`, `kaiser-t2038-claim-audit`, `NotificationSettings.tsx`, `PrintableKaiserReferralForm.tsx`, `kaiser-t2038-connections-claim-submit.ts`, `StaffAssignmentDropdown.tsx`). `functions/` and `scripts/` lint errors are out of scope for the app gate.
   - **CI tests:** `deploy.yml` test step now runs `npm run test:smoke` (previously `npm test --if-present`, which did nothing).

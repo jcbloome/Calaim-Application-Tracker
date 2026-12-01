@@ -10887,6 +10887,16 @@ function ApplicationDetailPageContent() {
             <Button type="button" variant="outline" size="sm" onClick={() => router.push('/admin/applications/create')}>
               Back to Create Application
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                router.push('/admin/applications/create?intake=ils_mif&focus=not-in-caspio#create-app-mif-member-picker')
+              }
+            >
+              Back to Not-in-Caspio List
+            </Button>
           </div>
         </div>
         {inactiveCalaimLabel ? (
