@@ -2416,13 +2416,15 @@ export default function CreateApplicationPage() {
     setNotInCaspioCardActive(true);
   };
 
-  const focusNotInCaspioMembers = async () => {
+  const focusNotInCaspioMembers = async (options?: { forceReload?: boolean }) => {
     setNotInCaspioCardActive(true);
+    // The picker only renders on the "Pull from MIF" path; make sure it is visible.
+    setKaiserIlsPath('pull_from_mif');
     let rows = ilsImportRows;
-    if (rows.length === 0) {
-      rows = await loadNewMembersFromMifMasterList(selectedConsolidatorRunId || undefined, {
-        preferLatest: !selectedConsolidatorRunId,
-      });
+    if (options?.forceReload || rows.length === 0) {
+      // Pull the latest run so the list reflects work done since the last visit
+      // (skeletons created, members declined or removed on other pages).
+      rows = await loadNewMembersFromMifMasterList(undefined, { preferLatest: true });
     }
     setShowOnlyNotInCaspio(true);
     setIlsPickerSearch('');
@@ -2453,7 +2455,7 @@ export default function CreateApplicationPage() {
     if (searchParams.get('focus') !== 'not-in-caspio') return;
     if (!firestore || intakeType !== 'kaiser_auth_received_via_ils') return;
     focusNotInCaspioHandledRef.current = true;
-    void focusNotInCaspioMembers();
+    void focusNotInCaspioMembers({ forceReload: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, firestore, intakeType]);
 
