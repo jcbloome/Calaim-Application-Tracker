@@ -9,7 +9,10 @@
     "lint": "next lint",
     "test:intro-email-sender": "node scripts/test-intro-email-sender.mjs",
     "test:smoke": "tsx src/lib/member-identity.test.ts && tsx src/lib/ils-decision-email.test.ts",
-    "fix-git": "git config --local --unset-all credential.helper"
+    "fix-git": "git config --local --unset-all credential.helper",
+    "typecheck": "tsc --noEmit -p .",
+    "safe-push": "node scripts/safe-push.mjs",
+    "setup-hooks": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "*",

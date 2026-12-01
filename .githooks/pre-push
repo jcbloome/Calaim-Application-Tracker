@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blocks pushes that would fail the App Hosting build (TypeScript errors).
+# Enable once per clone: npm run setup-hooks
+# Bypass in an emergency: git push --no-verify
+echo "[pre-push] Type-checking before push (tsc --noEmit)..."
+if ! npx tsc --noEmit -p . ; then
+  echo ""
+  echo "[pre-push] PUSH BLOCKED: TypeScript errors above would fail the App Hosting rollout."
+  echo "[pre-push] Fix them, or bypass with: git push --no-verify"
+  exit 1
+fi
+echo "[pre-push] Type check passed."
+exit 0

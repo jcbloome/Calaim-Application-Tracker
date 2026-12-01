@@ -57,3 +57,6 @@ service-account_key.json
 # desktop installer artifacts
 public/downloads/
 public/downloads/*.exe
+# local tooling logs
+firebase-debug.log
+push-status.log

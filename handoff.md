@@ -19,6 +19,9 @@
 
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
+- **Push safety / error detection:** `npm run safe-push` = fetch + behind check → `tsc --noEmit` → push → verify `git ls-remote` HEAD equals local, with a clear PUSH OK / PUSH FAILED banner (terminal bell on failure) and `push-status.log`. `.githooks/pre-push` blocks `git push` when TypeScript errors would fail the App Hosting build (enable once per clone: `npm run setup-hooks`; bypass: `--no-verify`). Added `npm run typecheck`; `.gitignore` now ignores `firebase-debug.log` and `push-status.log`. Remote build failures still surface via the existing GitHub Actions `deploy.yml` / App Hosting rollout.
+  - Files: `scripts/safe-push.mjs`, `.githooks/pre-push`, `package.json`, `.gitignore`, `handoff.md`. (Commit `aaac78fc` = previous Create App / pathway changes.)
+
 - **Application Pathway — Back to Create Application link:** Added a "Back to Create Application" button next to "Back to Applications" in the sticky header (`/admin/applications/create`).
   - Files: `src/app/admin/applications/[applicationId]/page.tsx`, `handoff.md`. (Uncommitted.)
 
