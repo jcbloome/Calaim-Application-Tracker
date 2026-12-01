@@ -218,6 +218,7 @@ const adminNavLinks: AdminNavLink[] = [
       { href: '/admin/california-counties', label: 'County Analysis', icon: MapIcon },
       { isDivider: true, label: 'Data & Setup', icon: Database },
       { href: '/admin/tools/datapage-tools', label: 'DataPage Tools', icon: Moon },
+      { href: '/admin/tools/alw-county-quality', label: 'ALW County Quality', icon: MapPin },
       { href: '/admin/tools/rcfe-data', label: 'RCFE Data Management', icon: Building2 },
       { href: '/admin/tools/sw-proximity', label: 'SW Proximity (EFT setup)', icon: Navigation },
     ],

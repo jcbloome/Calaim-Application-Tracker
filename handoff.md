@@ -19,6 +19,12 @@
 
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
+- **QoL item 2 — data-matching consolidation:**
+  - **Shared county rules:** new `src/lib/caspio-county.ts` (`normalizeCountyDisplay`, `countyMatchKey` with the San Juaquin/San Joaquin and "Does Not Live in ALW County" phrasing fixes, `deriveInAlwCountyFromAlwCounties`, `findKaiserCoverCountyOption`). The cover-sheet route (`src/app/api/forms/kaiser-isp-cover-sheet/template/route.ts`) now imports these instead of its own copies. Behavior unchanged.
+  - **Declined / Sacramento exemption:** `isServedCountyForDeclineExemption(county, city)` in `src/lib/ils-create-app-declined.ts`, used at all four places in `create/page.tsx` that repeated the served-county check. The MRN/CIN declined match at skeleton create stays separate on purpose (it's a different rule).
+  - **Admin report:** `/admin/tools/alw-county-quality` (linked from Data & Setup and DataPage Tools) → `GET /api/admin/tools/alw-county-quality` (admin auth, read-only, counts only). Shows blank `ALW_Counties`, "does not live in ALW county", unmatched values to fix in Caspio, blank `In_ALW_County` with a county. Logic in `src/lib/alw-county-quality.ts`.
+  - **Tests:** `src/lib/caspio-county.test.ts`, added to `npm run test:smoke`.
+  - Not done: the ~3,000 blank `ALW_Counties` members are a Caspio data-entry task; the report shows them but does not fill them.
 - **Pathway page → Not-in-Caspio list link:** `/admin/applications/[applicationId]` header has a new "Back to Not-in-Caspio List" button → `/admin/applications/create?intake=ils_mif&focus=not-in-caspio#create-app-mif-member-picker`. `create/page.tsx` handles `focus=not-in-caspio` once (after Firestore + ILS intake are ready) by calling `focusNotInCaspioMembers({ forceReload: true })` (reloads latest MIF run, switches to "Pull from MIF" so the picker is visible, turns on "Show only rows not in Caspio", picks first row, scrolls to the picker). Files: `src/app/admin/applications/[applicationId]/page.tsx`, `src/app/admin/applications/create/page.tsx`. Commit `e47f6eef` (link). Follow-up fix: the deep link previously left the intake path unset, so the picker stayed hidden and the list only appeared after a manual refresh; it now always reloads on arrival.
 
 - **Quality-of-life batch 1 (CI gates, shared helpers, workflow shortcut, line endings):**

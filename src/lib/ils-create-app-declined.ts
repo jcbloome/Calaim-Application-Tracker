@@ -1,4 +1,13 @@
-import { buildIlsMifDedupeKey } from '@/lib/ils-mif-parse';
+import { findCountyByCity } from '@/lib/california-cities';
+import { buildIlsMifDedupeKey, isIlsServedCounty } from '@/lib/ils-mif-parse';
+
+/**
+ * Served counties (Sacramento) are never blocked by an older Northern decline mark.
+ * Pass the member's county and city; the city is resolved to a county when county is blank.
+ */
+export function isServedCountyForDeclineExemption(county: unknown, city?: unknown): boolean {
+  return isIlsServedCounty(county) || isIlsServedCounty(findCountyByCity(String(city ?? '').trim()));
+}
 
 /** Minimal shape of a Firestore QuerySnapshot we need (keeps this module testable). */
 type SnapshotLike = {

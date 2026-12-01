@@ -16,6 +16,11 @@ import path from 'path';
 import { adminDb, getAdminBucket } from '@/firebase-admin';
 import { attachGeneratedFormToApplication } from '@/lib/attach-generated-form-to-application';
 import {
+  countyMatchKey,
+  deriveInAlwCountyFromAlwCounties,
+  normalizeCountyDisplay,
+} from '@/lib/caspio-county';
+import {
   buildKaiserMaxExpenseCalculateScript,
   buildKaiserTierApplyInlineScript,
   buildKaiserTierCalcAcrobatScript,
@@ -448,22 +453,8 @@ function isDropdownFieldLike(field: unknown): field is DropdownFieldLike {
   );
 }
 
-function normalizeCountyForDropdown(value: string): string {
-  const raw = clean(value);
-  if (!raw) return '';
-  return raw.replace(/\s+county$/i, '').trim();
-}
-
-/** Compare county names ignoring punctuation and the template typo San Juaquin ↔ San Joaquin. */
-function countyMatchKey(value: string): string {
-  const key = normalizeCountyForDropdown(value)
-    .toLowerCase()
-    .replace(/juaquin/g, 'joaquin')
-    .replace(/[^a-z]/g, '');
-  // Caspio: "Member Does Not Live in ALW County" vs PDF: "Member does not live in an ALW county".
-  if (/doesnotlive/.test(key) && /alw/.test(key)) return 'memberdoesnotliveinalwcounty';
-  return key;
-}
+// County name rules (San Juaquin typo, "does not live in ALW" phrasing) live in src/lib/caspio-county.ts.
+const normalizeCountyForDropdown = normalizeCountyDisplay;
 
 function findCountyDropdownOption(options: string[], countyValue: string): string | null {
   const wanted = countyMatchKey(countyValue);
@@ -960,7 +951,7 @@ export async function GET(req: NextRequest) {
       else inAlwCounty = '';
     }
     if (!inAlwCounty && alwCountiesRaw) {
-      inAlwCounty = countyMatchKey(alwCountiesRaw) === 'memberdoesnotliveinalwcounty' ? 'No' : 'Yes';
+      inAlwCounty = deriveInAlwCountyFromAlwCounties(alwCountiesRaw);
     }
     if (!alwSubmitted) {
       return new NextResponse(

@@ -204,6 +204,13 @@ const UPDATED_PAGES: UpdatedPage[] = [
     icon: BarChart3,
   },
   {
+    title: 'ALW County Quality',
+    href: '/admin/tools/alw-county-quality',
+    description: 'Caspio ALW_Counties values that do not match the cover-sheet county list, plus blank counts',
+    dataSource: 'members-cache',
+    icon: BarChart3,
+  },
+  {
     title: 'SW Proximity (EFT setup)',
     href: '/admin/tools/sw-proximity',
     description: 'Closest members + SW directory from night caches',

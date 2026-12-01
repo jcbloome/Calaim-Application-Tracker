@@ -1,7 +1,11 @@
 'use client';
 
 import { useHardFallbackNavigation } from '@/hooks/use-hard-fallback-navigation';
-import { buildDeclinedKeySet, buildRemovedKeySet } from '@/lib/ils-create-app-declined';
+import {
+  buildDeclinedKeySet,
+  buildRemovedKeySet,
+  isServedCountyForDeclineExemption,
+} from '@/lib/ils-create-app-declined';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -1037,8 +1041,7 @@ export default function CreateApplicationPage() {
           // Sacramento is served — do not treat older northern-decline marks as create blockers.
           if (
             isDeclined &&
-            (isIlsServedCounty(member.memberCounty) ||
-              isIlsServedCounty(findCountyByCity(String(member.memberCity || '').trim())))
+            isServedCountyForDeclineExemption(member.memberCounty, member.memberCity)
           ) {
             isDeclined = false;
           }
@@ -2183,11 +2186,7 @@ export default function CreateApplicationPage() {
         const skeletonApplicationId = String(data.skeletonApplicationId || '').trim();
         let isDeclined =
           declinedKeys.has(docSnap.id) || (dedupeKey ? declinedKeys.has(dedupeKey) : false);
-        if (
-          isDeclined &&
-          (isIlsServedCounty(data.memberCounty) ||
-            isIlsServedCounty(findCountyByCity(String(data.memberCity || '').trim())))
-        ) {
+        if (isDeclined && isServedCountyForDeclineExemption(data.memberCounty, data.memberCity)) {
           isDeclined = false;
         }
 
@@ -2579,11 +2578,7 @@ export default function CreateApplicationPage() {
         .slice(0, 700);
       const isDeclined =
         (key && declinedKeys.has(key)) || (rowKey && declinedKeys.has(rowKey)) || declinedKeys.has(row.rowId);
-      if (
-        isDeclined &&
-        (isIlsServedCounty(row.memberCounty) ||
-          isIlsServedCounty(findCountyByCity(String(row.memberCity || '').trim())))
-      ) {
+      if (isDeclined && isServedCountyForDeclineExemption(row.memberCounty, row.memberCity)) {
         return true;
       }
       return !isDeclined;
@@ -3603,9 +3598,7 @@ export default function CreateApplicationPage() {
         String(findCountyByCity(formCity) || '').trim();
       if (
         declinedHit &&
-        (isIlsServedCounty(formCounty) ||
-          isIlsServedCounty(declinedMatchCounty) ||
-          isIlsServedCounty(findCountyByCity(formCity)))
+        (isServedCountyForDeclineExemption(formCounty, formCity) || isIlsServedCounty(declinedMatchCounty))
       ) {
         declinedHit = false;
         toast({
