@@ -2369,6 +2369,17 @@ export function isIlsMifRowNotInCaspio(
   return !isIlsMifRowInCaspio(row);
 }
 
+/**
+ * "Not in Caspio" list = Southern California + Sacramento only.
+ * Northern California counties are tracked separately under "Northern not in Caspio".
+ */
+export function isIlsMifRowSouthernNotInCaspio(
+  row: Pick<IlsMifMasterRow, 'mergeStatus' | 'caspioExists' | 'caspioOtherPlanExists' | 'memberCounty'>
+): boolean {
+  if (!isIlsMifRowNotInCaspio(row)) return false;
+  return !isNorthernCounty(row.memberCounty);
+}
+
 /** Matched in Caspio with CalAIM_Status Pending (status fact — not the same as “needs authorize push”). */
 export function isIlsMifRowCaspioCalAimPending(
   row: Pick<IlsMifMasterRow, 'mergeStatus' | 'caspioExists' | 'caspioCalAIMStatus'>

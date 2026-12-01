@@ -712,8 +712,8 @@ export function ConsolidatorWorkflowCard({
               disabled: !hasCheckedCaspio,
               hint: hasCheckedCaspio
                 ? totals.alreadyHaveSkeleton > 0
-                  ? `Create App candidates · ${totals.alreadyHaveSkeleton} already have skeleton · denials are under Northern not in Caspio`
-                  : 'Create App candidates · denials are under Northern not in Caspio'
+                  ? `S. California and Sacramento only · ${totals.alreadyHaveSkeleton} already have skeleton · Northern CA is under Northern not in Caspio`
+                  : 'S. California and Sacramento only · Northern CA is under Northern not in Caspio'
                 : 'Re-check Caspio first',
             }
           )}

@@ -54,7 +54,7 @@ import {
   isIlsMifRowCaspioCalAimPending,
   ilsMifRowPendingAuthAlreadyOnFile,
   isIlsMifRowInCaspio,
-  isIlsMifRowNotInCaspio,
+  isIlsMifRowSouthernNotInCaspio,
   extractMifGeneratedDateKey,
   findMifDateUploadOverlaps,
   formatMifGeneratedDateLabel,
@@ -540,8 +540,13 @@ export default function IlsMifConsolidatorPage() {
             !declinedKeys.has(memberKey(r))
         ).length
       : 0;
+    // S. California + Sacramento only — Northern CA is counted under Northern not in Caspio.
     const createApp = hasCheckedCaspio
-      ? listedRows.filter((r) => isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))).length
+      ? listedRows.filter(
+          (r) =>
+            !isNorthernCounty(r.memberCounty) &&
+            isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))
+        ).length
       : 0;
     const caspio = hasCheckedCaspio
       ? listedRows.filter((r) => r.mergeStatus === 'already_in_caspio').length
@@ -558,7 +563,7 @@ export default function IlsMifConsolidatorPage() {
     // Create App candidates only — denied members belong under Northern not in Caspio / Declined, not here.
     const notInCaspioIncludingSkeleton = hasCheckedCaspio
       ? listedRows.filter(
-          (r) => isIlsMifRowNotInCaspio(r) && !declinedKeys.has(memberKey(r))
+          (r) => isIlsMifRowSouthernNotInCaspio(r) && !declinedKeys.has(memberKey(r))
         ).length
       : 0;
     const notInCaspioAll = notInCaspioIncludingSkeleton;
@@ -641,7 +646,8 @@ export default function IlsMifConsolidatorPage() {
         // Denied members are listed under Northern not in Caspio / Declined — not here.
         if (declinedKeys.has(memberKey(row))) return false;
         // Include Create App candidates and not-in-Caspio rows that already have a skeleton.
-        if (!isIlsMifRowNotInCaspio(row) || row.mergeStatus === 'duplicate_in_batch') return false;
+        // Southern California + Sacramento only; Northern CA stays under Northern not in Caspio.
+        if (!isIlsMifRowSouthernNotInCaspio(row) || row.mergeStatus === 'duplicate_in_batch') return false;
       }
       if (filter === 'caspio') {
         if (!hasCheckedCaspio || row.mergeStatus !== 'already_in_caspio') return false;
@@ -3169,11 +3175,13 @@ export default function IlsMifConsolidatorPage() {
           mifDateLabel: formatMifGeneratedDateLabel(extractMifGeneratedDateKey(fileName)),
         })),
       ]);
-      const createAppReady = finalRows.filter((r) =>
-        isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))
+      const createAppReady = finalRows.filter(
+        (r) =>
+          !isNorthernCounty(r.memberCounty) &&
+          isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))
       ).length;
       const notInCaspioAll = finalRows.filter(
-        (r) => isIlsMifRowNotInCaspio(r) && !declinedKeys.has(memberKey(r))
+        (r) => isIlsMifRowSouthernNotInCaspio(r) && !declinedKeys.has(memberKey(r))
       ).length;
       const inCaspioCount = finalRows.filter((r) => r.mergeStatus === 'already_in_caspio').length;
       const alreadyHaveSkeleton = Math.max(0, notInCaspioAll - createAppReady);

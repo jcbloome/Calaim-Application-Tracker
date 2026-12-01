@@ -19,6 +19,15 @@
 
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
+- **Kaiser ISP cover sheet — In ALW County (Dropdown9 auth / Dropdown21 reauth):** Uses Caspio `In_ALW_County` (accepts Yes/No variants like "Yes - ..."). If blank, derived from Caspio `ALW_Counties` (a county → Yes; "Member Does Not Live in ALW County" → No) so it no longer stays on "Select from drop down". Still placeholder only when both Caspio fields are blank.
+  - Files: `src/app/api/forms/kaiser-isp-cover-sheet/template/route.ts`, `handoff.md`. (Uncommitted.)
+
+- **ILS MIF consolidator — Not in Caspio = S. California + Sacramento only:** Northern CA counties (non-Sacramento) no longer appear in the Not in Caspio card/list/count or Create App candidate count; they stay only under **Northern not in Caspio**. Card subtitle and list banner say "S. California and Sacramento only". New helper `isIlsMifRowSouthernNotInCaspio` in `ils-mif-parse.ts`.
+  - Files: `src/lib/ils-mif-parse.ts`, `ils-mif-consolidator/page.tsx`, `components/ConsolidatorWorkflowCard.tsx`, `components/consolidator-types.ts`, `handoff.md`. (Uncommitted.)
+
+- **Kaiser ISP cover sheet — county from `ALW_Counties` (auth + reauth):** Caspio value `Member Does Not Live in ALW County` did not match PDF option `Member does not live in an ALW county` (the "an"), so the dropdown stayed on "Select from drop down". County match key now normalizes that phrase; if any Caspio `ALW_Counties` value still isn't in the PDF list, it is added as an option and selected. Note: ~3,000 members have blank `ALW_Counties` in Caspio — those still show the placeholder until Caspio is filled.
+  - Files: `src/app/api/forms/kaiser-isp-cover-sheet/template/route.ts`, `handoff.md`. (Uncommitted.)
+
 - **MIF compare — Health Net status (orange + list):** Portal Kaiser rows still on Caspio Health Net show orange **Currently Health Net**. Card count includes Member Died / Non-Active; opening the Health Net list forces status filter to **all** so card count matches rows shown. Name match when portal CIN ≠ Caspio `MCP_CIN` warns to verify.
   - Files: `resolve-cin/route.ts`, `kaiser-mif-compare.ts`, `kaiser-mif-compare/members/route.ts`, `kaiser-mif-compare/page.tsx`, `handoff.md`.
 

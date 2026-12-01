@@ -34,8 +34,8 @@ export const MASTER_FILTER_LABELS: Record<FilterMode, string> = {
 export const MASTER_FILTER_HELP: Record<FilterMode, string> = {
   all: 'Every member on the consolidated master list.',
   'not-in-caspio':
-    'Kaiser members not in Caspio yet (Create Application candidates). Denied members are under Northern not in Caspio / Declined.',
-  new: 'Kaiser members not in Caspio yet (Create Application candidates). Denied members are under Northern not in Caspio / Declined.',
+    'Southern California and Sacramento Kaiser members not in Caspio yet (Create Application candidates). Northern California members are listed separately under Northern not in Caspio; denied members are under Northern / Declined.',
+  new: 'Southern California and Sacramento Kaiser members not in Caspio yet (Create Application candidates). Northern California members are listed separately under Northern not in Caspio; denied members are under Northern / Declined.',
   caspio: 'Members already matched to a Kaiser Caspio record (any CalAIM status).',
   'caspio-pending':
     'Caspio CalAIM_Status is still Pending. That is not the same as “needs authorize push” — only members whose MIF auth end extends past Caspio appear under Caspio updates needed. If auth dates are already in Caspio, set CalAIM_Status to Authorized in Caspio (or Refresh Caspio after you change it).',

@@ -456,10 +456,13 @@ function normalizeCountyForDropdown(value: string): string {
 
 /** Compare county names ignoring punctuation and the template typo San Juaquin ↔ San Joaquin. */
 function countyMatchKey(value: string): string {
-  return normalizeCountyForDropdown(value)
+  const key = normalizeCountyForDropdown(value)
     .toLowerCase()
     .replace(/juaquin/g, 'joaquin')
     .replace(/[^a-z]/g, '');
+  // Caspio: "Member Does Not Live in ALW County" vs PDF: "Member does not live in an ALW county".
+  if (/doesnotlive/.test(key) && /alw/.test(key)) return 'memberdoesnotliveinalwcounty';
+  return key;
 }
 
 function findCountyDropdownOption(options: string[], countyValue: string): string | null {
@@ -689,6 +692,18 @@ export async function GET(req: NextRequest) {
           if (countyHit) {
             field.select(countyHit);
             return;
+          }
+          // Caspio ALW_Counties value not in the PDF list: add it so the placeholder never shows.
+          if (
+            (KAISER_COVER_COUNTY_DROPDOWN_NAMES as readonly string[]).includes(name) &&
+            typeof field.setOptions === 'function'
+          ) {
+            const extra = normalizeCountyForDropdown(trimmed);
+            if (extra && !isPlaceholderDropdownOption(extra)) {
+              field.setOptions([...options, extra]);
+              field.select(extra);
+              return;
+            }
           }
           const normalized = trimmed.toLowerCase();
           const normalizedNoCounty = normalized.replace(/\s+county$/i, '').trim();
@@ -931,7 +946,22 @@ export async function GET(req: NextRequest) {
     const moveInDate = asDisplayDate(clean(params.get('Verified_Move_In_Date') || params.get('Move_In_Date')));
     // Initial authorization + reauthorization: always Yes (RCFE vetted / SCA contracted with ILS).
     const facilityVettedContracted = 'Yes';
-    const inAlwCounty = toYesNo(clean(params.get('In_ALW_County')));
+    // In ALW County: Caspio In_ALW_County first; if blank, derive from Caspio ALW_Counties
+    // (a county = Yes, "Member Does Not Live in ALW County" = No) so the dropdown never stays on the placeholder.
+    const inAlwCountyRaw = clean(params.get('In_ALW_County'));
+    const alwCountiesRaw = clean(
+      params.get('ALW_Counties') || params.get('ALW_County') || params.get('memberCounty')
+    );
+    let inAlwCounty = toYesNo(inAlwCountyRaw);
+    if (inAlwCounty && !['Yes', 'No'].includes(inAlwCounty)) {
+      const lowered = inAlwCounty.toLowerCase();
+      if (lowered.startsWith('yes')) inAlwCounty = 'Yes';
+      else if (lowered.startsWith('no')) inAlwCounty = 'No';
+      else inAlwCounty = '';
+    }
+    if (!inAlwCounty && alwCountiesRaw) {
+      inAlwCounty = countyMatchKey(alwCountiesRaw) === 'memberdoesnotliveinalwcounty' ? 'No' : 'Yes';
+    }
     if (!alwSubmitted) {
       return new NextResponse(
         'Did Submit ALW Application is required before generating the Kaiser cover sheet PDF.',
