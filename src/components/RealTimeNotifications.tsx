@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useFirestore, useUser } from '@/firebase';
 import {
-  addDoc,
   collection,
   query,
   where,
@@ -11,7 +10,6 @@ import {
   Timestamp,
   doc,
   updateDoc,
-  serverTimestamp,
   getDoc,
 } from 'firebase/firestore';
 import { useGlobalNotifications } from './NotificationProvider';
@@ -65,20 +63,6 @@ interface NotificationData {
   isGeneral?: boolean;
   suppressWebToast?: boolean;
 }
-
-const toMs = (value: any): number => {
-  if (!value) return 0;
-  try {
-    if (typeof value?.toMillis === 'function') return value.toMillis();
-    if (typeof value?.toDate === 'function') return value.toDate().getTime();
-    if (typeof value === 'number') return value;
-    const d = new Date(value);
-    const ms = d.getTime();
-    return Number.isNaN(ms) ? 0 : ms;
-  } catch {
-    return 0;
-  }
-};
 
 export function RealTimeNotifications() {
   const { user } = useUser();

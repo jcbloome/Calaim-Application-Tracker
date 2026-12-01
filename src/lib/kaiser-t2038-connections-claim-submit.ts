@@ -25,7 +25,6 @@ import type { Edi270Settings } from '@/lib/x12-270';
 import {
   CLAIM_AUDIT_GAP_MAX_AGE_MONTHS,
   isActionableClaimAuditMonth,
-  monthKeyFromDate,
 } from '@/lib/kaiser-t2038-claim-audit';
 
 export const CONNECTIONS_CLAIM_SUBMIT_TABLE = T2038_CLAIM_SUBMIT_TABLE;

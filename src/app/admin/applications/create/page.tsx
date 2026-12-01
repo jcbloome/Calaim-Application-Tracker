@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useHardFallbackNavigation } from '@/hooks/use-hard-fallback-navigation';
+import { buildDeclinedKeySet, buildRemovedKeySet } from '@/lib/ils-create-app-declined';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -129,7 +131,6 @@ import { MifPullPanel } from './components/MifPullPanel';
 import { buildFormerlyHealthNetPersistPatch } from '@/lib/formerly-health-net';
 
 export default function CreateApplicationPage() {
-  const router = useRouter();
   const searchParams = useSearchParams() ?? new URLSearchParams();
   const { toast } = useToast();
   const firestore = useFirestore();
@@ -220,49 +221,8 @@ export default function CreateApplicationPage() {
   const [pendingIlsDecisionDraft, setPendingIlsDecisionDraft] = useState<IlsDecisionPreviewDraft | null>(null);
   const [isLoadingIntroEmailPreview, setIsLoadingIntroEmailPreview] = useState(false);
   const [isSendingIntroEmail, setIsSendingIntroEmail] = useState(false);
-  const navigationFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | number | null>(null);
-
-  const navigateWithHardFallback = useCallback((target: string) => {
-    const destination = String(target || '').trim();
-    if (!destination) return;
-    if (navigationFallbackTimerRef.current) {
-      clearTimeout(navigationFallbackTimerRef.current);
-      navigationFallbackTimerRef.current = null;
-    }
-    if (typeof window === 'undefined') {
-      router.push(destination);
-      return;
-    }
-    const startPath = `${window.location.pathname}${window.location.search}`;
-    try {
-      router.push(destination);
-      navigationFallbackTimerRef.current = window.setTimeout(() => {
-        try {
-          const expected = new URL(destination, window.location.origin);
-          const currentPath = `${window.location.pathname}${window.location.search}`;
-          const expectedPath = `${expected.pathname}${expected.search}`;
-          // Only force hard navigation if we are still on the same page where
-          // navigation started (prevents stale fallback from hijacking later clicks).
-          if (currentPath === startPath && currentPath !== expectedPath) {
-            window.location.assign(expected.href);
-          }
-        } catch {
-          window.location.assign(destination);
-        }
-      }, 1200);
-    } catch {
-      window.location.assign(destination);
-    }
-  }, [router]);
-
-  useEffect(() => {
-    return () => {
-      if (navigationFallbackTimerRef.current) {
-        clearTimeout(navigationFallbackTimerRef.current);
-        navigationFallbackTimerRef.current = null;
-      }
-    };
-  }, []);
+  // Router push with hard fallback (see src/hooks/use-hard-fallback-navigation.ts).
+  const navigateWithHardFallback = useHardFallbackNavigation();
   const [introEmailDraft, setIntroEmailDraft] = useState<{
     to: string;
     subject: string;
@@ -1070,33 +1030,8 @@ export default function CreateApplicationPage() {
             getDocs(collection(firestore, ILS_MIF_REMOVED_COLLECTION)),
             loadCreateAppExcludedDedupeKeys(firestore),
           ]);
-          const declinedKeys = new Set<string>();
-          declinedSnap.forEach((docSnap) => {
-            declinedKeys.add(docSnap.id);
-            const data = docSnap.data() as any;
-            const keyFromFields = buildIlsMifDedupeKey({
-              clientId2: String(data.clientId2 || ''),
-              memberMrn: String(data.memberMrn || ''),
-              memberMediCalNum: String(data.memberMediCalNum || ''),
-              memberFirstName: String(data.memberFirstName || ''),
-              memberLastName: String(data.memberLastName || ''),
-              memberDob: String(data.memberDob || ''),
-              memberAddress: '',
-              memberZip: '',
-              authorizationNumberT2038: '',
-            })
-              .replace(/[\/#?[\]]/g, '_')
-              .slice(0, 700);
-            if (keyFromFields) declinedKeys.add(keyFromFields);
-            const dk = String(data.dedupeKey || '').trim();
-            if (dk) declinedKeys.add(dk);
-          });
-          const removedKeys = new Set<string>();
-          removedSnap.forEach((docSnap) => {
-            removedKeys.add(docSnap.id);
-            const dk = String(docSnap.data()?.dedupeKey || '').trim();
-            if (dk) removedKeys.add(dk);
-          });
+          const declinedKeys = buildDeclinedKeySet(declinedSnap);
+          const removedKeys = buildRemovedKeySet(removedSnap);
           isDeclined =
             (rowId ? declinedKeys.has(rowId) : false) || (dedupeKey ? declinedKeys.has(dedupeKey) : false);
           // Sacramento is served — do not treat older northern-decline marks as create blockers.
@@ -2207,32 +2142,8 @@ export default function CreateApplicationPage() {
         loadCreateAppExcludedDedupeKeys(firestore),
       ]);
 
-      const declinedKeys = new Set<string>();
-      declinedSnap.forEach((docSnap) => {
-        const data = docSnap.data() as any;
-        const keyFromFields = buildIlsMifDedupeKey({
-          clientId2: String(data.clientId2 || ''),
-          memberMrn: String(data.memberMrn || ''),
-          memberMediCalNum: String(data.memberMediCalNum || ''),
-          memberFirstName: String(data.memberFirstName || ''),
-          memberLastName: String(data.memberLastName || ''),
-          memberDob: String(data.memberDob || ''),
-          memberAddress: '',
-          memberZip: '',
-          authorizationNumberT2038: '',
-        }).replace(/[\/#?[\]]/g, '_').slice(0, 700);
-        if (keyFromFields) declinedKeys.add(keyFromFields);
-        if (docSnap.id) declinedKeys.add(docSnap.id);
-        const dedupeKey = String(data.dedupeKey || '').trim();
-        if (dedupeKey) declinedKeys.add(dedupeKey);
-      });
-
-      const removedKeys = new Set<string>();
-      removedSnap.forEach((docSnap) => {
-        removedKeys.add(docSnap.id);
-        const dedupeKey = String(docSnap.data()?.dedupeKey || '').trim();
-        if (dedupeKey) removedKeys.add(dedupeKey);
-      });
+      const declinedKeys = buildDeclinedKeySet(declinedSnap);
+      const removedKeys = buildRemovedKeySet(removedSnap);
 
       let usedRunSnapshot = true;
       let memberSnap = memberSnapInitial;
@@ -2639,33 +2550,11 @@ export default function CreateApplicationPage() {
       createAppExcludedKeys = new Set();
     }
     // Members we declined (ILS notified) drop out of the picker on refresh.
-    const declinedKeys = new Set<string>();
+    let declinedKeys = new Set<string>();
     try {
-      if (firestore) {
-        const declinedSnap = await getDocs(collection(firestore, ILS_MIF_DECLINED_COLLECTION));
-        declinedSnap.forEach((docSnap) => {
-          const data = docSnap.data() as any;
-          if (docSnap.id) declinedKeys.add(docSnap.id);
-          const dk = String(data.dedupeKey || '').trim();
-          if (dk) declinedKeys.add(dk);
-          const keyFromFields = buildIlsMifDedupeKey({
-            clientId2: String(data.clientId2 || ''),
-            memberMrn: String(data.memberMrn || ''),
-            memberMediCalNum: String(data.memberMediCalNum || ''),
-            memberFirstName: String(data.memberFirstName || ''),
-            memberLastName: String(data.memberLastName || ''),
-            memberDob: String(data.memberDob || ''),
-            memberAddress: '',
-            memberZip: '',
-            authorizationNumberT2038: '',
-          })
-            .replace(/[\/#?[\]]/g, '_')
-            .slice(0, 700);
-          if (keyFromFields) declinedKeys.add(keyFromFields);
-        });
-      }
+      if (firestore) declinedKeys = buildDeclinedKeySet(await getDocs(collection(firestore, ILS_MIF_DECLINED_COLLECTION)));
     } catch {
-      declinedKeys.clear();
+      declinedKeys = new Set<string>();
     }
     const visibleRows = annotatedRows.filter((row) => {
       const key = getIlsRowCreateAppDedupeKey(row);
@@ -4361,10 +4250,33 @@ export default function CreateApplicationPage() {
         });
         if (!goToPathway) {
           shouldSkipNavigate = true;
-          toast({
-            title: 'Staying on Create Application',
-            description: `${memberName} was created. Pick the next member to continue.`,
-          });
+          // Workflow shortcut: queue the next picker member so staff can keep creating without hunting.
+          const nextRow = ilsImportRows.find(
+            (row) => row.rowId !== ilsPickedRowIdForLock && !isIlsRowLockedForSkeletonCreate(row)
+          );
+          if (nextRow) {
+            setPickedIlsRowId(nextRow.rowId);
+            document
+              .getElementById('create-app-mif-member-picker')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            toast({
+              title: 'Staying on Create Application',
+              description: `${memberName} was created. Next up: ${nextRow.memberFirstName} ${nextRow.memberLastName}.`,
+              action: (
+                <ToastAction
+                  altText="Parse next member into the form"
+                  onClick={() => populateMemberDataFromIlsRow(nextRow)}
+                >
+                  Parse next member
+                </ToastAction>
+              ),
+            });
+          } else {
+            toast({
+              title: 'Staying on Create Application',
+              description: `${memberName} was created. No more members are waiting in the picker.`,
+            });
+          }
         }
       }
       if (!shouldSkipNavigate) {

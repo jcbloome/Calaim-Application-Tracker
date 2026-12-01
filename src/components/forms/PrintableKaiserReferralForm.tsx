@@ -540,7 +540,6 @@ export function PrintableKaiserReferralForm({
   const memberAddress = formValues.memberAddress;
   const currentLocationAddress = formValues.currentLocationAddress;
   const referrerName = formValues.referrerName;
-  const referrerEmail = formValues.referrerEmail;
   const memberCounty = lineValue(prefill.memberCounty);
   const countyDerivedRegion = getKaiserRegionFromCounty(memberCounty);
   const [selectedKaiserRegion, setSelectedKaiserRegion] = React.useState<KaiserRegion>(() =>

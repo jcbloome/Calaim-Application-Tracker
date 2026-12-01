@@ -36,11 +36,9 @@ import {
   ChevronRight,
   Database,
   Download,
-  Eye,
   Loader2,
   MessageSquare,
   RefreshCw,
-  Send,
 } from 'lucide-react';
 import { MemberNotesModal } from '@/app/admin/kaiser-tracker/components/MemberNotesModal';
 import type { KaiserMember } from '@/app/admin/kaiser-tracker/components/shared';

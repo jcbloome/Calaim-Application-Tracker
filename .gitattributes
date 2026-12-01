@@ -1,1 +1,4 @@
+# Normalize text line endings in the repo (stored as LF). Stops CRLF/LF warnings on Windows.
+* text=auto
+# Git hooks must stay LF or they fail to run under sh.
 .githooks/* text eol=lf

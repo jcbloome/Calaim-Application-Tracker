@@ -87,6 +87,15 @@ if (!args.has('--skip-typecheck')) {
   }
 }
 
+// 2b) Optional full production build (isolated dir, safe while `npm run dev` is running)
+if (args.has('--build')) {
+  console.log('Running production build check (npm run build:check)...');
+  const build = run('npm', ['run', 'build:check'], { stdio: 'inherit', encoding: undefined });
+  if (build.status !== 0) {
+    fail('Production build failed - push aborted', ['Fix the build errors above before pushing.']);
+  }
+}
+
 // 3) Push
 console.log(`Pushing ${ahead} commit(s) to ${remote}/${branch}...`);
 // Type-check already ran above, so skip the pre-push hook's duplicate run (when we did check).

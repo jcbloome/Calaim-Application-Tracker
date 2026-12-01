@@ -2,6 +2,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Local verification builds use NEXT_DIST_DIR so they never collide with a running `next dev`
+  // (which rewrites .next manifests/types). App Hosting leaves it unset, so it stays `.next`.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   env: {
     NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
   },

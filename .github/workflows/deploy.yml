@@ -28,7 +28,7 @@ jobs:
     - name: 🔍 Run Linting
       run: |
         echo "🔍 Running ESLint..."
-        npm run lint || true
+        npm run lint
         
     - name: 🏗️ Build Application
       run: |
@@ -38,7 +38,7 @@ jobs:
     - name: 🧪 Run Tests (if available)
       run: |
         echo "🧪 Running tests..."
-        npm test --if-present
+        npm run test:smoke
         
     - name: ✅ Build Complete
       run: |
@@ -85,3 +85,20 @@ jobs:
         else
           echo "❌ FAILED: Deployment failed. Check the logs above."
         fi
+
+    # Failure alert. Add repo secret TEAMS_WEBHOOK_URL (Slack or Teams incoming webhook) to enable.
+    - name: 🚨 Alert on failure
+      if: needs.build-and-deploy.result != 'success'
+      env:
+        TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        COMMIT: ${{ github.sha }}
+      run: |
+        if [ -z "$TEAMS_WEBHOOK_URL" ]; then
+          echo "::warning::TEAMS_WEBHOOK_URL secret not set; no failure alert sent."
+          exit 0
+        fi
+        SHORT_SHA="${COMMIT:0:8}"
+        curl -sS -X POST -H "Content-Type: application/json" \
+          -d "{\"text\": \"CalAIM deploy FAILED for commit ${SHORT_SHA}. Lint, build or tests failed. Logs: ${RUN_URL}\"}" \
+          "$TEAMS_WEBHOOK_URL"

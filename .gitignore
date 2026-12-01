@@ -60,3 +60,6 @@ public/downloads/*.exe
 # local tooling logs
 firebase-debug.log
 push-status.log
+
+# local verification build output
+.next-check

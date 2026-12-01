@@ -387,10 +387,6 @@ function AdminHeader() {
     docs: { count: number; latestMs: number };
     cs: { count: number; latestMs: number };
   }>({ initialized: false, docs: { count: 0, latestMs: 0 }, cs: { count: 0, latestMs: 0 } });
-  // Track whether we have ever set the review pill on desktop for this session.
-  // This is used only to avoid sending redundant payloads during steady state.
-  const desktopReviewInitializedRef = useRef(false);
-
   // Throttle doc-upload popups so staff isn't spammed by multiple files.
   // Deliver at most once per window; aggregate by application.
   const DOC_UPLOAD_THROTTLE_MS = 10 * 60 * 1000;
@@ -1218,13 +1214,6 @@ function AdminHeader() {
         unassignedKaiserDocs.sort((a, b) => a.memberName.localeCompare(b.memberName))
       );
       const allowCsDesktop = Boolean(reviewPopupPrefs.enabled && reviewPopupPrefs.recipientEnabled && reviewPopupPrefs.allowCs);
-      const allowStandaloneDesktop = Boolean(
-        reviewPopupPrefs.enabled && reviewPopupPrefs.recipientEnabled && reviewPopupPrefs.allowStandalone
-      );
-      const allowEligibilityDesktop = Boolean(
-        reviewPopupPrefs.enabled && reviewPopupPrefs.recipientEnabled && reviewPopupPrefs.allowEligibility
-      );
-
       // Review arrivals are count-only in Action Items / desktop review pill.
       // Do not open popup cards for CS or docs.
       const allowDocsPopup = false;
