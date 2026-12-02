@@ -32,7 +32,7 @@ export interface ConfirmAssessorStepProps {
   setAssessorCaspioRole: Dispatch<SetStateAction<CaspioAssessorRoleInfo | null>>;
   selectedMember: KaiserMember;
   selectedClientId: string;
-  loadCaspioFieldPreview: (memberIdRaw: string, memberOverride?: KaiserMember | null | undefined, options?: { preferLive?: boolean | undefined; assessorTypeOverride?: "msw" | "rn" | undefined; } | undefined) => Promise<void>;
+  loadCaspioFieldPreview: (memberIdRaw: string, memberOverride?: KaiserMember | null | undefined, options?: { preferLive?: boolean | undefined; assessorTypeOverride?: "msw" | "rn" | undefined; } | undefined) => Promise<boolean | void>;
   rnOptions: StaffOption[];
   setRnUid: Dispatch<SetStateAction<string>>;
   setSwPortalActive: Dispatch<SetStateAction<boolean | null>>;

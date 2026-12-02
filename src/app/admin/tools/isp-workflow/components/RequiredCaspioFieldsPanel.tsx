@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { type Dispatch, type SetStateAction } from 'react';
 
 export interface RequiredCaspioFieldsPanelProps {
-  loadCaspioFieldPreview: (memberIdRaw: string, memberOverride?: KaiserMember | null | undefined, options?: { preferLive?: boolean | undefined; assessorTypeOverride?: "msw" | "rn" | undefined; } | undefined) => Promise<void>;
+  loadCaspioFieldPreview: (memberIdRaw: string, memberOverride?: KaiserMember | null | undefined, options?: { preferLive?: boolean | undefined; assessorTypeOverride?: "msw" | "rn" | undefined; } | undefined) => Promise<boolean | void>;
   selectedMember: KaiserMember;
   isLoadingPreview: boolean;
   prefillDataSource: string;
