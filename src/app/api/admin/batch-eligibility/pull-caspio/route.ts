@@ -54,25 +54,20 @@ const ELIGIBILITY_SELECT = [
   'RCFE_Administrator_Email',
   'CalAIM_RCFE_Owner_Email',
   'RCFE_Owner_Email',
-  'Date_Modified',
 ].join(',');
 
-function toCaspioDate(d: Date): string {
-  // Caspio Date_Modified comparisons use ISO-like strings.
-  return d.toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
-}
-
+/**
+ * CalAIM_tbl_Members has no Date_Modified column (Caspio returns SqlServerError if used).
+ * Pull the full plan slice by CalAIM_MCO only — Health Net / Kaiser are ~1–2k rows.
+ */
 async function fetchPlanMembers(params: {
   accessToken: string;
   baseUrl: string;
   mco: string;
-  since: Date | null;
 }): Promise<any[]> {
-  const { accessToken, baseUrl, mco, since } = params;
+  const { accessToken, baseUrl, mco } = params;
   const escaped = mco.replace(/'/g, "''");
-  const parts = [`CalAIM_MCO='${escaped}'`];
-  if (since) parts.push(`Date_Modified>'${toCaspioDate(since)}'`);
-  const where = parts.join(' AND ');
+  const where = `CalAIM_MCO='${escaped}'`;
 
   const results: any[] = [];
   for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
@@ -130,28 +125,19 @@ export async function POST(req: NextRequest) {
     if (!mco) {
       return NextResponse.json({ success: false, error: 'Unknown plan' }, { status: 400 });
     }
-    const forceFull = String(body?.mode || '').trim().toLowerCase() === 'full';
-
     const adminDb = authz.adminDb;
     const settingsRef = adminDb.collection(SETTINGS_COLLECTION).doc(SETTINGS_DOC_ID);
     const settingsSnap = await settingsRef.get();
     const settings = (settingsSnap.exists ? settingsSnap.data() : {}) as Record<string, any>;
     const pullByPlan = (settings?.eligibilityLastPullByPlan || {}) as Record<string, string>;
-    const lastPullRaw = String(pullByPlan[planKey] || settings?.lastManualSyncAt || settings?.lastSyncAt || '').trim();
-    const lastPullAt = !forceFull && lastPullRaw ? new Date(lastPullRaw) : null;
-    const since =
-      lastPullAt && !Number.isNaN(lastPullAt.getTime())
-        ? // Re-pull a small overlap window so edge edits are not missed.
-          new Date(lastPullAt.getTime() - 5 * 60 * 1000)
-        : null;
 
     const credentials = getCaspioCredentialsFromEnv();
     const accessToken = await getCaspioToken(credentials);
+    // Full plan slice only (no Date_Modified — column does not exist on CalAIM_tbl_Members).
     const rawMembers = await fetchPlanMembers({
       accessToken,
       baseUrl: credentials.baseUrl,
       mco,
-      since,
     });
 
     const now = new Date();
@@ -199,8 +185,8 @@ export async function POST(req: NextRequest) {
         eligibilityLastPullSummary: {
           plan: planKey,
           mco,
-          mode: since ? 'incremental' : 'full-plan',
-          since: since ? since.toISOString() : null,
+          mode: 'full-plan',
+          since: null,
           fetched: rawMembers.length,
           upserted,
           skippedMissingId,
@@ -214,8 +200,8 @@ export async function POST(req: NextRequest) {
       success: true,
       plan: planKey,
       mco,
-      mode: since ? 'incremental' : 'full-plan',
-      since: since ? since.toISOString() : null,
+      mode: 'full-plan',
+      since: null,
       fetched: rawMembers.length,
       upserted,
       skippedMissingId,
