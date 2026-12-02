@@ -697,7 +697,8 @@ export function EligibilityResultsCard({
                               const showFlag =
                                 row.flag !== 'none' &&
                                 !(row.flag === 'unmatched' && (plan === 'healthnet' || unclearOrRejected));
-                              if (!showFlag) return null;
+                              if (!showFlag || row.flag === 'none') return null;
+                              const flagLabel = ELIGIBILITY_FLAG_LABELS[row.flag];
                               return (
                                 <>
                                   <Badge
@@ -716,7 +717,7 @@ export function EligibilityResultsCard({
                                           : 'mt-1 whitespace-normal'
                                     }
                                   >
-                                    {ELIGIBILITY_FLAG_LABELS[row.flag]}
+                                    {flagLabel}
                                   </Badge>
                                   {plan === 'kaiser' && row.flag === 'unmatched' ? (
                                     <div className="mt-1 text-[11px] text-muted-foreground">
