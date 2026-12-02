@@ -101,6 +101,8 @@ const MEMBERS_SELECT_FIELDS: string[] = [
   'RCFE_Admin_Email',
   'RCFE_Administrator_Email',
   'CalAIM_RCFE_Owner_Email',
+  'CalAIM_RCFE_Owner_First',
+  'CalAIM_RCFE_Owner_Last',
   'RCFE_Owner_Email',
   'RCFE_Address',
   'RCFE_City',

@@ -27,13 +27,19 @@ export type BatchEligibilityMember = {
   healthPlan: string;
   /** Caspio Kaiser_Status (Authorized, Inactive, etc.). */
   kaiserStatus: string;
-  /** Facility placement (for not-eligible RCFE outreach). */
+  /** Facility placement from CalAIM_tbl_Members.RCFE_Name (same as RCFE Bulk Email). */
   rcfeName: string;
   /**
-   * RCFE contact emails for Bulk RCFE Email (semicolon-joined when multiple):
-   * RCFE_Admin_Email, owner emails, and registration matches by RCFE_Name.
+   * RCFE contact emails for outreach (semicolon-joined when multiple):
+   * CalAIM_RCFE_Owner_Email first, then admin / registration matches — same as RCFE Bulk Email.
    */
   rcfeAdminEmail: string;
+  /** CalAIM_tbl_Members.CalAIM_RCFE_Owner_First */
+  rcfeOwnerFirst: string;
+  /** CalAIM_tbl_Members.CalAIM_RCFE_Owner_Last */
+  rcfeOwnerLast: string;
+  /** CalAIM_tbl_Members.CalAIM_RCFE_Owner_Email (primary owner contact). */
+  rcfeOwnerEmail: string;
 };
 
 export type MemberFieldKey = keyof BatchEligibilityMember;
@@ -56,7 +62,10 @@ export const MEMBER_FIELD_LABELS: Record<MemberFieldKey, string> = {
   region: 'Kaiser region',
   healthPlan: 'Health plan (CalAIM_MCO)',
   rcfeName: 'RCFE name',
-  rcfeAdminEmail: 'RCFE owner email',
+  rcfeAdminEmail: 'RCFE contact emails',
+  rcfeOwnerFirst: 'RCFE owner first',
+  rcfeOwnerLast: 'RCFE owner last',
+  rcfeOwnerEmail: 'RCFE owner email',
 };
 
 /** Caspio Kaiser_Status values that mean the member is not active with Kaiser. */

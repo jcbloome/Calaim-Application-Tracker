@@ -108,8 +108,14 @@ export function buildEligibilityResultRows(
   const preferMember = (existing: BatchEligibilityMember | undefined, next: BatchEligibilityMember) => {
     if (!existing) return next;
     // Prefer the Caspio row that has RCFE_Name / owner email when IDs collide (e.g. MRN last-8).
-    const existingScore = (existing.rcfeName ? 2 : 0) + (existing.rcfeAdminEmail ? 1 : 0);
-    const nextScore = (next.rcfeName ? 2 : 0) + (next.rcfeAdminEmail ? 1 : 0);
+    const existingScore =
+      (existing.rcfeName ? 2 : 0) +
+      (existing.rcfeOwnerEmail || existing.rcfeAdminEmail ? 1 : 0) +
+      (existing.rcfeOwnerFirst || existing.rcfeOwnerLast ? 1 : 0);
+    const nextScore =
+      (next.rcfeName ? 2 : 0) +
+      (next.rcfeOwnerEmail || next.rcfeAdminEmail ? 1 : 0) +
+      (next.rcfeOwnerFirst || next.rcfeOwnerLast ? 1 : 0);
     return nextScore > existingScore ? next : existing;
   };
   const addId = (raw: string, member: BatchEligibilityMember) => {
@@ -245,7 +251,10 @@ export function buildEligibilityRowsCsv(
     'Caspio CalAIM status',
     'Caspio Kaiser status',
     'RCFE name',
+    'RCFE owner first',
+    'RCFE owner last',
     'RCFE owner email',
+    'RCFE contact emails',
     'Needs review detail',
   ];
   const data = rowsToExport.map((row) => [
@@ -264,6 +273,9 @@ export function buildEligibilityRowsCsv(
     row.member?.calaimStatus || '',
     row.member?.kaiserStatus || '',
     row.member?.rcfeName || '',
+    row.member?.rcfeOwnerFirst || '',
+    row.member?.rcfeOwnerLast || '',
+    row.member?.rcfeOwnerEmail || '',
     row.member?.rcfeAdminEmail || '',
     row.flag === 'none' ? '' : ELIGIBILITY_FLAG_LABELS[row.flag],
   ]);

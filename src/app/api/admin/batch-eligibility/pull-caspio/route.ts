@@ -55,9 +55,12 @@ const CACHE_WRITE_KEYS = [
   'Authorization_Start_Date_H2022',
   'Authorization_End_Date_H2022',
   'RCFE_Name',
+  'RCFE_Registered_ID',
   'RCFE_Admin_Email',
   'RCFE_Administrator_Email',
   'CalAIM_RCFE_Owner_Email',
+  'CalAIM_RCFE_Owner_First',
+  'CalAIM_RCFE_Owner_Last',
   'RCFE_Owner_Email',
 ] as const;
 
@@ -100,7 +103,9 @@ function mapRawToEligibilityMember(raw: Record<string, unknown>, planKey: string
   const mrn = stripMrnSeparators(
     isKaiser ? first(raw.MRN, raw.Member_MRN, raw.MCP_CIN) : first(raw.MRN, raw.Member_MRN)
   );
+  const ownerEmail = first(raw.CalAIM_RCFE_Owner_Email, raw.RCFE_Owner_Email).toLowerCase();
   const emails = [
+    ...(ownerEmail.includes('@') ? [ownerEmail] : []),
     ...String(raw.RCFE_Admin_Email || '')
       .split(/[;,|/]+/)
       .map((e) => e.trim().toLowerCase())
@@ -109,11 +114,9 @@ function mapRawToEligibilityMember(raw: Record<string, unknown>, planKey: string
       .split(/[;,|/]+/)
       .map((e) => e.trim().toLowerCase())
       .filter((e) => e.includes('@')),
-    ...String(raw.CalAIM_RCFE_Owner_Email || raw.RCFE_Owner_Email || '')
-      .split(/[;,|/]+/)
-      .map((e) => e.trim().toLowerCase())
-      .filter((e) => e.includes('@')),
   ];
+  const ownerFirst = first(raw.CalAIM_RCFE_Owner_First);
+  const ownerLast = first(raw.CalAIM_RCFE_Owner_Last);
   return {
     clientId2,
     firstName: first(raw.Senior_First),
@@ -135,6 +138,9 @@ function mapRawToEligibilityMember(raw: Record<string, unknown>, planKey: string
     county: first(raw.Member_County),
     rcfeName: first(raw.RCFE_Name),
     rcfeAdminEmail: [...new Set(emails)].join('; '),
+    rcfeOwnerFirst: ownerFirst,
+    rcfeOwnerLast: ownerLast,
+    rcfeOwnerEmail: ownerEmail.includes('@') ? ownerEmail : '',
   };
 }
 

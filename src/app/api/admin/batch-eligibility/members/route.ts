@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { isMemberDiedCalaimStatus, type BatchEligibilityMember } from '@/lib/batch-eligibility';
+import {
+  fetchCaspioRecords,
+  getCaspioCredentialsFromEnv,
+  getCaspioToken,
+} from '@/lib/caspio-api-utils';
 import { resolveKaiserRegion, stripMrnSeparators } from '@/lib/kaiser-region';
 import {
   buildRcfeBulkEmailIndexes,
+  extractMemberRcfeEmails,
+  extractMemberRcfeName,
+  extractMemberRcfeOwner,
   joinRcfeEmails,
   resolveRcfeBulkEmailContact,
 } from '@/lib/rcfe-bulk-email-fields';
@@ -106,9 +114,12 @@ export async function GET(req: NextRequest) {
       'Authorization_Start_Date_H2022',
       'Authorization_End_Date_H2022',
       'RCFE_Name',
+      'RCFE_Registered_ID',
       'RCFE_Admin_Email',
       'RCFE_Administrator_Email',
       'CalAIM_RCFE_Owner_Email',
+      'CalAIM_RCFE_Owner_First',
+      'CalAIM_RCFE_Owner_Last',
       'RCFE_Owner_Email',
       'eligibilityPullAt',
       'cachedAt',
@@ -122,9 +133,15 @@ export async function GET(req: NextRequest) {
           .select(...MEMBER_SELECT)
           .limit(5000)
       : adminCheck.adminDb.collection('caspio_members_cache').select(...MEMBER_SELECT).limit(15000);
-    const [planSnap, settingsSnap] = await Promise.all([
+    const [planSnap, settingsSnap, registrationSnap] = await Promise.all([
       planQuery.get(),
       adminCheck.adminDb.collection('admin-settings').doc('caspio-members-sync').get().catch(() => null),
+      // Same registration contacts as RCFE Bulk Email (user + administrator emails).
+      adminCheck.adminDb
+        .collection('caspio_rcfe_registration_cache')
+        .limit(3000)
+        .get()
+        .catch(() => null),
     ]);
 
     const indexDocs = planSnap.docs as Array<{ id: string; data: () => Record<string, any> }>;
@@ -135,7 +152,27 @@ export async function GET(req: NextRequest) {
       if (d.deletedFromCaspio === true) continue;
       indexRows.push(d);
     }
-    const indexes = buildRcfeBulkEmailIndexes(indexRows);
+    let registrationRows: Array<Record<string, unknown>> = registrationSnap
+      ? registrationSnap.docs.map((doc: { data: () => Record<string, unknown> }) => doc.data())
+      : [];
+    // If the Firestore registration cache was never backfilled, pull live Caspio once (best-effort).
+    if (!registrationRows.length) {
+      try {
+        const credentials = getCaspioCredentialsFromEnv();
+        const token = await getCaspioToken(credentials);
+        const live = await fetchCaspioRecords(
+          credentials,
+          token,
+          'CalAIM_tbl_New_RCFE_Registration',
+          '1=1',
+          1000
+        );
+        registrationRows = Array.isArray(live) ? (live as Array<Record<string, unknown>>) : [];
+      } catch (regErr) {
+        console.warn('[batch-eligibility/members] RCFE registration lookup skipped:', regErr);
+      }
+    }
+    const indexes = buildRcfeBulkEmailIndexes(indexRows, registrationRows);
 
     let latestSyncMs = 0;
     const members: BatchEligibilityMember[] = [];
@@ -162,8 +199,19 @@ export async function GET(req: NextRequest) {
           : first(d.memberMrn, d.MRN, d.Member_MRN)
       );
       const healthPlan = first(d.CalAIM_MCO) || (isKaiser ? 'Kaiser' : '');
-      // RCFE_Name + RCFE_Admin_Email (multi) / owner / registration — same as RCFE Bulk Email.
+      // RCFE_Name + owner (First/Last/Email) + admin/registration contacts — same as RCFE Bulk Email.
       const bulkContact = resolveRcfeBulkEmailContact(d, indexes);
+      const directEmails = extractMemberRcfeEmails(d);
+      const owner = extractMemberRcfeOwner(d);
+      const rcfeName =
+        bulkContact.rcfeName ||
+        extractMemberRcfeName(d) ||
+        first(d.RCFE_Name);
+      const rcfeAdminEmail = joinRcfeEmails([
+        ...(owner.email ? [owner.email] : []),
+        ...bulkContact.emails,
+        ...directEmails,
+      ]);
       members.push({
         clientId2: first(d.Client_ID2, d.client_ID2, doc.id),
         firstName: first(d.Senior_First, d.memberFirstName),
@@ -185,8 +233,11 @@ export async function GET(req: NextRequest) {
         authStartH2022: first(d.Authorization_Start_Date_H2022),
         authEndH2022: first(d.Authorization_End_Date_H2022),
         county: first(d.Member_County, d.memberCounty),
-        rcfeName: bulkContact.rcfeName,
-        rcfeAdminEmail: joinRcfeEmails(bulkContact.emails),
+        rcfeName,
+        rcfeAdminEmail,
+        rcfeOwnerFirst: owner.first,
+        rcfeOwnerLast: owner.last,
+        rcfeOwnerEmail: owner.email,
       });
     }
     members.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));

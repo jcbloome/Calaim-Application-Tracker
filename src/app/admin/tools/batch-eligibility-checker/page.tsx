@@ -1272,6 +1272,9 @@ function ClaimMdBatchEligibility({
           allowUploadWhenPreloaded
           onRecheck={startRecheck}
           onSavedToLog={() => void loadRecentRuns()}
+          onNeedMembers={() => {
+            if (!membersLoaded && !isLoadingMembers) void loadMembers();
+          }}
         />
       </div>
     </div>

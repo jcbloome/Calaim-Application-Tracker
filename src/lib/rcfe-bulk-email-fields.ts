@@ -35,6 +35,22 @@ export function extractMemberRcfeName(member: Record<string, unknown> | null | u
   return String(normalizeRcfeNameForAssignment(member.RCFE_Name) || '').trim();
 }
 
+/** CalAIM_tbl_Members owner contact — same fields as RCFE Bulk Email datapage. */
+export function extractMemberRcfeOwner(member: Record<string, unknown> | null | undefined): {
+  first: string;
+  last: string;
+  email: string;
+} {
+  if (!member) return { first: '', last: '', email: '' };
+  const first = String(member.CalAIM_RCFE_Owner_First || member.RCFE_Owner_First || '').trim();
+  const last = String(member.CalAIM_RCFE_Owner_Last || member.RCFE_Owner_Last || '').trim();
+  const email =
+    splitEmailList(
+      member.CalAIM_RCFE_Owner_Email || member.CalAIM_RCFE_OwnerEmail || member.RCFE_Owner_Email
+    )[0] || '';
+  return { first, last, email };
+}
+
 /** All member-side RCFE emails used for bulk / verification outreach. */
 export function extractMemberRcfeEmails(member: Record<string, unknown> | null | undefined): string[] {
   if (!member) return [];
@@ -44,13 +60,13 @@ export function extractMemberRcfeEmails(member: Record<string, unknown> | null |
       if (!out.includes(email)) out.push(email);
     }
   };
-  // RCFE_Admin_Email first (Bulk RCFE Email / RCFE Data admin contact — may be multi).
+  // Owner email first (CalAIM_tbl_Members — same as RCFE Bulk Email datapage), then admin contacts.
+  add(member.CalAIM_RCFE_Owner_Email);
+  add(member.CalAIM_RCFE_OwnerEmail);
+  add(member.RCFE_Owner_Email);
   add(member.RCFE_Admin_Email);
   add(member.RCFE_Administrator_Email);
   add(member.RCFE_AdminEmail);
-  add(member.CalAIM_RCFE_Owner_Email);
-  add(member.RCFE_Owner_Email);
-  add(member.CalAIM_RCFE_OwnerEmail);
   return out;
 }
 

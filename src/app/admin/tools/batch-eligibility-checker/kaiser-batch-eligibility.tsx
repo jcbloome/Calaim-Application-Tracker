@@ -578,6 +578,9 @@ export function KaiserBatchEligibility({
           plan="kaiser"
           getIdToken={getIdToken}
           title="4. Decode Smart Data Solutions 271 results"
+          onNeedMembers={() => {
+            if (!membersLoaded && !isLoadingMembers) void loadMembers();
+          }}
         />
       )}
     </div>

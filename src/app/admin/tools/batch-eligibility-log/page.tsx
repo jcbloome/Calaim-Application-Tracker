@@ -51,6 +51,7 @@ import {
 import {
   CaspioMemberStatusCell,
   EligibilityResultsCard,
+  RcfeOwnerContactCell,
 } from '../batch-eligibility-checker/eligibility-results-card';
 
 type KindFilter = 'all' | 'batch' | 'decode';
@@ -591,10 +592,12 @@ export default function BatchEligibilityLogPage() {
                   </Badge>
                 </CardTitle>
                 <CardDescription>
-                  Decoded {format(new Date(notEligibleRun.createdAtIso), 'MMM d, yyyy h:mm a')}. Name from Caspio{' '}
-                  <span className="font-medium">RCFE_Name</span>. Emails from{' '}
-                  <span className="font-medium">RCFE_Admin_Email</span> (may list more than one), plus owner /
-                  registration contacts — same sources as RCFE Bulk Email.
+                  Decoded {format(new Date(notEligibleRun.createdAtIso), 'MMM d, yyyy h:mm a')}. Facility from{' '}
+                  <span className="font-medium">RCFE_Name</span>. Owner from{' '}
+                  <span className="font-medium">CalAIM_RCFE_Owner_First</span> /{' '}
+                  <span className="font-medium">CalAIM_RCFE_Owner_Last</span> /{' '}
+                  <span className="font-medium">CalAIM_RCFE_Owner_Email</span> on{' '}
+                  <span className="font-medium">CalAIM_tbl_Members</span> — same pull as RCFE Bulk Email.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -674,15 +677,19 @@ export default function BatchEligibilityLogPage() {
                   </div>
                 ) : null}
                 <div className="overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[1080px] table-fixed">
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Member</TableHead>
-                        <TableHead>Medi-Cal / MRN</TableHead>
-                        <TableHead>Caspio / Kaiser status</TableHead>
-                        <TableHead>RCFE name</TableHead>
-                        <TableHead>RCFE owner email</TableHead>
-                        {notEligibleRunPlan === 'kaiser' ? <TableHead>Check eligibility</TableHead> : null}
+                        <TableHead className="w-[18%]">Member</TableHead>
+                        <TableHead className="w-[14%]">Medi-Cal / MRN</TableHead>
+                        <TableHead className="w-[18%]">
+                          {notEligibleRunPlan === 'kaiser' ? 'Caspio / Kaiser status' : 'Caspio status'}
+                        </TableHead>
+                        <TableHead className="min-w-[12rem] w-[18%]">RCFE name</TableHead>
+                        <TableHead className="min-w-[16rem] w-[22%]">RCFE owner</TableHead>
+                        {notEligibleRunPlan === 'kaiser' ? (
+                          <TableHead className="w-[10%]">Check eligibility</TableHead>
+                        ) : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -708,33 +715,15 @@ export default function BatchEligibilityLogPage() {
                               ) : null}
                             </TableCell>
                             <TableCell className="align-top text-xs">
-                              <CaspioMemberStatusCell member={row.member} />
+                              <CaspioMemberStatusCell member={row.member} plan={notEligibleRunPlan} />
                             </TableCell>
-                            <TableCell className="align-top text-sm">
+                            <TableCell className="min-w-[12rem] align-top text-sm whitespace-normal break-words">
                               {row.member?.rcfeName || (
                                 <span className="text-muted-foreground">No RCFE on file</span>
                               )}
                             </TableCell>
-                            <TableCell className="align-top text-sm">
-                              {row.member?.rcfeAdminEmail ? (
-                                <div className="space-y-0.5">
-                                  {row.member.rcfeAdminEmail.split(/[;,/]+/).map((part) => {
-                                    const email = part.trim();
-                                    if (!email) return null;
-                                    return (
-                                      <a
-                                        key={email}
-                                        className="block text-primary hover:underline"
-                                        href={`mailto:${email}`}
-                                      >
-                                        {email}
-                                      </a>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <span className="text-muted-foreground">No email</span>
-                              )}
+                            <TableCell className="min-w-[16rem] align-top text-sm whitespace-normal break-all">
+                              <RcfeOwnerContactCell member={row.member} emptyLabel="No email" />
                             </TableCell>
                             {notEligibleRunPlan === 'kaiser' ? (
                               <TableCell className="align-top">

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, FileUp, Loader2, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Download, FileUp, Loader2, RotateCcw, X } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -39,16 +39,110 @@ const OUTCOME_CLASSES: Record<EligibilityOutcome, string> = {
 
 type DecodedFile = { name: string; text: string };
 
-/** CalAIM_Status + Kaiser_Status (highlight Inactive / Authorization on Hold). */
+/** Click-to-copy ID line for 271 decode (Kaiser MRN or Health Net Medi-Cal). */
+function CopyableMemberIdLine({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!value) return null;
+  return (
+    <div
+      className="mt-0.5 flex items-center gap-1 text-xs"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <code className="select-all rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+        {value}
+      </code>
+      <button
+        type="button"
+        className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+        title={`Copy ${label}`}
+        aria-label={`Copy ${label}`}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          } catch {
+            // ignore
+          }
+        }}
+      >
+        {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+      </button>
+    </div>
+  );
+}
+
+/** RCFE_Name + CalAIM_RCFE_Owner_* from CalAIM_tbl_Members (same as RCFE Bulk Email). */
+export function RcfeOwnerContactCell({
+  member,
+  emptyLabel = '—',
+}: {
+  member?: Pick<
+    BatchEligibilityMember,
+    'rcfeOwnerFirst' | 'rcfeOwnerLast' | 'rcfeOwnerEmail' | 'rcfeAdminEmail'
+  > | null;
+  emptyLabel?: string;
+}) {
+  if (!member) return <span className="text-muted-foreground">{emptyLabel}</span>;
+  const ownerName = [member.rcfeOwnerFirst, member.rcfeOwnerLast].filter(Boolean).join(' ').trim();
+  const ownerEmail = String(member.rcfeOwnerEmail || '').trim().toLowerCase();
+  const extras = String(member.rcfeAdminEmail || '')
+    .split(/[;,/]+/)
+    .map((part) => part.trim().toLowerCase())
+    .filter((email) => email.includes('@') && email !== ownerEmail);
+  const primary = ownerEmail || extras[0] || '';
+  const rest = ownerEmail ? extras : extras.slice(1);
+  if (!ownerName && !primary) {
+    return <span className="text-muted-foreground">{emptyLabel}</span>;
+  }
+  return (
+    <div className="space-y-0.5">
+      {ownerName ? <div className="font-medium text-foreground">{ownerName}</div> : null}
+      {primary ? (
+        <a
+          className="block text-primary hover:underline"
+          href={`mailto:${primary}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {primary}
+        </a>
+      ) : null}
+      {rest.map((email) => (
+        <a
+          key={email}
+          className="block text-muted-foreground hover:underline"
+          href={`mailto:${email}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {email}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+/** CalAIM_Status (+ Kaiser_Status only on Kaiser eligibility runs). */
 export function CaspioMemberStatusCell({
   member,
   showClientId = true,
+  plan = 'healthnet',
 }: {
   member?: Pick<BatchEligibilityMember, 'calaimStatus' | 'kaiserStatus' | 'clientId2'> | null;
   showClientId?: boolean;
+  /** Health Net 271 vs Kaiser eligibility — Kaiser_Status line only for Kaiser. */
+  plan?: BatchEligibilityPlan;
 }) {
   if (!member) return <span className="text-muted-foreground">—</span>;
   const kaiserStatus = String(member.kaiserStatus || '').trim();
+  const showKaiserStatus = plan === 'kaiser' && Boolean(kaiserStatus);
   const inactive = isKaiserInactiveStatus(kaiserStatus);
   const authOnHold = isAuthorizationOnHoldCalaimStatus(member.calaimStatus);
   return (
@@ -65,7 +159,7 @@ export function CaspioMemberStatusCell({
           member.calaimStatus || '-'
         )}
       </div>
-      {kaiserStatus ? (
+      {showKaiserStatus ? (
         <div className={inactive ? 'mt-0.5' : 'mt-0.5 text-muted-foreground'}>
           {inactive ? (
             <Badge variant="destructive" className="font-semibold">
@@ -91,6 +185,7 @@ export function EligibilityResultsCard({
   title = '3. Decode Claim.MD 271 results',
   onRecheck,
   onSavedToLog,
+  onNeedMembers,
   allowUploadWhenPreloaded = false,
 }: {
   members: BatchEligibilityMember[];
@@ -104,6 +199,8 @@ export function EligibilityResultsCard({
   onRecheck?: (clientIds: string[]) => void;
   /** After a new 271 upload is saved to Firestore. */
   onSavedToLog?: () => void;
+  /** Fired when 271 results exist but Caspio members are not loaded yet (so RCFE/status can match). */
+  onNeedMembers?: () => void;
   /** Keep the upload control visible even when showing a reopened run. */
   allowUploadWhenPreloaded?: boolean;
 }) {
@@ -143,6 +240,17 @@ export function EligibilityResultsCard({
   useEffect(() => {
     if (preloaded?.length) decodeFiles(preloaded);
   }, [preloaded, decodeFiles]);
+
+  const needMembersRequested = useRef(false);
+  useEffect(() => {
+    if (members.length) {
+      needMembersRequested.current = false;
+      return;
+    }
+    if (!results.length || !onNeedMembers || needMembersRequested.current) return;
+    needMembersRequested.current = true;
+    onNeedMembers();
+  }, [results.length, members.length, onNeedMembers]);
 
   const saveToLog = async (files: File[], decoded: EligibilityResult[]) => {
     if (!getIdToken) return;
@@ -459,7 +567,7 @@ export function EligibilityResultsCard({
               </div>
             ) : null}
             <div className="overflow-x-auto">
-              <Table>
+              <Table className="min-w-[1180px] table-fixed">
                 <TableHeader>
                   <TableRow>
                     {onRecheck ? (
@@ -477,13 +585,15 @@ export function EligibilityResultsCard({
                       </TableHead>
                     ) : null}
                     <TableHead className="w-6" />
-                    <TableHead>Member</TableHead>
-                    <TableHead>Result</TableHead>
-                    <TableHead>Coverage</TableHead>
-                    <TableHead>Plan begin</TableHead>
-                    <TableHead>Caspio / Kaiser status</TableHead>
-                    <TableHead>RCFE</TableHead>
-                    <TableHead>RCFE owner email</TableHead>
+                    <TableHead className="w-[14%]">Member</TableHead>
+                    <TableHead className="w-[9%]">Result</TableHead>
+                    <TableHead className="w-[16%]">Coverage</TableHead>
+                    <TableHead className="w-[9%]">Plan begin</TableHead>
+                    <TableHead className="w-[16%]">
+                      {plan === 'kaiser' ? 'Caspio / Kaiser status' : 'Caspio status'}
+                    </TableHead>
+                    <TableHead className="min-w-[12rem] w-[16%]">RCFE name</TableHead>
+                    <TableHead className="min-w-[16rem] w-[20%]">RCFE owner</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -538,9 +648,33 @@ export function EligibilityResultsCard({
                               ) : null}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                              {row.result.memberId || 'no ID'}
-                              {row.result.birthDate ? ` · DOB ${row.result.birthDate}` : ''}
+                              {row.result.birthDate ? `DOB ${row.result.birthDate}` : 'no DOB'}
                             </div>
+                            {(() => {
+                              const caspioMrn = String(row.member?.mrn || '').trim();
+                              const caspioCin = String(row.member?.medicalId || '').trim();
+                              const from271 = String(row.result.memberId || '').trim();
+                              if (plan === 'kaiser') {
+                                const mrn = caspioMrn || from271;
+                                return (
+                                  <>
+                                    <CopyableMemberIdLine label="MRN" value={mrn} />
+                                    {caspioCin && caspioCin !== mrn ? (
+                                      <CopyableMemberIdLine label="Medi-Cal" value={caspioCin} />
+                                    ) : null}
+                                  </>
+                                );
+                              }
+                              const mediCal = from271 || caspioCin;
+                              return (
+                                <>
+                                  <CopyableMemberIdLine label="Medi-Cal" value={mediCal} />
+                                  {caspioMrn && caspioMrn !== mediCal ? (
+                                    <CopyableMemberIdLine label="MRN" value={caspioMrn} />
+                                  ) : null}
+                                </>
+                              );
+                            })()}
                           </TableCell>
                           <TableCell className="align-top">
                             <Badge variant="outline" className={OUTCOME_CLASSES[row.result.outcome]}>
@@ -554,50 +688,52 @@ export function EligibilityResultsCard({
                             {row.primaryDate || '—'}
                           </TableCell>
                           <TableCell className="align-top text-xs">
-                            <CaspioMemberStatusCell member={row.member} />
-                            {row.flag !== 'none' ? (
-                              <Badge
-                                variant={
-                                  row.flag === 'unmatched'
-                                    ? 'outline'
-                                    : row.flag === 'active_again' || row.flag === 'auth_hold_reauth'
-                                      ? 'default'
-                                      : 'destructive'
-                                }
-                                className={
-                                  row.flag === 'active_again'
-                                    ? 'mt-1 whitespace-normal border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-100'
-                                    : row.flag === 'auth_hold_reauth'
-                                      ? 'mt-1 whitespace-normal border-sky-300 bg-sky-100 text-sky-950 hover:bg-sky-100'
-                                      : 'mt-1 whitespace-normal'
-                                }
-                              >
-                                {ELIGIBILITY_FLAG_LABELS[row.flag]}
-                              </Badge>
-                            ) : null}
-                            {row.flag === 'unmatched' ? (
-                              <div className="mt-1 text-[11px] text-muted-foreground">
-                                271 ID {row.result.memberId || '—'}
-                                {row.result.birthDate ? ` · DOB ${row.result.birthDate}` : ''}
-                                . Refresh the page (loads full Caspio cache) or Pull latest from Caspio.
-                              </div>
-                            ) : null}
+                            <CaspioMemberStatusCell member={row.member} plan={plan} />
+                            {(() => {
+                              // Don't show "Not matched to Caspio cache" on Unclear/Rejected —
+                              // those 271s often aren't CalAIM members (esp. Health Net).
+                              const unclearOrRejected =
+                                row.result.outcome === 'unknown' || row.result.outcome === 'rejected';
+                              const showFlag =
+                                row.flag !== 'none' &&
+                                !(row.flag === 'unmatched' && (plan === 'healthnet' || unclearOrRejected));
+                              if (!showFlag) return null;
+                              return (
+                                <>
+                                  <Badge
+                                    variant={
+                                      row.flag === 'unmatched'
+                                        ? 'outline'
+                                        : row.flag === 'active_again' || row.flag === 'auth_hold_reauth'
+                                          ? 'default'
+                                          : 'destructive'
+                                    }
+                                    className={
+                                      row.flag === 'active_again'
+                                        ? 'mt-1 whitespace-normal border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-100'
+                                        : row.flag === 'auth_hold_reauth'
+                                          ? 'mt-1 whitespace-normal border-sky-300 bg-sky-100 text-sky-950 hover:bg-sky-100'
+                                          : 'mt-1 whitespace-normal'
+                                    }
+                                  >
+                                    {ELIGIBILITY_FLAG_LABELS[row.flag]}
+                                  </Badge>
+                                  {plan === 'kaiser' && row.flag === 'unmatched' ? (
+                                    <div className="mt-1 text-[11px] text-muted-foreground">
+                                      271 ID {row.result.memberId || '—'}
+                                      {row.result.birthDate ? ` · DOB ${row.result.birthDate}` : ''}
+                                      . Refresh the page (loads full Caspio cache) or Pull latest from Caspio.
+                                    </div>
+                                  ) : null}
+                                </>
+                              );
+                            })()}
                           </TableCell>
-                          <TableCell className="align-top text-xs">
+                          <TableCell className="min-w-[12rem] align-top text-xs whitespace-normal break-words">
                             {row.member?.rcfeName || <span className="text-muted-foreground">—</span>}
                           </TableCell>
-                          <TableCell className="align-top text-xs">
-                            {row.member?.rcfeAdminEmail ? (
-                              <a
-                                className="text-primary hover:underline"
-                                href={`mailto:${row.member.rcfeAdminEmail}`}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {row.member.rcfeAdminEmail}
-                              </a>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
+                          <TableCell className="min-w-[16rem] align-top text-xs whitespace-normal break-all">
+                            <RcfeOwnerContactCell member={row.member} />
                           </TableCell>
                         </TableRow>
                         {isOpen ? (
