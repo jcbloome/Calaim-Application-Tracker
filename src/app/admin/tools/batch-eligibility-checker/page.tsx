@@ -260,7 +260,15 @@ function ClaimMdBatchEligibility({
         }
         return new Set(loaded.map((m) => m.calaimStatus).filter(isInactiveStatus));
       });
-      // Intentionally plan-only (~1–2k Health Net or Kaiser). Never load all ~15k cache docs here.
+      // Expand 271 match index in the background (MCO label variants / missing CalAIM_MCO).
+      void authedFetch(`/api/admin/batch-eligibility/members?plan=all`)
+        .then((allData) => {
+          const all = Array.isArray(allData?.members) ? allData.members : [];
+          if (all.length) setMatchMembers(all);
+        })
+        .catch(() => {
+          // Keep plan-scoped matchMembers.
+        });
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -504,6 +512,12 @@ function ClaimMdBatchEligibility({
           }
           return new Set(pulled.map((m) => m.calaimStatus).filter(isInactiveStatus));
         });
+        void authedFetch(`/api/admin/batch-eligibility/members?plan=all`)
+          .then((allData) => {
+            const all = Array.isArray(allData?.members) ? allData.members : [];
+            if (all.length) setMatchMembers(all);
+          })
+          .catch(() => {});
       } else {
         setMembersActionStatus(`Caspio pull done — loading ${planLabel} list from Firestore…`);
         await loadMembers();
@@ -1276,7 +1290,8 @@ function ClaimMdBatchEligibility({
           onRecheck={startRecheck}
           onSavedToLog={() => void loadRecentRuns()}
           onNeedMembers={() => {
-            if (!membersLoaded && !isLoadingMembers) void loadMembers();
+            if (isLoadingMembers) return;
+            if (!membersLoaded || !(matchMembers.length || members.length)) void loadMembers();
           }}
         />
       </div>

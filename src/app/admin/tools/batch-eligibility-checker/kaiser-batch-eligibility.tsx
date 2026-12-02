@@ -63,6 +63,7 @@ export function KaiserBatchEligibility({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [members, setMembers] = useState<BatchEligibilityMember[]>([]);
+  const [matchMembers, setMatchMembers] = useState<BatchEligibilityMember[]>([]);
   const [membersSyncedIso, setMembersSyncedIso] = useState<string | null>(null);
   /** False until the user clicks Reload from Firestore (or Pull latest). Never auto-loads. */
   const [membersLoaded, setMembersLoaded] = useState(false);
@@ -94,6 +95,7 @@ export function KaiserBatchEligibility({
       const data = await authedFetch('/api/admin/batch-eligibility/members?plan=kaiser');
       const loaded: BatchEligibilityMember[] = data.members || [];
       setMembers(loaded);
+      setMatchMembers(loaded);
       setMembersLoaded(true);
       setMembersSyncedIso(data.lastPulledAt || data.lastSyncedIso || null);
       // Default: all living CalAIM statuses (Member Died already excluded by API).
@@ -105,6 +107,12 @@ export function KaiserBatchEligibility({
             .filter(Boolean)
         )
       );
+      void authedFetch('/api/admin/batch-eligibility/members?plan=all')
+        .then((allData) => {
+          const all = Array.isArray(allData?.members) ? allData.members : [];
+          if (all.length) setMatchMembers(all);
+        })
+        .catch(() => {});
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Could not load Kaiser members', description: error?.message });
     } finally {
@@ -179,6 +187,7 @@ export function KaiserBatchEligibility({
       const pulled: BatchEligibilityMember[] = Array.isArray(data.members) ? data.members : [];
       if (pulled.length) {
         setMembers(pulled);
+        setMatchMembers(pulled);
         setMembersLoaded(true);
         setIncludedStatuses(
           new Set(
@@ -188,6 +197,12 @@ export function KaiserBatchEligibility({
               .filter(Boolean)
           )
         );
+        void authedFetch('/api/admin/batch-eligibility/members?plan=all')
+          .then((allData) => {
+            const all = Array.isArray(allData?.members) ? allData.members : [];
+            if (all.length) setMatchMembers(all);
+          })
+          .catch(() => {});
       } else {
         setMembersActionStatus('Caspio pull done — loading Kaiser list from Firestore…');
         await loadMembers();
@@ -574,12 +589,13 @@ export function KaiserBatchEligibility({
 
       {hideResults ? null : (
         <EligibilityResultsCard
-          members={members}
+          members={matchMembers.length ? matchMembers : members}
           plan="kaiser"
           getIdToken={getIdToken}
           title="4. Decode Smart Data Solutions 271 results"
           onNeedMembers={() => {
-            if (!membersLoaded && !isLoadingMembers) void loadMembers();
+            if (isLoadingMembers) return;
+            if (!membersLoaded || !(matchMembers.length || members.length)) void loadMembers();
           }}
         />
       )}

@@ -126,6 +126,8 @@ export async function GET(req: NextRequest) {
       'lastSyncedFromCaspio',
       'deletedFromCaspio',
     ] as const;
+    // Plan-scoped equality for the builder list. 271 decode matching uses plan=all on the client
+    // so MCO label variants (e.g. "Kaiser Permanente") still match CalAIM_Status.
     const planQuery = plan.cacheMco
       ? adminCheck.adminDb
           .collection('caspio_members_cache')

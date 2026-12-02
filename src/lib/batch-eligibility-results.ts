@@ -57,13 +57,25 @@ export const ELIGIBILITY_FLAG_LABELS: Record<Exclude<EligibilityFlag, 'none'>, s
   unmatched: 'Not matched to Caspio cache (check plan tab, ID, or DOB)',
 };
 
-/** ID keys: leading-zero variants, 12-digit pad, and last 8 digits (Kaiser MRN core). */
+/**
+ * ID keys for 271 ↔ Caspio match: leading-zero variants, 12-digit pad,
+ * digit-only form, and last 8 digits (Kaiser MRN core — Claim.MD often returns 12 digits).
+ */
 const idKeys = (value: string): string[] => {
   const keys = new Set<string>();
   for (const key of identityTokenLookupKeys(value)) {
     const upper = key.toUpperCase();
     if (upper) keys.add(upper);
     if (/^\d+$/.test(upper) && upper.length > 8) keys.add(upper.slice(-8));
+  }
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits) {
+    keys.add(digits);
+    const stripped = digits.replace(/^0+/, '') || '0';
+    keys.add(stripped);
+    if (stripped.length < 12) keys.add(stripped.padStart(12, '0'));
+    if (digits.length >= 8) keys.add(digits.slice(-8));
+    if (stripped.length >= 8) keys.add(stripped.slice(-8));
   }
   return [...keys];
 };
@@ -155,9 +167,17 @@ export function buildEligibilityResultRows(
       const last = normName(result.lastName);
       const first = normName(result.firstName);
       const dob = dobKey(result.birthDate);
+      const refIds = (result.references || [])
+        .map((ref) => {
+          const raw = String(ref || '');
+          const colon = raw.indexOf(':');
+          return colon >= 0 ? raw.slice(colon + 1).trim() : raw.trim();
+        })
+        .filter(Boolean);
       const member =
         result.traceNumbers.map((t) => byClientId.get(t.trim()) || lookupId(t)).find(Boolean) ||
         lookupId(result.memberId) ||
+        refIds.map((id) => lookupId(id)).find(Boolean) ||
         (last && first && /^\d{8}$/.test(dob) ? byLastFirstDob.get(`${last}|${first}|${dob}`) : undefined) ||
         (last && /^\d{8}$/.test(dob) ? byNameDob.get(`${last}|${dob}`) : undefined) ||
         null;

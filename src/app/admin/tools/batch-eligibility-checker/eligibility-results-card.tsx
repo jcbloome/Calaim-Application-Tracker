@@ -1,7 +1,20 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Download, FileUp, Loader2, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  FileUp,
+  Loader2,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,6 +26,7 @@ import {
   BATCH_ELIGIBILITY_PLAN_LABELS,
   inferBatchEligibilityPlanFrom271,
   isAuthorizationOnHoldCalaimStatus,
+  isKaiserEligibilityStatus,
   isKaiserInactiveStatus,
   type BatchEligibilityMember,
   type BatchEligibilityPlan,
@@ -132,37 +146,77 @@ export function RcfeOwnerContactCell({
   );
 }
 
-/** CalAIM_Status (+ Kaiser_Status only on Kaiser eligibility runs). */
+const KAISER_STATUS_BLANK = '(blank)';
+
+/** Display Caspio Kaiser_Status (dedicated column on Kaiser 271 decode). */
+export function KaiserStatusCell({
+  status,
+}: {
+  status?: string | null;
+}) {
+  const value = String(status || '').trim();
+  if (!value) return <span className="text-muted-foreground">—</span>;
+  if (isKaiserInactiveStatus(value)) {
+    return (
+      <Badge variant="destructive" className="whitespace-normal font-semibold">
+        {value}
+      </Badge>
+    );
+  }
+  return <span className="text-xs">{value}</span>;
+}
+
+/** Highlighted badge styles for Caspio CalAIM_Status. */
+export function calaimStatusBadgeClass(status: unknown): string {
+  const raw = String(status || '').trim();
+  if (!raw) return 'border-slate-200 bg-slate-50 text-slate-700';
+  if (isAuthorizationOnHoldCalaimStatus(raw)) {
+    return 'border-amber-300 bg-amber-50 text-amber-950 font-semibold';
+  }
+  if (isKaiserEligibilityStatus(raw) || /^authorized$/i.test(raw)) {
+    return 'border-emerald-300 bg-emerald-100 text-emerald-950 font-semibold';
+  }
+  if (/non[\s_-]?active|inactive|disenroll|declined|not interested|member died/i.test(raw)) {
+    return 'border-red-300 bg-red-100 text-red-950 font-semibold';
+  }
+  if (/pending|hold|review/i.test(raw)) {
+    return 'border-sky-300 bg-sky-50 text-sky-950 font-semibold';
+  }
+  return 'border-slate-300 bg-slate-100 text-slate-900 font-medium';
+}
+
+/** CalAIM Status (+ optional Kaiser_Status line when no dedicated column). */
 export function CaspioMemberStatusCell({
   member,
   showClientId = true,
   plan = 'healthnet',
+  showKaiserStatusLine,
 }: {
   member?: Pick<BatchEligibilityMember, 'calaimStatus' | 'kaiserStatus' | 'clientId2'> | null;
   showClientId?: boolean;
   /** Health Net 271 vs Kaiser eligibility — Kaiser_Status line only for Kaiser. */
   plan?: BatchEligibilityPlan;
+  /** When false, Kaiser_Status is shown in its own column instead. */
+  showKaiserStatusLine?: boolean;
 }) {
   if (!member) return <span className="text-muted-foreground">—</span>;
+  const calaimStatus = String(member.calaimStatus || '').trim();
   const kaiserStatus = String(member.kaiserStatus || '').trim();
-  const showKaiserStatus = plan === 'kaiser' && Boolean(kaiserStatus);
+  const includeKaiserLine =
+    (showKaiserStatusLine ?? plan === 'kaiser') && Boolean(kaiserStatus);
   const inactive = isKaiserInactiveStatus(kaiserStatus);
-  const authOnHold = isAuthorizationOnHoldCalaimStatus(member.calaimStatus);
   return (
     <>
       <div>
-        {authOnHold ? (
-          <Badge
-            variant="outline"
-            className="whitespace-normal border-amber-300 bg-amber-50 text-amber-950"
-          >
-            {member.calaimStatus}
+        {calaimStatus ? (
+          <Badge variant="outline" className={`whitespace-normal ${calaimStatusBadgeClass(calaimStatus)}`}>
+            {calaimStatus}
           </Badge>
         ) : (
-          member.calaimStatus || '-'
+          <span className="text-muted-foreground">—</span>
         )}
       </div>
-      {showKaiserStatus ? (
+      {includeKaiserLine ? (
         <div className={inactive ? 'mt-0.5' : 'mt-0.5 text-muted-foreground'}>
           {inactive ? (
             <Badge variant="destructive" className="font-semibold">
@@ -174,7 +228,7 @@ export function CaspioMemberStatusCell({
         </div>
       ) : null}
       {showClientId && member.clientId2 ? (
-        <div className="text-muted-foreground">Client ID {member.clientId2}</div>
+        <div className="mt-0.5 text-[11px] text-muted-foreground">Client ID {member.clientId2}</div>
       ) : null}
     </>
   );
@@ -215,6 +269,10 @@ export function EligibilityResultsCard({
   const [results, setResults] = useState<EligibilityResult[]>([]);
   const [fileNames, setFileNames] = useState<string[]>([]);
   const [outcomeFilter, setOutcomeFilter] = useState<EligibilityOutcome | 'all' | 'flagged'>('all');
+  /** Kaiser_Status column filter (`''` = all; `KAISER_STATUS_BLANK` = empty). */
+  const [kaiserStatusFilter, setKaiserStatusFilter] = useState('');
+  /** CalAIM Status column sort: none → asc → desc → none. */
+  const [calaimStatusSort, setCalaimStatusSort] = useState<'none' | 'asc' | 'desc'>('none');
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
@@ -238,6 +296,8 @@ export function EligibilityResultsCard({
       setResults(decoded);
       setFileNames(names);
       setOutcomeFilter('all');
+      setKaiserStatusFilter('');
+      setCalaimStatusSort('none');
       setExpanded(new Set());
       setSelected(new Set());
       setConfirmedInactive(new Set());
@@ -335,17 +395,63 @@ export function EligibilityResultsCard({
     return { selectedMembers: [...byClientId.values()], selectedUnmatched: unmatched };
   }, [rows, selected]);
 
-  const visibleRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows.filter((row) => {
+  const matchesOutcomeAndSearch = useCallback(
+    (row: Row) => {
       if (outcomeFilter === 'flagged' && !isEligibilityFlagged(row)) return false;
-      if (outcomeFilter !== 'all' && outcomeFilter !== 'flagged' && row.result.outcome !== outcomeFilter) return false;
+      if (outcomeFilter !== 'all' && outcomeFilter !== 'flagged' && row.result.outcome !== outcomeFilter) {
+        return false;
+      }
+      const q = search.trim().toLowerCase();
       if (!q) return true;
-      return `${row.result.lastName} ${row.result.firstName} ${row.result.memberId} ${row.member?.clientId2 || ''}`
+      return `${row.result.lastName} ${row.result.firstName} ${row.result.memberId} ${row.member?.clientId2 || ''} ${row.member?.kaiserStatus || ''}`
         .toLowerCase()
         .includes(q);
+    },
+    [outcomeFilter, search]
+  );
+
+  const matchesKaiserStatus = useCallback(
+    (row: Row) => {
+      if (plan !== 'kaiser' || !kaiserStatusFilter) return true;
+      const value = String(row.member?.kaiserStatus || '').trim();
+      if (kaiserStatusFilter === KAISER_STATUS_BLANK) return !value;
+      return value === kaiserStatusFilter;
+    },
+    [plan, kaiserStatusFilter]
+  );
+
+  const kaiserStatusOptions = useMemo(() => {
+    if (plan !== 'kaiser') return [] as Array<{ value: string; count: number }>;
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (!matchesOutcomeAndSearch(row)) continue;
+      const raw = String(row.member?.kaiserStatus || '').trim();
+      const key = raw || KAISER_STATUS_BLANK;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => a.value.localeCompare(b.value));
+  }, [plan, rows, matchesOutcomeAndSearch]);
+
+  const visibleRows = useMemo(() => {
+    const filtered = rows.filter((row) => matchesOutcomeAndSearch(row) && matchesKaiserStatus(row));
+    if (calaimStatusSort === 'none') return filtered;
+    const dir = calaimStatusSort === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const left = String(a.member?.calaimStatus || '').trim() || '\uffff';
+      const right = String(b.member?.calaimStatus || '').trim() || '\uffff';
+      const cmp = left.localeCompare(right, undefined, { sensitivity: 'base' });
+      if (cmp !== 0) return cmp * dir;
+      return `${a.result.lastName} ${a.result.firstName}`.localeCompare(
+        `${b.result.lastName} ${b.result.firstName}`
+      );
     });
-  }, [rows, outcomeFilter, search]);
+  }, [rows, matchesOutcomeAndSearch, matchesKaiserStatus, calaimStatusSort]);
+
+  const cycleCalaimStatusSort = () => {
+    setCalaimStatusSort((prev) => (prev === 'none' ? 'asc' : prev === 'asc' ? 'desc' : 'none'));
+  };
 
   const reviewQueueRows = useMemo(() => {
     return rows.filter(
@@ -368,12 +474,14 @@ export function EligibilityResultsCard({
   );
 
   const downloadResults = () => {
-    downloadEligibilityRowsCsv(
-      visibleRows,
-      plan,
-      eligibilityFilterFileLabel(outcomeFilter, { search }),
-      { createdAtIso: runCreatedAtIso }
-    );
+    const baseLabel = eligibilityFilterFileLabel(outcomeFilter, { search });
+    const kaiserPart =
+      plan === 'kaiser' && kaiserStatusFilter
+        ? ` Kaiser_Status ${kaiserStatusFilter === KAISER_STATUS_BLANK ? 'blank' : kaiserStatusFilter}`
+        : '';
+    downloadEligibilityRowsCsv(visibleRows, plan, `${baseLabel}${kaiserPart}`, {
+      createdAtIso: runCreatedAtIso,
+    });
   };
 
   const downloadReviewQueue = () => {
@@ -441,6 +549,8 @@ export function EligibilityResultsCard({
                   setFileNames([]);
                   setConfirmedInactive(new Set());
                   setSelected(new Set());
+                  setKaiserStatusFilter('');
+                  setCalaimStatusSort('none');
                 }}
               >
                 <X className="mr-1 h-4 w-4" /> Clear
@@ -608,17 +718,32 @@ export function EligibilityResultsCard({
                 </div>
               </div>
             ) : null}
-            {outcomeFilter !== 'all' ? (
+            {outcomeFilter !== 'all' || (plan === 'kaiser' && kaiserStatusFilter) ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
                 <span>
                   Showing{' '}
                   <span className="font-medium">{visibleRows.length.toLocaleString()}</span> of{' '}
-                  {rows.length.toLocaleString()} —{' '}
-                  {outcomeFilter === 'flagged'
-                    ? 'Needs review'
-                    : outcomeFilter === 'unknown'
-                      ? 'Unclear'
-                      : ELIGIBILITY_OUTCOME_LABELS[outcomeFilter]}
+                  {rows.length.toLocaleString()}
+                  {outcomeFilter !== 'all' ? (
+                    <>
+                      {' '}
+                      —{' '}
+                      {outcomeFilter === 'flagged'
+                        ? 'Needs review'
+                        : outcomeFilter === 'unknown'
+                          ? 'Unclear'
+                          : ELIGIBILITY_OUTCOME_LABELS[outcomeFilter]}
+                    </>
+                  ) : null}
+                  {plan === 'kaiser' && kaiserStatusFilter ? (
+                    <>
+                      {' '}
+                      · Kaiser_Status ={' '}
+                      <span className="font-medium">
+                        {kaiserStatusFilter === KAISER_STATUS_BLANK ? '(blank)' : kaiserStatusFilter}
+                      </span>
+                    </>
+                  ) : null}
                 </span>
                 <Button size="sm" onClick={downloadResults} disabled={!visibleRows.length}>
                   <Download className="mr-2 h-4 w-4" />
@@ -627,7 +752,7 @@ export function EligibilityResultsCard({
               </div>
             ) : null}
             <div className="overflow-x-auto">
-              <Table className="min-w-[1280px] table-fixed">
+              <Table className={`table-fixed ${plan === 'kaiser' ? 'min-w-[1420px]' : 'min-w-[1280px]'}`}>
                 <TableHeader>
                   <TableRow>
                     {onRecheck ? (
@@ -671,12 +796,49 @@ export function EligibilityResultsCard({
                     <TableHead className="w-[14%]">Member</TableHead>
                     <TableHead className="w-[9%]">Result</TableHead>
                     <TableHead className="w-[16%]">Coverage</TableHead>
-                    <TableHead className="w-[9%]">Plan begin</TableHead>
-                    <TableHead className="w-[16%]">
-                      {plan === 'kaiser' ? 'Caspio / Kaiser status' : 'Caspio status'}
+                    <TableHead className="min-w-[9rem] w-[14%]">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-left font-medium hover:text-foreground"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          cycleCalaimStatusSort();
+                        }}
+                        title="Sort by CalAIM Status"
+                      >
+                        CalAIM Status
+                        {calaimStatusSort === 'asc' ? (
+                          <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                        ) : calaimStatusSort === 'desc' ? (
+                          <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        )}
+                      </button>
                     </TableHead>
-                    <TableHead className="min-w-[12rem] w-[16%]">RCFE name</TableHead>
-                    <TableHead className="min-w-[16rem] w-[20%]">RCFE owner</TableHead>
+                    {plan === 'kaiser' ? (
+                      <TableHead className="min-w-[10rem] w-[12%]" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex flex-col gap-1">
+                          <span className="leading-tight">Kaiser_Status</span>
+                          <select
+                            className="h-8 w-full max-w-[11rem] rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground"
+                            value={kaiserStatusFilter}
+                            onChange={(e) => setKaiserStatusFilter(e.target.value)}
+                            aria-label="Filter by Kaiser_Status"
+                            title="Filter list by Caspio Kaiser_Status"
+                          >
+                            <option value="">All Kaiser_Status</option>
+                            {kaiserStatusOptions.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.value} ({opt.count})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </TableHead>
+                    ) : null}
+                    <TableHead className="min-w-[12rem] w-[14%]">RCFE name</TableHead>
+                    <TableHead className="min-w-[16rem] w-[18%]">RCFE owner</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -785,11 +947,12 @@ export function EligibilityResultsCard({
                           <TableCell className="max-w-[18rem] align-top text-xs">
                             {row.coverage || '—'}
                           </TableCell>
-                          <TableCell className="align-top text-xs whitespace-nowrap">
-                            {row.primaryDate || '—'}
-                          </TableCell>
                           <TableCell className="align-top text-xs">
-                            <CaspioMemberStatusCell member={row.member} plan={plan} />
+                            <CaspioMemberStatusCell
+                              member={row.member}
+                              plan={plan}
+                              showKaiserStatusLine={plan !== 'kaiser'}
+                            />
                             {(() => {
                               // Don't show "Not matched to Caspio cache" on Unclear/Rejected —
                               // those 271s often aren't CalAIM members (esp. Health Net).
@@ -831,6 +994,11 @@ export function EligibilityResultsCard({
                               );
                             })()}
                           </TableCell>
+                          {plan === 'kaiser' ? (
+                            <TableCell className="align-top text-xs whitespace-normal">
+                              <KaiserStatusCell status={row.member?.kaiserStatus} />
+                            </TableCell>
+                          ) : null}
                           <TableCell className="min-w-[12rem] align-top text-xs whitespace-normal break-words">
                             {row.member?.rcfeName || <span className="text-muted-foreground">—</span>}
                           </TableCell>
@@ -841,7 +1009,10 @@ export function EligibilityResultsCard({
                         {isOpen ? (
                           <TableRow>
                             <TableCell colSpan={onRecheck ? 3 : 2} />
-                            <TableCell colSpan={7} className="space-y-2 bg-muted/30 text-xs">
+                            <TableCell
+                              colSpan={plan === 'kaiser' ? 7 : 6}
+                              className="space-y-2 bg-muted/30 text-xs"
+                            >
                               {row.result.rejections.length ? (
                                 <div>
                                   <span className="font-medium">Rejection:</span>{' '}
