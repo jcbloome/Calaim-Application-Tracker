@@ -51,7 +51,7 @@
 
 - **271 decode — fix false “Not matched to Caspio”:** Match index loads `plan=all` in the background (MCO label variants). Stronger MRN id keys (digit-only + last-8) and REF member IDs. Column labeled **Caspio CalAIM_Status**. Files: `batch-eligibility-results.ts`, `batch-eligibility-checker/page.tsx`, `kaiser-batch-eligibility.tsx`, `eligibility-results-card.tsx`, `handoff.md`.
 
-- **271 decode — CalAIM Status highlight + sort:** Column renamed **CalAIM Status**; status shown as color badges (Authorized green, inactive/red, on-hold amber). Click header to sort A→Z / Z→A. Files: `eligibility-results-card.tsx`, `handoff.md`.
+- **271 decode — CalAIM Status highlight + sort:** Column renamed **CalAIM Status**; status shown as color badges (Authorized green, inactive/red, on-hold amber). Click header to sort A→Z / Z→A. Files: `eligibility-results-card.tsx`, `handoff.md`. Commit `a04aff0f`.
 
 - **Bulk email — no duplicate sends for shared contacts:** Kaiser inactive RCFE notices now merge selected facilities by unique admin email before send (`mergeKaiserInactiveGroupsByEmail`). One contact spanning multiple RCFEs gets a single combined notice (members deduped by Client_ID2; body lists all facilities). RCFE Bulk Email also normalizes + Set-dedupes recipients on the client and API. Files: `src/lib/kaiser-inactive-rcfe-notice.ts`, `src/app/api/admin/batch-eligibility/kaiser-inactive-notify/route.ts`, `src/app/admin/tools/batch-eligibility-log/page.tsx`, `src/app/admin/rcfe-bulk-email/page.tsx`, `src/app/api/rcfe-bulk-email/route.ts`, `handoff.md`.
 
