@@ -73,16 +73,57 @@ export async function GET(req: NextRequest) {
   if (!plan) return NextResponse.json({ success: false, error: 'Unknown plan' }, { status: 400 });
 
   try {
-    // Plan-scoped only (Health Net ~1–2k, Kaiser similar). Never scan the full ~15k cache
-    // unless plan=all is explicitly requested for 271 cross-plan matching.
+    // Plan-scoped only (Health Net ~1–2k, Kaiser similar). Project only eligibility fields —
+    // full cache docs are huge and made Reload/Pull's follow-up load take 30–60s.
+    const MEMBER_SELECT = [
+      'Client_ID2',
+      'client_ID2',
+      'Senior_First',
+      'memberFirstName',
+      'Senior_Last',
+      'memberLastName',
+      'Birth_Date',
+      'memberDob',
+      'Sex',
+      'Gender',
+      'MCP_CIN',
+      'MediCal_Number',
+      'Medical_Number',
+      'MRN',
+      'Member_MRN',
+      'memberMrn',
+      'CalAIM_MCO',
+      'CalAIM_Status',
+      'caspioCalAIMStatus',
+      'Kaiser_Status',
+      'Kaiser_ID_Status',
+      'kaiserStatus',
+      'Member_County',
+      'memberCounty',
+      'MemberCity',
+      'Authorization_Start_Date_T2038',
+      'Authorization_End_Date_T2038',
+      'Authorization_Start_Date_H2022',
+      'Authorization_End_Date_H2022',
+      'RCFE_Name',
+      'RCFE_Admin_Email',
+      'RCFE_Administrator_Email',
+      'CalAIM_RCFE_Owner_Email',
+      'RCFE_Owner_Email',
+      'eligibilityPullAt',
+      'cachedAt',
+      'lastSyncedFromCaspio',
+      'deletedFromCaspio',
+    ] as const;
+    const planQuery = plan.cacheMco
+      ? adminCheck.adminDb
+          .collection('caspio_members_cache')
+          .where('CalAIM_MCO', '==', plan.cacheMco)
+          .select(...MEMBER_SELECT)
+          .limit(5000)
+      : adminCheck.adminDb.collection('caspio_members_cache').select(...MEMBER_SELECT).limit(15000);
     const [planSnap, settingsSnap] = await Promise.all([
-      plan.cacheMco
-        ? adminCheck.adminDb
-            .collection('caspio_members_cache')
-            .where('CalAIM_MCO', '==', plan.cacheMco)
-            .limit(5000)
-            .get()
-        : adminCheck.adminDb.collection('caspio_members_cache').limit(15000).get(),
+      planQuery.get(),
       adminCheck.adminDb.collection('admin-settings').doc('caspio-members-sync').get().catch(() => null),
     ]);
 

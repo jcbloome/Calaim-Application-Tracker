@@ -6,6 +6,8 @@ import {
   getCaspioToken,
   normalizeCaspioBlankValue,
 } from '@/lib/caspio-api-utils';
+import { isMemberDiedCalaimStatus, type BatchEligibilityMember } from '@/lib/batch-eligibility';
+import { resolveKaiserRegion, stripMrnSeparators } from '@/lib/kaiser-region';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,6 +60,83 @@ const CACHE_WRITE_KEYS = [
   'CalAIM_RCFE_Owner_Email',
   'RCFE_Owner_Email',
 ] as const;
+
+const first = (...values: unknown[]) =>
+  values.map((v) => String(v ?? '').trim()).find(Boolean) || '';
+
+function toBirthDateString(value: unknown): string {
+  if (value == null || value === '') return '';
+  if (typeof value === 'object') {
+    const anyVal = value as { toDate?: () => Date; _seconds?: number; seconds?: number };
+    try {
+      if (typeof anyVal.toDate === 'function') {
+        const d = anyVal.toDate();
+        if (!Number.isNaN(d.getTime())) {
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+      }
+      const sec = Number(anyVal._seconds ?? anyVal.seconds ?? 0);
+      if (sec > 0) {
+        const d = new Date(sec * 1000);
+        if (!Number.isNaN(d.getTime())) {
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const raw = String(value).trim();
+  return raw && raw !== '[object Object]' ? raw : '';
+}
+
+function mapRawToEligibilityMember(raw: Record<string, unknown>, planKey: string): BatchEligibilityMember | null {
+  const clientId2 = first(raw.Client_ID2, raw.client_ID2);
+  if (!clientId2) return null;
+  const calaimStatus = first(raw.CalAIM_Status) || '(no status)';
+  if (isMemberDiedCalaimStatus(calaimStatus)) return null;
+  const mco = first(raw.CalAIM_MCO).toLowerCase();
+  const isKaiser = planKey === 'kaiser' || mco.includes('kaiser');
+  const mrn = stripMrnSeparators(
+    isKaiser ? first(raw.MRN, raw.Member_MRN, raw.MCP_CIN) : first(raw.MRN, raw.Member_MRN)
+  );
+  const emails = [
+    ...String(raw.RCFE_Admin_Email || '')
+      .split(/[;,|/]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@')),
+    ...String(raw.RCFE_Administrator_Email || '')
+      .split(/[;,|/]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@')),
+    ...String(raw.CalAIM_RCFE_Owner_Email || raw.RCFE_Owner_Email || '')
+      .split(/[;,|/]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@')),
+  ];
+  return {
+    clientId2,
+    firstName: first(raw.Senior_First),
+    lastName: first(raw.Senior_Last),
+    birthDate: toBirthDateString(raw.Birth_Date),
+    sex: first(raw.Sex, raw.Gender).toUpperCase().slice(0, 1),
+    medicalId: isKaiser
+      ? first(raw.MediCal_Number, raw.Medical_Number)
+      : first(raw.MCP_CIN, raw.MediCal_Number, raw.Medical_Number),
+    mrn,
+    region: isKaiser ? resolveKaiserRegion({ county: raw.Member_County, city: raw.MemberCity, mrn }) : '',
+    healthPlan: first(raw.CalAIM_MCO) || (isKaiser ? 'Kaiser' : 'Health Net'),
+    calaimStatus,
+    kaiserStatus: first(raw.Kaiser_Status, raw.Kaiser_ID_Status),
+    authStartT2038: first(raw.Authorization_Start_Date_T2038),
+    authEndT2038: first(raw.Authorization_End_Date_T2038),
+    authStartH2022: first(raw.Authorization_Start_Date_H2022),
+    authEndH2022: first(raw.Authorization_End_Date_H2022),
+    county: first(raw.Member_County),
+    rcfeName: first(raw.RCFE_Name),
+    rcfeAdminEmail: [...new Set(emails)].join('; '),
+  };
+}
 
 function pickEligibilityFields(raw: Record<string, unknown>, mco: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -216,8 +295,14 @@ export async function POST(req: NextRequest) {
       { merge: true }
     );
 
+    // Return UI-ready members so the client can update immediately (skip 30–60s Firestore reload).
+    const members = rawMembers
+      .map((raw) => mapRawToEligibilityMember(raw as Record<string, unknown>, planKey))
+      .filter((m): m is BatchEligibilityMember => Boolean(m))
+      .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
+
     console.log(
-      `[batch-eligibility/pull-caspio] ok plan=${planKey} fetched=${rawMembers.length} upserted=${upserted} fetchMs=${fetchMs} writeMs=${writeMs} totalMs=${Date.now() - started}`
+      `[batch-eligibility/pull-caspio] ok plan=${planKey} fetched=${rawMembers.length} upserted=${upserted} members=${members.length} fetchMs=${fetchMs} writeMs=${writeMs} totalMs=${Date.now() - started}`
     );
 
     return NextResponse.json({
@@ -230,6 +315,7 @@ export async function POST(req: NextRequest) {
       upserted,
       skippedMissingId,
       lastPulledAt: nowIso,
+      members,
       timing: { fetchMs, writeMs, totalMs: Date.now() - started },
     });
   } catch (error: unknown) {

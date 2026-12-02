@@ -480,12 +480,36 @@ function ClaimMdBatchEligibility({
         );
       }
       if (data.lastPulledAt) setMembersSyncedIso(String(data.lastPulledAt));
-      setMembersActionStatus(`Caspio pull done — loading ${planLabel} list from Firestore…`);
-      await loadMembers();
+      // Apply Caspio results immediately — do not wait on the slow Firestore members reload.
+      const pulled: BatchEligibilityMember[] = Array.isArray(data.members) ? data.members : [];
+      if (pulled.length) {
+        setMembers(pulled);
+        setMatchMembers(pulled);
+        setMembersLoaded(true);
+        setIncludedStatuses((prev) => {
+          if (prev) return prev;
+          if (plan === 'kaiser') {
+            return new Set(
+              pulled
+                .filter(
+                  (m) =>
+                    !isMemberDiedCalaimStatus(m.calaimStatus) &&
+                    (isInactiveStatus(m.calaimStatus) ||
+                      /^(non[\s_-]?active|inactive)$/i.test(String(m.kaiserStatus || '').trim()))
+                )
+                .map((m) => m.calaimStatus)
+            );
+          }
+          return new Set(pulled.map((m) => m.calaimStatus).filter(isInactiveStatus));
+        });
+      } else {
+        setMembersActionStatus(`Caspio pull done — loading ${planLabel} list from Firestore…`);
+        await loadMembers();
+      }
       const totalSec = data?.timing?.totalMs ? Math.round(Number(data.timing.totalMs) / 1000) : null;
       toast({
         title: `Pulled latest ${planLabel} from Caspio`,
-        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated${
+        description: `${Number(data?.upserted || data?.fetched || pulled.length || 0).toLocaleString()} member record(s) updated${
           totalSec != null ? ` in ${totalSec}s` : ''
         }.`,
       });

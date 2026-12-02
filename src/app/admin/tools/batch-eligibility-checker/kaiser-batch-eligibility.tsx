@@ -176,12 +176,27 @@ export function KaiserBatchEligibility({
         );
       }
       if (data.lastPulledAt) setMembersSyncedIso(String(data.lastPulledAt));
-      setMembersActionStatus('Caspio pull done — loading Kaiser list from Firestore…');
-      await loadMembers();
+      const pulled: BatchEligibilityMember[] = Array.isArray(data.members) ? data.members : [];
+      if (pulled.length) {
+        setMembers(pulled);
+        setMembersLoaded(true);
+        setIncludedStatuses(
+          new Set(
+            pulled
+              .filter((m) => !isMemberDiedCalaimStatus(m.calaimStatus))
+              .map((m) => m.calaimStatus)
+              .filter(Boolean)
+          )
+        );
+      } else {
+        setMembersActionStatus('Caspio pull done — loading Kaiser list from Firestore…');
+        await loadMembers();
+      }
+      const totalSec = data?.timing?.totalMs ? Math.round(Number(data.timing.totalMs) / 1000) : null;
       toast({
         title: 'Pulled latest Kaiser from Caspio',
-        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated${
-          data?.mode ? ` (${data.mode})` : ''
+        description: `${Number(data?.upserted || data?.fetched || pulled.length || 0).toLocaleString()} member record(s) updated${
+          totalSec != null ? ` in ${totalSec}s` : ''
         }.`,
       });
     } catch (error: any) {
