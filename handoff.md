@@ -43,7 +43,7 @@
 
 - **Eligibility CSV filenames:** Filtered / outcome downloads use `{MCO} - {filter} - {yyyy-MM-dd}.csv` (run date when reopening a log run, else today). Files: `batch-eligibility-results.ts`, `eligibility-results-card.tsx`, `batch-eligibility-log/page.tsx`, `batch-eligibility-checker/page.tsx`, `handoff.md`.
 
-- **Eligibility list downloads → Excel with wide columns:** Result / owner-email downloads are `.xlsx` with auto column widths (not narrow CSV). Dropped unused **Plans / entities** and **Messages** columns. Files: `batch-eligibility-results.ts`, `handoff.md`.
+- **Eligibility list downloads → Excel with wide columns:** Result / owner-email downloads are `.xlsx` with auto column widths (not narrow CSV). Dropped unused **Plans / entities** and **Messages** columns. Files: `batch-eligibility-results.ts`, `handoff.md`. Commit `8f38bc84`.
 
 - **Bulk email — no duplicate sends for shared contacts:** Kaiser inactive RCFE notices now merge selected facilities by unique admin email before send (`mergeKaiserInactiveGroupsByEmail`). One contact spanning multiple RCFEs gets a single combined notice (members deduped by Client_ID2; body lists all facilities). RCFE Bulk Email also normalizes + Set-dedupes recipients on the client and API. Files: `src/lib/kaiser-inactive-rcfe-notice.ts`, `src/app/api/admin/batch-eligibility/kaiser-inactive-notify/route.ts`, `src/app/admin/tools/batch-eligibility-log/page.tsx`, `src/app/admin/rcfe-bulk-email/page.tsx`, `src/app/api/rcfe-bulk-email/route.ts`, `handoff.md`.
 
