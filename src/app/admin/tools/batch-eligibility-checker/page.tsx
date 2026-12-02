@@ -129,6 +129,8 @@ function ClaimMdBatchEligibility({
   const [formatSetupOpen, setFormatSetupOpen] = useState(false);
   const [recheckIds, setRecheckIds] = useState<string[]>([]);
   const [isPullingCaspio, setIsPullingCaspio] = useState(false);
+  /** Shown while Pull latest / Reload is in progress so a long Caspio sync does not look stuck. */
+  const [membersActionStatus, setMembersActionStatus] = useState('');
   const [kaiserPayerMode, setKaiserPayerMode] = useState<KaiserClaimMdPayerMode>('region');
   const [recentRuns, setRecentRuns] = useState<BatchEligibilityRun[]>([]);
   const [isLoadingRuns, setIsLoadingRuns] = useState(false);
@@ -230,6 +232,7 @@ function ClaimMdBatchEligibility({
 
   const loadMembers = useCallback(async () => {
     setIsLoadingMembers(true);
+    setMembersActionStatus(`Loading ${planLabel} members from Firestore…`);
     try {
       const [data, allForMatch] = await Promise.all([
         authedFetch(`/api/admin/batch-eligibility/members?plan=${plan}`),
@@ -270,6 +273,7 @@ function ClaimMdBatchEligibility({
       });
     } finally {
       setIsLoadingMembers(false);
+      setMembersActionStatus('');
     }
   }, [authedFetch, plan, planLabel, toast]);
 
@@ -453,23 +457,37 @@ function ClaimMdBatchEligibility({
 
   const pullLatestFromCaspio = async () => {
     setIsPullingCaspio(true);
+    // Scope to this plan (same pattern as Kaiser Tracker). Unscoped full sync often hangs /
+    // times out and looks like the button "isn't loading".
+    const mcoFilter = plan === 'kaiser' ? ['Kaiser'] : ['Health Net'];
+    setMembersActionStatus(`Pulling ${planLabel} members from Caspio (this can take a minute)…`);
     try {
+      const idToken = await getIdToken();
       const res = await fetch('/api/caspio/members-cache/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: await getIdToken(), mode: 'incremental' }),
+        body: JSON.stringify({ idToken, mode: 'full', mcoFilter }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) throw new Error(data?.error || `HTTP ${res.status}`);
+      if (!res.ok || !data?.success) {
+        throw new Error(
+          data?.error ||
+            (res.status === 503
+              ? 'Caspio sync timed out (HTTP 503). Try again, or use Load from Firestore for the current cache.'
+              : `HTTP ${res.status}`)
+        );
+      }
+      setMembersActionStatus(`Caspio sync done — loading ${planLabel} list from Firestore…`);
       await loadMembers();
       toast({
-        title: 'Pulled latest from Caspio',
-        description: `${Number(data?.upserted || 0).toLocaleString()} changed member record(s) updated.`,
+        title: `Pulled latest ${planLabel} from Caspio`,
+        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated.`,
       });
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
     } finally {
       setIsPullingCaspio(false);
+      setMembersActionStatus('');
     }
   };
 
@@ -843,9 +861,11 @@ function ClaimMdBatchEligibility({
               Pull latest from Caspio
             </Button>
             <span className="text-sm text-muted-foreground">
-              {membersLoaded
-                ? `${members.length.toLocaleString()} ${planLabel} members`
-                : `Click Load from Firestore to open the ${planLabel} list`}
+              {membersActionStatus
+                ? membersActionStatus
+                : membersLoaded
+                  ? `${members.length.toLocaleString()} ${planLabel} members`
+                  : `Click Load from Firestore to open the ${planLabel} list`}
             </span>
           </div>
           <div className={`grid gap-2 ${recheckIds.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>

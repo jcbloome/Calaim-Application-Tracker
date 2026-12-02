@@ -68,6 +68,7 @@ export function KaiserBatchEligibility({
   const [membersLoaded, setMembersLoaded] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isPullingCaspio, setIsPullingCaspio] = useState(false);
+  const [membersActionStatus, setMembersActionStatus] = useState('');
   const [includedStatuses, setIncludedStatuses] = useState<Set<string>>(new Set());
   const [isSavingRun, setIsSavingRun] = useState(false);
 
@@ -87,6 +88,7 @@ export function KaiserBatchEligibility({
 
   const loadMembers = useCallback(async () => {
     setIsLoadingMembers(true);
+    setMembersActionStatus('Loading Kaiser members from Firestore…');
     try {
       const data = await authedFetch('/api/admin/batch-eligibility/members?plan=kaiser');
       const loaded: BatchEligibilityMember[] = data.members || [];
@@ -106,6 +108,7 @@ export function KaiserBatchEligibility({
       toast({ variant: 'destructive', title: 'Could not load Kaiser members', description: error?.message });
     } finally {
       setIsLoadingMembers(false);
+      setMembersActionStatus('');
     }
   }, [authedFetch, toast]);
 
@@ -145,23 +148,35 @@ export function KaiserBatchEligibility({
 
   const pullLatestFromCaspio = async () => {
     setIsPullingCaspio(true);
+    // Scoped Kaiser sync (same as Kaiser Tracker) — unscoped sync often times out.
+    setMembersActionStatus('Pulling Kaiser members from Caspio (this can take a minute)…');
     try {
+      const idToken = await getIdToken();
       const res = await fetch('/api/caspio/members-cache/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: await getIdToken(), mode: 'incremental' }),
+        body: JSON.stringify({ idToken, mode: 'full', mcoFilter: ['Kaiser'] }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) throw new Error(data?.error || `HTTP ${res.status}`);
+      if (!res.ok || !data?.success) {
+        throw new Error(
+          data?.error ||
+            (res.status === 503
+              ? 'Caspio sync timed out (HTTP 503). Try again, or use Load from Firestore for the current cache.'
+              : `HTTP ${res.status}`)
+        );
+      }
+      setMembersActionStatus('Caspio sync done — loading Kaiser list from Firestore…');
       await loadMembers();
       toast({
-        title: 'Pulled latest from Caspio',
-        description: `${Number(data?.upserted || 0).toLocaleString()} changed member record(s) updated.`,
+        title: 'Pulled latest Kaiser from Caspio',
+        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated.`,
       });
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
     } finally {
       setIsPullingCaspio(false);
+      setMembersActionStatus('');
     }
   };
 
@@ -401,9 +416,11 @@ export function KaiserBatchEligibility({
               Pull latest from Caspio
             </Button>
             <span className="text-sm text-muted-foreground">
-              {membersLoaded
-                ? `${members.length.toLocaleString()} Kaiser members`
-                : 'Click Load from Firestore to open the Kaiser list'}
+              {membersActionStatus
+                ? membersActionStatus
+                : membersLoaded
+                  ? `${members.length.toLocaleString()} Kaiser members`
+                  : 'Click Load from Firestore to open the Kaiser list'}
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
