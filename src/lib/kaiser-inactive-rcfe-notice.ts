@@ -34,6 +34,15 @@ export type KaiserInactiveRcfeGroup = {
   members: KaiserInactiveMember[];
 };
 
+/** One outbound notice after merging selected RCFE groups by unique recipient email. */
+export type KaiserInactiveEmailSend = {
+  /** Primary email this message is addressed to. */
+  email: string;
+  emails: string[];
+  rcfeNames: string[];
+  members: KaiserInactiveMember[];
+};
+
 export const normalizeEmail = (value: unknown) => {
   const raw = String(value || '')
     .trim()
@@ -93,9 +102,73 @@ export function groupKaiserInactiveByRcfe(rows: EligibilityResultRow[]): KaiserI
   return Array.from(byKey.values()).sort((a, b) => a.rcfeName.localeCompare(b.rcfeName));
 }
 
-export function buildKaiserInactiveNoticePlainText(opts?: { memberCount?: number; rcfeName?: string }) {
+/**
+ * Collapse selected RCFE groups into one send per unique contact email.
+ * If the same admin email is on multiple RCFEs, members from those facilities are merged
+ * into a single notice (members deduped by Client_ID2).
+ */
+export function mergeKaiserInactiveGroupsByEmail(
+  groups: KaiserInactiveRcfeGroup[]
+): KaiserInactiveEmailSend[] {
+  const byEmail = new Map<
+    string,
+    { email: string; rcfeNames: Set<string>; members: Map<string, KaiserInactiveMember> }
+  >();
+
+  for (const group of groups) {
+    const emails = [...new Set((group.emails || []).map(normalizeEmail).filter(Boolean))];
+    const members = Array.isArray(group.members) ? group.members : [];
+    const rcfeName = String(group.rcfeName || '').trim() || 'No RCFE on file';
+    for (const email of emails) {
+      let bucket = byEmail.get(email);
+      if (!bucket) {
+        bucket = { email, rcfeNames: new Set(), members: new Map() };
+        byEmail.set(email, bucket);
+      }
+      bucket.rcfeNames.add(rcfeName);
+      for (const member of members) {
+        const id =
+          String(member.clientId2 || '').trim() ||
+          `${member.lastName}|${member.firstName}|${member.mrn}|${member.birthDate}`.toLowerCase();
+        if (!id) continue;
+        if (!bucket.members.has(id)) bucket.members.set(id, member);
+      }
+    }
+  }
+
+  return Array.from(byEmail.values())
+    .map((bucket) => ({
+      email: bucket.email,
+      emails: [bucket.email],
+      rcfeNames: Array.from(bucket.rcfeNames).sort((a, b) => a.localeCompare(b)),
+      members: Array.from(bucket.members.values()).sort((a, b) =>
+        `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`)
+      ),
+    }))
+    .sort((a, b) => a.email.localeCompare(b.email));
+}
+
+function formatRcfeLabel(rcfeNames?: string[] | string) {
+  if (Array.isArray(rcfeNames)) {
+    const names = rcfeNames.map((n) => String(n || '').trim()).filter(Boolean);
+    if (!names.length) return '';
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} and ${names[1]}`;
+    return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+  }
+  return String(rcfeNames || '').trim();
+}
+
+export function buildKaiserInactiveNoticePlainText(opts?: {
+  memberCount?: number;
+  rcfeName?: string;
+  rcfeNames?: string[];
+}) {
   const count = Number(opts?.memberCount || 0);
-  const rcfe = String(opts?.rcfeName || '').trim();
+  const rcfe = formatRcfeLabel(opts?.rcfeNames || opts?.rcfeName);
+  const facilityPhrase = Array.isArray(opts?.rcfeNames) && (opts?.rcfeNames.length || 0) > 1
+    ? 'your facilities'
+    : 'your facility';
   return [
     'Dear RCFE Administrator,',
     '',
@@ -110,7 +183,7 @@ export function buildKaiserInactiveNoticePlainText(opts?: { memberCount?: number
     `Kaiser Northern California (NCAL): ${KAISER_ELIGIBILITY_CHECK_NCAL_URL}`,
     `Kaiser Southern California (SCAL): ${KAISER_ELIGIBILITY_CHECK_SCAL_URL}`,
     '',
-    'A list of impacted members for your facility is attached.',
+    `A list of impacted members for ${facilityPhrase} is attached.`,
     '',
     'Thank you,',
     'Connections ILS / CalAIM',
@@ -118,9 +191,17 @@ export function buildKaiserInactiveNoticePlainText(opts?: { memberCount?: number
   ].join('\n');
 }
 
-export function buildKaiserInactiveNoticeHtml(opts?: { memberCount?: number; rcfeName?: string }) {
+export function buildKaiserInactiveNoticeHtml(opts?: {
+  memberCount?: number;
+  rcfeName?: string;
+  rcfeNames?: string[];
+}) {
   const count = Number(opts?.memberCount || 0);
-  const rcfe = String(opts?.rcfeName || '').trim();
+  const rcfe = formatRcfeLabel(opts?.rcfeNames || opts?.rcfeName);
+  const facilityPhrase =
+    Array.isArray(opts?.rcfeNames) && (opts?.rcfeNames.length || 0) > 1
+      ? 'your facilities'
+      : 'your facility';
   const link = (href: string) =>
     `<a href="${href}" style="color:#0b57d0;word-break:break-all;">${href}</a>`;
   return `
@@ -137,7 +218,7 @@ export function buildKaiserInactiveNoticeHtml(opts?: { memberCount?: number; rcf
     <li><strong>Kaiser Northern California (NCAL):</strong> ${link(KAISER_ELIGIBILITY_CHECK_NCAL_URL)}</li>
     <li><strong>Kaiser Southern California (SCAL):</strong> ${link(KAISER_ELIGIBILITY_CHECK_SCAL_URL)}</li>
   </ul>
-  <p>A list of impacted members for your facility is attached.</p>
+  <p>A list of impacted members for ${facilityPhrase} is attached.</p>
   <p>Thank you,<br/>Connections ILS / CalAIM<br/><a href="mailto:jason@carehomefinders.com">jason@carehomefinders.com</a></p>
 </div>`.trim();
 }

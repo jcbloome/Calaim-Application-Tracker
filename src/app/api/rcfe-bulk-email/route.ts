@@ -43,7 +43,14 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as BulkEmailPayload;
     const subject = String(body.subject || '').trim();
     const message = String(body.message || '').trim();
-    const recipients = Array.isArray(body.recipients) ? body.recipients.filter(Boolean) : [];
+    // Dedupe case-insensitively so one contact never gets multiple copies.
+    const recipients = [
+      ...new Set(
+        (Array.isArray(body.recipients) ? body.recipients : [])
+          .map((e) => String(e || '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    ];
 
     if (!subject || !message || recipients.length === 0) {
       return NextResponse.json(

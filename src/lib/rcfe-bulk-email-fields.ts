@@ -56,17 +56,26 @@ export function extractMemberRcfeEmails(member: Record<string, unknown> | null |
 
 export function extractRegistrationEmails(record: Record<string, unknown>): string[] {
   const keys = [
-    'RCFE_Admin_Email',
-    'RCFE_Administrator_Email',
     'RCFE_Registered_User_Email',
     'RCFE_Registered_UserEmail',
+    'Registered_User_Email',
+    'RCFE_Administrator_Email',
+    'RCFE_Adminstrator_Email', // Caspio typo variant if present
+    'RCFE_Admin_Email',
+    'RCFE_AdminEmail',
     'CalAIM_RCFE_Owner_Email',
     'RCFE_Owner_Email',
     'Email',
   ];
   const emails: string[] = [];
+  const recordKeys = Object.keys(record || {});
   for (const key of keys) {
-    for (const email of splitEmailList(record[key])) {
+    let value = record[key];
+    if (value === undefined || value === null || value === '') {
+      const match = recordKeys.find((rk) => rk.toLowerCase() === key.toLowerCase());
+      if (match) value = record[match];
+    }
+    for (const email of splitEmailList(value)) {
       if (!emails.includes(email)) emails.push(email);
     }
   }

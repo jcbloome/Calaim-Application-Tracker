@@ -45,6 +45,7 @@ import {
   KAISER_ELIGIBILITY_CHECK_SCAL_URL,
   KAISER_INACTIVE_NOTICE_CC,
   KAISER_INACTIVE_NOTICE_SUBJECT,
+  mergeKaiserInactiveGroupsByEmail,
   type KaiserInactiveRcfeGroup,
 } from '@/lib/kaiser-inactive-rcfe-notice';
 import {
@@ -139,7 +140,14 @@ export default function BatchEligibilityLogPage() {
   const [isSending, setIsSending] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [lastSendResults, setLastSendResults] = useState<
-    Array<{ rcfeName: string; to: string[]; ok: boolean; error?: string }> | null
+    Array<{
+      email?: string;
+      rcfeNames?: string[];
+      rcfeName?: string;
+      to: string[];
+      ok: boolean;
+      error?: string;
+    }> | null
   >(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const notEligibleRef = useRef<HTMLDivElement>(null);
@@ -210,6 +218,11 @@ export default function BatchEligibilityLogPage() {
   const selectedGroups = useMemo(
     () => emailableGroups.filter((g) => selectedRcfeKeys.has(g.key)),
     [emailableGroups, selectedRcfeKeys]
+  );
+
+  const selectedUniqueContacts = useMemo(
+    () => mergeKaiserInactiveGroupsByEmail(selectedGroups),
+    [selectedGroups]
   );
 
   const notEligibleRunPlan = notEligibleRun ? resolveBatchEligibilityRunPlan(notEligibleRun) : plan;
@@ -349,7 +362,11 @@ export default function BatchEligibilityLogPage() {
             : 'Kaiser inactive notices sent',
         description: opts?.test
           ? `Sample for ${selectedGroups[0]?.rcfeName} sent to ${testEmail} (CC ${KAISER_INACTIVE_NOTICE_CC}).`
-          : `Sent ${body.sent || 0} · failed ${body.failed || 0}. Each email CC's ${KAISER_INACTIVE_NOTICE_CC}.`,
+          : `Sent ${body.sent || 0} · failed ${body.failed || 0} (${
+              body.uniqueContacts ?? selectedUniqueContacts.length
+            } unique contact${
+              (body.uniqueContacts ?? selectedUniqueContacts.length) === 1 ? '' : 's'
+            } from ${selectedGroups.length} RCFE${selectedGroups.length === 1 ? '' : 's'}). Each email CC's ${KAISER_INACTIVE_NOTICE_CC}.`,
       });
     } catch (error: any) {
       toast({
@@ -772,7 +789,8 @@ export default function BatchEligibilityLogPage() {
                     <CardTitle>RCFEs to notify (Kaiser inactive)</CardTitle>
                     <CardDescription>
                       Grouped by facility using Caspio RCFE_Name and the same owner/registration emails as RCFE Bulk
-                      Email. Select RCFEs with email, then send the Kaiser Medi-Cal inactive notice. Each email is
+                      Email. Select RCFEs with email, then send the Kaiser Medi-Cal inactive notice. Contacts shared
+                      across multiple RCFEs receive one combined email (not one per facility). Each email is
                       CC&apos;d to {KAISER_INACTIVE_NOTICE_CC}.
                     </CardDescription>
                   </CardHeader>
@@ -781,7 +799,9 @@ export default function BatchEligibilityLogPage() {
                       <span>
                         {inactiveRcfeGroups.length.toLocaleString()} RCFE
                         {inactiveRcfeGroups.length === 1 ? '' : 's'} · {emailableGroups.length.toLocaleString()} with
-                        email · {selectedGroups.length.toLocaleString()} selected
+                        email · {selectedGroups.length.toLocaleString()} selected ·{' '}
+                        {selectedUniqueContacts.length.toLocaleString()} unique contact
+                        {selectedUniqueContacts.length === 1 ? '' : 's'}
                       </span>
                       <Button
                         size="sm"
@@ -906,8 +926,11 @@ export default function BatchEligibilityLogPage() {
                         ) : (
                           <Send className="mr-2 h-4 w-4" />
                         )}
-                        Email {selectedGroups.length || 0} selected RCFE
-                        {selectedGroups.length === 1 ? '' : 's'}
+                        Email {selectedUniqueContacts.length || 0} unique contact
+                        {selectedUniqueContacts.length === 1 ? '' : 's'}
+                        {selectedGroups.length !== selectedUniqueContacts.length
+                          ? ` (${selectedGroups.length} RCFEs)`
+                          : ''}
                       </Button>
                       <Button
                         type="button"
@@ -928,13 +951,20 @@ export default function BatchEligibilityLogPage() {
                       <div className="rounded-md border bg-muted/30 p-3 text-xs">
                         <div className="mb-1 font-medium">Last send results</div>
                         <ul className="space-y-1">
-                          {lastSendResults.map((r, i) => (
-                            <li key={`${r.rcfeName}-${i}`}>
-                              {r.ok ? 'OK' : 'X'} {r.rcfeName}
-                              {r.to?.length ? ` -> ${r.to.join(', ')}` : ''}
-                              {r.error ? ` - ${r.error}` : ''}
-                            </li>
-                          ))}
+                          {lastSendResults.map((r, i) => {
+                            const label =
+                              (r.rcfeNames || []).join(' / ') ||
+                              r.rcfeName ||
+                              r.email ||
+                              'Contact';
+                            return (
+                              <li key={`${r.email || label}-${i}`}>
+                                {r.ok ? 'OK' : 'X'} {label}
+                                {r.to?.length ? ` -> ${r.to.join(', ')}` : ''}
+                                {r.error ? ` - ${r.error}` : ''}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     ) : null}

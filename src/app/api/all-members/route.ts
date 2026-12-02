@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { fetchAllCalAIMMembers, getCaspioCredentialsFromEnv } from '@/lib/caspio-api-utils';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+/** Live Caspio refresh can take several minutes for the full member table. */
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   const authz = await requireAdminApiAuth(request, { requireTwoFactor: false });
   if (!authz.ok) {

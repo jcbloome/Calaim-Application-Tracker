@@ -6,6 +6,7 @@ import {
   buildKaiserInactiveNoticeHtml,
   KAISER_INACTIVE_NOTICE_CC,
   KAISER_INACTIVE_NOTICE_SUBJECT,
+  mergeKaiserInactiveGroupsByEmail,
   normalizeEmail,
   type KaiserInactiveRcfeGroup,
 } from '@/lib/kaiser-inactive-rcfe-notice';
@@ -56,8 +57,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'No RCFE groups to email.' }, { status: 400 });
     }
 
+    // One email per unique contact — merge members/RCFEs when the same admin spans facilities.
+    const sends = mergeKaiserInactiveGroupsByEmail(groups);
+
+    if (!sends.length) {
+      return NextResponse.json(
+        { success: false, error: 'No RCFE admin emails on file for the selected facilities.' },
+        { status: 400 }
+      );
+    }
+
     const results: Array<{
-      rcfeName: string;
+      email: string;
+      rcfeNames: string[];
       to: string[];
       cc: string[];
       memberCount: number;
@@ -66,15 +78,18 @@ export async function POST(req: NextRequest) {
       error?: string;
     }> = [];
 
-    for (const group of groups) {
-      const members = Array.isArray(group.members) ? group.members : [];
-      const to = testEmail
-        ? [testEmail]
-        : [...new Set((group.emails || []).map(normalizeEmail).filter(Boolean))];
+    for (const send of sends) {
+      const members = send.members;
+      const to = testEmail ? [testEmail] : send.emails;
+      const rcfeLabel =
+        send.rcfeNames.length <= 2
+          ? send.rcfeNames.join(' / ')
+          : `${send.rcfeNames.length} facilities`;
 
       if (!to.length) {
         results.push({
-          rcfeName: group.rcfeName || 'Unknown RCFE',
+          email: send.email,
+          rcfeNames: send.rcfeNames,
           to: [],
           cc,
           memberCount: members.length,
@@ -86,10 +101,10 @@ export async function POST(req: NextRequest) {
 
       const html = buildKaiserInactiveNoticeHtml({
         memberCount: members.length,
-        rcfeName: group.rcfeName,
+        rcfeNames: send.rcfeNames,
       });
       const csv = buildKaiserInactiveMembersCsv(members);
-      const fileName = `Kaiser inactive members - ${(group.rcfeName || 'RCFE')
+      const fileName = `Kaiser inactive members - ${rcfeLabel
         .replace(/[^\w\s.-]/g, '')
         .trim() || 'RCFE'}.csv`;
 
@@ -101,7 +116,9 @@ export async function POST(req: NextRequest) {
           from: 'Connections CalAIM <noreply@carehomefinders.com>',
           to,
           cc: ccFiltered.length ? ccFiltered : undefined,
-          subject: testEmail ? `[TEST for ${group.rcfeName || 'RCFE'}] ${subject}` : subject,
+          subject: testEmail
+            ? `[TEST for ${rcfeLabel}] ${subject}`
+            : subject,
           html,
           attachments: [
             {
@@ -112,7 +129,8 @@ export async function POST(req: NextRequest) {
         });
         if (error) {
           results.push({
-            rcfeName: group.rcfeName || 'Unknown RCFE',
+            email: send.email,
+            rcfeNames: send.rcfeNames,
             to,
             cc: ccFiltered,
             memberCount: members.length,
@@ -121,7 +139,8 @@ export async function POST(req: NextRequest) {
           });
         } else {
           results.push({
-            rcfeName: group.rcfeName || 'Unknown RCFE',
+            email: send.email,
+            rcfeNames: send.rcfeNames,
             to,
             cc: ccFiltered,
             memberCount: members.length,
@@ -131,7 +150,8 @@ export async function POST(req: NextRequest) {
         }
       } catch (error: any) {
         results.push({
-          rcfeName: group.rcfeName || 'Unknown RCFE',
+          email: send.email,
+          rcfeNames: send.rcfeNames,
           to,
           cc: ccFiltered,
           memberCount: members.length,
@@ -154,7 +174,9 @@ export async function POST(req: NextRequest) {
         type: 'kaiser_inactive_rcfe_notice_send',
         message: `Kaiser inactive RCFE notice: ${sent} sent, ${failed} failed${
           testEmail ? ` (test to ${testEmail})` : ''
-        }.`,
+        } (${sends.length} unique contact${sends.length === 1 ? '' : 's'} from ${groups.length} RCFE group${
+          groups.length === 1 ? '' : 's'
+        }).`,
         sentBy: authCheck.name || authCheck.email || 'Admin',
         senderEmail: authCheck.email || '',
         sentAt: serverTimestamp,
@@ -166,7 +188,15 @@ export async function POST(req: NextRequest) {
       // ignore audit failure
     }
 
-    return NextResponse.json({ success: true, sent, failed, results, cc });
+    return NextResponse.json({
+      success: true,
+      sent,
+      failed,
+      uniqueContacts: sends.length,
+      selectedRcfeGroups: groups.length,
+      results,
+      cc,
+    });
   } catch (error: any) {
     console.error('[kaiser-inactive-notify]', error);
     return NextResponse.json(

@@ -12,6 +12,7 @@ import { Loader2, Mail, Send, TestTube2, Copy, Check } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { normalizeRcfeNameForAssignment } from '@/lib/rcfe-utils';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { splitEmailList } from '@/lib/rcfe-bulk-email-fields';
 
 interface RcfeRegistration {
   [key: string]: any;
@@ -72,19 +73,31 @@ const normalizeEmail = (value: unknown) => {
   return raw;
 };
 
-/** Registration contact emails (registered user + owner fields when present on the registration row). */
+/**
+ * Emails from CalAIM_tbl_New_RCFE_Registration for a facility:
+ * RCFE_Registered_User_Email, RCFE_Administrator_Email / RCFE_Admin_Email, plus owner fields.
+ * Cells may contain multiple addresses.
+ */
 const extractRegistrationEmails = (record: RcfeRegistration) => {
   const keys = [
     'RCFE_Registered_User_Email',
     'RCFE_Registered_UserEmail',
+    'Registered_User_Email',
+    'RCFE_Administrator_Email',
+    'RCFE_Adminstrator_Email', // Caspio typo variant if present
+    'RCFE_Admin_Email',
+    'RCFE_AdminEmail',
     'CalAIM_RCFE_Owner_Email',
     'RCFE_Owner_Email',
     'Email',
   ];
   const emails: string[] = [];
   for (const key of keys) {
-    const email = normalizeEmail(getFieldValue(record, [key]));
-    if (email) emails.push(email);
+    const raw = getFieldValue(record, [key]);
+    if (raw === 'N/A') continue;
+    for (const email of splitEmailList(raw)) {
+      if (!emails.includes(email)) emails.push(email);
+    }
   }
   return emails;
 };
@@ -151,11 +164,21 @@ export default function RcfeBulkEmailPage() {
   const [copiedRecipients, setCopiedRecipients] = useState(false);
   const [recipientListMode, setRecipientListMode] = useState<RecipientListMode | null>(null);
   const [isBuildingRecipientList, setIsBuildingRecipientList] = useState(false);
+  const [membersSource, setMembersSource] = useState<'firestore-cache' | 'caspio-direct' | null>(
+    null
+  );
+  const [isLivePullingMembers, setIsLivePullingMembers] = useState(false);
 
   const recipientListText = recipients.join(', ');
   const recipientListLabel =
     recipientListMode === 'health_net'
-      ? 'Health Net RCFEs with authorized CalAIM members'
+      ? `Health Net RCFEs with authorized CalAIM members${
+          membersSource === 'caspio-direct'
+            ? ' (live Caspio)'
+            : membersSource === 'firestore-cache'
+              ? ' (Firestore cache)'
+              : ''
+        }`
       : recipientListMode === 'all'
         ? 'All registered RCFEs'
         : '';
@@ -166,39 +189,53 @@ export default function RcfeBulkEmailPage() {
     }
   }, [isSuperAdmin, isAdminLoading, router]);
 
+  const fetchRegistrations = async (): Promise<RcfeRegistration[]> => {
+    const response = await fetch('/api/rcfe-registrations', { headers: await firebaseAuthHeaders() });
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || 'Failed to load registrations');
+    }
+    const records = (data.records || []) as RcfeRegistration[];
+    setRegistrations(records);
+    setHasLoadedRegistrations(true);
+    return records;
+  };
+
   const loadRegistrations = async () => {
     try {
       setIsLoading(true);
-      const response = await fetch('/api/rcfe-registrations', { headers: await firebaseAuthHeaders() });
-      const data = await response.json();
-      if (data.success) {
-        setRegistrations(data.records || []);
-        setHasLoadedRegistrations(true);
-      } else {
-        throw new Error(data.error || 'Failed to load registrations');
-      }
+      await fetchRegistrations();
     } catch (error: any) {
       toast({
         title: 'Load Failed',
         description: error.message || 'Unable to load RCFE registrations',
-        variant: 'destructive'
+        variant: 'destructive',
       });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const loadMembers = async () => {
-    const response = await fetch('/api/all-members', { headers: await firebaseAuthHeaders() });
+  const loadMembers = async (opts?: { live?: boolean }) => {
+    const live = Boolean(opts?.live);
+    const url = live ? '/api/all-members?refresh=1' : '/api/all-members';
+    const response = await fetch(url, { headers: await firebaseAuthHeaders() });
     const data = (await response.json().catch(() => ({}))) as any;
     if (!response.ok || !data?.success) {
       throw new Error(data?.error || data?.details || `Member fetch failed (HTTP ${response.status})`);
     }
-    return (Array.isArray(data.members) ? data.members : []) as Record<string, unknown>[];
+    const source =
+      data?.source === 'caspio-direct' || live ? 'caspio-direct' : 'firestore-cache';
+    setMembersSource(source);
+    return {
+      members: (Array.isArray(data.members) ? data.members : []) as Record<string, unknown>[],
+      source: source as 'firestore-cache' | 'caspio-direct',
+      count: Number(data.count || 0),
+    };
   };
 
-  const loadHealthNetRcfeKeys = async () => {
-    const members = await loadMembers();
+  const loadHealthNetRcfeKeys = async (opts?: { live?: boolean }) => {
+    const { members, source } = await loadMembers(opts);
     const registeredIds = new Set<string>();
     const nameTokens = new Set<string>();
     let healthNetMemberCount = 0;
@@ -212,7 +249,7 @@ export default function RcfeBulkEmailPage() {
       if (nameToken) nameTokens.add(nameToken);
     });
 
-    return { registeredIds, nameTokens, healthNetMemberCount, members };
+    return { registeredIds, nameTokens, healthNetMemberCount, members, source };
   };
 
   const registrationHasHealthNetMembers = (
@@ -227,7 +264,10 @@ export default function RcfeBulkEmailPage() {
   };
 
   const applyRecipientList = (emails: string[], mode: RecipientListMode, description: string) => {
-    const unique = Array.from(new Set(emails));
+    // One send per contact even when the same email appears on multiple RCFEs.
+    const unique = Array.from(
+      new Set(emails.map((e) => normalizeEmail(e)).filter(Boolean))
+    );
     setRecipients(unique);
     setRecipientListMode(mode);
     setCopiedRecipients(false);
@@ -260,7 +300,7 @@ export default function RcfeBulkEmailPage() {
       const registrationEmails = registrations.flatMap(extractRegistrationEmails);
       let ownerEmails: string[] = [];
       try {
-        const members = await loadMembers();
+        const { members } = await loadMembers();
         ownerEmails = collectOwnerEmailsForRegistrations(registrations, members);
       } catch (memberError: any) {
         // Still build from registration contacts if member cache is unavailable.
@@ -283,20 +323,40 @@ export default function RcfeBulkEmailPage() {
     }
   };
 
-  const buildHealthNetRecipients = async () => {
-    if (!hasLoadedRegistrations || registrations.length === 0) {
-      toast({
-        title: 'Load registrations first',
-        description: 'Click Load RCFE Registrations before building a Health Net list.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
+  /**
+   * One-click recipient list for registered RCFEs with Health Net members.
+   * `live: true` pulls all CalAIM members from Caspio (not Firestore cache).
+   */
+  const buildHealthNetRecipients = async (opts?: { live?: boolean }) => {
+    const live = Boolean(opts?.live);
     try {
       setIsBuildingRecipientList(true);
-      const { registeredIds, nameTokens, healthNetMemberCount, members } = await loadHealthNetRcfeKeys();
-      const matchedRegistrations = registrations.filter((record) =>
+      if (live) setIsLivePullingMembers(true);
+
+      const registrationRows =
+        hasLoadedRegistrations && registrations.length > 0
+          ? registrations
+          : await fetchRegistrations();
+
+      if (!registrationRows.length) {
+        toast({
+          title: 'No registrations',
+          description: 'Caspio returned no RCFE registrations.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      if (live) {
+        toast({
+          title: 'Live Caspio pull started',
+          description: 'Fetching all CalAIM members from Caspio — this can take a few minutes.',
+        });
+      }
+
+      const { registeredIds, nameTokens, healthNetMemberCount, members, source } =
+        await loadHealthNetRcfeKeys({ live });
+      const matchedRegistrations = registrationRows.filter((record) =>
         registrationHasHealthNetMembers(record, registeredIds, nameTokens)
       );
       const registrationEmails = matchedRegistrations.flatMap(extractRegistrationEmails);
@@ -311,19 +371,23 @@ export default function RcfeBulkEmailPage() {
           .filter(Boolean)
       );
 
+      const sourceLabel = source === 'caspio-direct' ? 'live Caspio' : 'Firestore cache';
       applyRecipientList(
         [...registrationEmails, ...ownerEmails],
         'health_net',
-        `Health Net RCFEs only (${healthNetMemberCount} authorized Health Net members on file), including CalAIM_RCFE_Owner_Email.`
+        `${matchedRegistrations.length} registered RCFE${
+          matchedRegistrations.length === 1 ? '' : 's'
+        } with Health Net members (${healthNetMemberCount} authorized Health Net members · ${sourceLabel}).`
       );
     } catch (error: any) {
       toast({
-        title: 'Health Net list failed',
+        title: live ? 'Live Health Net list failed' : 'Health Net list failed',
         description: error?.message || 'Could not build Health Net recipient list.',
         variant: 'destructive',
       });
     } finally {
       setIsBuildingRecipientList(false);
+      setIsLivePullingMembers(false);
     }
   };
 
@@ -455,7 +519,8 @@ export default function RcfeBulkEmailPage() {
         <div>
           <h1 className="text-3xl font-bold">RCFE Bulk Email Sender</h1>
           <p className="text-muted-foreground">
-            Send messages to registered RCFE contacts and CalAIM_RCFE_Owner_Email addresses.
+            Send messages using RCFE_Registered_User_Email, RCFE_Administrator_Email, and
+            CalAIM_RCFE_Owner_Email (deduped).
           </p>
         </div>
       </div>
@@ -551,52 +616,71 @@ export default function RcfeBulkEmailPage() {
       )}
 
       <Card>
-                  <CardHeader>
+        <CardHeader>
           <CardTitle>Registered RCFEs</CardTitle>
           <CardDescription>
-                        Load registrations on demand before viewing.
+            Registrations always pull live from Caspio. For Health Net matching, use the Firestore
+            cache (fast) or a live Caspio member pull (slower, up to a few minutes).
           </CardDescription>
         </CardHeader>
         <CardContent>
-                      <div className="flex flex-wrap items-center gap-3 mb-4">
-                        <Button onClick={loadRegistrations} disabled={isLoading}>
-                          {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                          Load RCFE Registrations
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => void buildRecipients()}
-                          disabled={
-                            !hasLoadedRegistrations ||
-                            registrations.length === 0 ||
-                            isBuildingRecipientList
-                          }
-                        >
-                          {isBuildingRecipientList ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : null}
-                          Build All Recipients
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => void buildHealthNetRecipients()}
-                          disabled={!hasLoadedRegistrations || registrations.length === 0 || isBuildingRecipientList}
-                        >
-                          {isBuildingRecipientList ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : null}
-                          Build Health Net Recipients
-                        </Button>
-                        {hasLoadedRegistrations && (
-                          <Badge variant="secondary">{registrations.length} records loaded</Badge>
-                        )}
-                      </div>
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <Button
+              onClick={() => void buildHealthNetRecipients()}
+              disabled={isLoading || isBuildingRecipientList}
+            >
+              {isBuildingRecipientList && !isLivePullingMembers ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Load Health Net RCFE emails
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => void buildHealthNetRecipients({ live: true })}
+              disabled={isLoading || isBuildingRecipientList}
+            >
+              {isLivePullingMembers ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Live pull members (Caspio)
+            </Button>
+            <Button
+              variant="outline"
+              onClick={loadRegistrations}
+              disabled={isLoading || isBuildingRecipientList}
+            >
+              {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Load RCFE Registrations
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void buildRecipients()}
+              disabled={
+                !hasLoadedRegistrations ||
+                registrations.length === 0 ||
+                isBuildingRecipientList
+              }
+            >
+              {isBuildingRecipientList && !isLivePullingMembers ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Build All Recipients
+            </Button>
+            {hasLoadedRegistrations && (
+              <Badge variant="secondary">{registrations.length} records loaded</Badge>
+            )}
+            {membersSource && (
+              <Badge variant="outline">
+                Members: {membersSource === 'caspio-direct' ? 'live Caspio' : 'Firestore cache'}
+              </Badge>
+            )}
+          </div>
 
-                      {!hasLoadedRegistrations ? (
-                        <div className="text-sm text-muted-foreground">
-                          Registrations are loaded only when requested.
-                        </div>
-                      ) : isLoading ? (
+          {!hasLoadedRegistrations ? (
+            <div className="text-sm text-muted-foreground">
+              Use <span className="font-medium">Load Health Net RCFE emails</span> (cache) or{' '}
+              <span className="font-medium">Live pull members (Caspio)</span> for a one-click
+              recipient list, or load registrations to browse the table first.
+            </div>
+          ) : isLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading RCFE registrations...
@@ -609,7 +693,8 @@ export default function RcfeBulkEmailPage() {
                     <th className="py-2 pr-4">RCFE Name</th>
                     <th className="py-2 pr-4">RCFE ID</th>
                     <th className="py-2 pr-4">Registered User</th>
-                    <th className="py-2 pr-4">Email</th>
+                    <th className="py-2 pr-4">Registered User Email</th>
+                    <th className="py-2 pr-4">Administrator Email</th>
                     <th className="py-2 pr-4">Verification Email Sent</th>
                     <th className="py-2 pr-4">Verification Sent To</th>
                   </tr>
@@ -621,6 +706,12 @@ export default function RcfeBulkEmailPage() {
                     const firstName = getFieldValue(record, ['RCFE_Registered_User_First', 'Registered_User_First', 'First_Name']);
                     const lastName = getFieldValue(record, ['RCFE_Registered_User_Last', 'Registered_User_Last', 'Last_Name']);
                     const email = getFieldValue(record, ['RCFE_Registered_User_Email', 'Registered_User_Email', 'Email']);
+                    const adminEmail = getFieldValue(record, [
+                      'RCFE_Administrator_Email',
+                      'RCFE_Adminstrator_Email',
+                      'RCFE_Admin_Email',
+                      'RCFE_AdminEmail',
+                    ]);
                     const verificationSent = getFieldValue(record, ['Verification_Email_Sent', 'Verification_Email_Status', 'Verification_Status']);
                     const verificationSentTo = getFieldValue(record, ['Verification_Email_Sent_To', 'Verification_Recipient', 'Verification_Email']);
 
@@ -630,6 +721,7 @@ export default function RcfeBulkEmailPage() {
                         <td className="py-2 pr-4">{rcfeId}</td>
                         <td className="py-2 pr-4">{`${firstName} ${lastName}`.trim()}</td>
                         <td className="py-2 pr-4">{email}</td>
+                        <td className="py-2 pr-4">{adminEmail}</td>
                         <td className="py-2 pr-4">{verificationSent}</td>
                         <td className="py-2 pr-4">{verificationSentTo}</td>
                       </tr>
