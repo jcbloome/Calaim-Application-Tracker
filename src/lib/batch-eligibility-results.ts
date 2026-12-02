@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
+import * as XLSX from 'xlsx';
 import {
   BATCH_ELIGIBILITY_PLAN_LABELS,
-  buildCsv,
   formatDate,
   isAuthorizationOnHoldCalaimStatus,
   isKaiserEligibilityStatus,
@@ -231,10 +231,86 @@ export function reviewBucketLabel(row: EligibilityResultRow) {
   return buckets.join('; ');
 }
 
-export function buildEligibilityRowsCsv(
+/** Inactive / Rejected / Unclear — staff can confirm for RCFE owner outreach. */
+export function canConfirmInactiveForOwnerEmail(row: EligibilityResultRow) {
+  const outcome = row.result.outcome;
+  return outcome === 'inactive' || outcome === 'rejected' || outcome === 'unknown';
+}
+
+/** Compact sheet for emailing RCFE owners about confirmed eligibility issues. */
+export function buildOwnerEmailOutreachSheet(rowsToExport: EligibilityResultRow[]): {
+  columns: string[];
+  data: string[][];
+} {
+  const columns = [
+    'Last name',
+    'First name',
+    'DOB',
+    'Medi-Cal / MRN',
+    'Caspio Client_ID2',
+    'Eligibility result',
+    'Coverage',
+    'Caspio CalAIM status',
+    'Caspio Kaiser status',
+    'RCFE name',
+    'RCFE owner first',
+    'RCFE owner last',
+    'RCFE owner email',
+    'RCFE contact emails',
+    'Health plan',
+  ];
+  const data = rowsToExport.map((row) => [
+    row.result.lastName,
+    row.result.firstName,
+    row.result.birthDate,
+    row.result.memberId || row.member?.medicalId || row.member?.mrn || '',
+    row.member?.clientId2 || '',
+    ELIGIBILITY_OUTCOME_LABELS[row.result.outcome],
+    row.coverage,
+    row.member?.calaimStatus || '',
+    row.member?.kaiserStatus || '',
+    row.member?.rcfeName || '',
+    row.member?.rcfeOwnerFirst || '',
+    row.member?.rcfeOwnerLast || '',
+    row.member?.rcfeOwnerEmail || '',
+    row.member?.rcfeAdminEmail || '',
+    [row.member?.healthPlan, row.member?.region].filter(Boolean).join(' · ') || row.result.payerName || '',
+  ]);
+  return { columns, data };
+}
+
+export function downloadOwnerEmailOutreachCsv(
+  rowsToExport: EligibilityResultRow[],
+  plan: BatchEligibilityPlan,
+  options?: { createdAtIso?: string }
+) {
+  const { columns, data } = buildOwnerEmailOutreachSheet(rowsToExport);
+  downloadEligibilityWorkbook(columns, data, plan, 'confirmed owner email list', options?.createdAtIso);
+}
+
+/** Human label for the results table outcome filter (used in CSV filenames). */
+export function eligibilityFilterFileLabel(
+  filter: EligibilityOutcome | 'all' | 'flagged',
+  options?: { search?: string }
+) {
+  const search = String(options?.search || '').trim();
+  const base =
+    filter === 'all'
+      ? 'All'
+      : filter === 'flagged'
+        ? 'Needs review'
+        : filter === 'unknown'
+          ? 'Unclear'
+          : filter === 'rejected'
+            ? 'Rejected not found'
+            : ELIGIBILITY_OUTCOME_LABELS[filter];
+  return search ? `${base} search` : base;
+}
+
+export function buildEligibilityRowsSheet(
   rowsToExport: EligibilityResultRow[],
   options?: { includeReviewBucket?: boolean }
-) {
+): { columns: string[]; data: string[][] } {
   const columns = [
     ...(options?.includeReviewBucket ? ['Review status'] : []),
     'Last name',
@@ -245,8 +321,6 @@ export function buildEligibilityRowsCsv(
     'Eligibility result',
     'Coverage',
     'Coverage dates',
-    'Plans / entities',
-    'Messages',
     'Client_ID2',
     'Caspio CalAIM status',
     'Caspio Kaiser status',
@@ -267,8 +341,6 @@ export function buildEligibilityRowsCsv(
     ELIGIBILITY_OUTCOME_LABELS[row.result.outcome],
     row.coverage,
     row.primaryDate || row.dates.join('; '),
-    row.entities.join('; '),
-    [...new Set(row.result.benefits.flatMap((b) => b.messages))].join('; '),
     row.member?.clientId2 || '',
     row.member?.calaimStatus || '',
     row.member?.kaiserStatus || '',
@@ -279,28 +351,93 @@ export function buildEligibilityRowsCsv(
     row.member?.rcfeAdminEmail || '',
     row.flag === 'none' ? '' : ELIGIBILITY_FLAG_LABELS[row.flag],
   ]);
-  return buildCsv(columns, data);
+  return { columns, data };
 }
 
-/** Trigger a browser download of eligibility result rows as CSV. */
+/** @deprecated Use buildEligibilityRowsSheet — kept for any callers expecting a CSV string. */
+export function buildEligibilityRowsCsv(
+  rowsToExport: EligibilityResultRow[],
+  options?: { includeReviewBucket?: boolean }
+) {
+  const { columns, data } = buildEligibilityRowsSheet(rowsToExport, options);
+  const csvCell = (value: string) =>
+    /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return [columns, ...data].map((row) => row.map((cell) => csvCell(String(cell ?? ''))).join(',')).join('\r\n');
+}
+
+/** Safe download basename segment (Windows / macOS friendly). */
+export function eligibilityCsvNamePart(value: string) {
+  return String(value || '')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Filename: `{MCO} - {filter or list type} - {run date}.xlsx`
+ * e.g. `Health Net - Unclear - 2026-12-02.xlsx`
+ */
+export function buildEligibilityCsvFilename(
+  plan: BatchEligibilityPlan,
+  fileLabel: string,
+  createdAtIso?: string,
+  extension: 'xlsx' | 'csv' = 'xlsx'
+) {
+  const stamp = createdAtIso
+    ? format(new Date(createdAtIso), 'yyyy-MM-dd')
+    : format(new Date(), 'yyyy-MM-dd');
+  const mco = eligibilityCsvNamePart(BATCH_ELIGIBILITY_PLAN_LABELS[plan] || plan);
+  const label = eligibilityCsvNamePart(fileLabel) || 'eligibility results';
+  return `${mco} - ${label} - ${stamp}.${extension}`;
+}
+
+function applyEligibilitySheetColumnWidths(sheet: XLSX.WorkSheet, matrix: string[][]) {
+  const widths: number[] = [];
+  for (const row of matrix) {
+    row.forEach((cell, i) => {
+      const len = String(cell ?? '').length;
+      widths[i] = Math.max(widths[i] || 10, len);
+    });
+  }
+  sheet['!cols'] = widths.map((wch) => ({
+    // Readable in Excel (CSV has no column widths; that caused #### / cut-off text).
+    wch: Math.max(12, Math.min(48, wch + 2)),
+  }));
+}
+
+function downloadEligibilityWorkbook(
+  columns: string[],
+  data: string[][],
+  plan: BatchEligibilityPlan,
+  fileLabel: string,
+  createdAtIso?: string
+) {
+  const matrix = [columns, ...data];
+  const sheet = XLSX.utils.aoa_to_sheet(matrix);
+  applyEligibilitySheetColumnWidths(sheet, matrix);
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, 'Eligibility');
+  const out = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const blob = new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = buildEligibilityCsvFilename(plan, fileLabel, createdAtIso, 'xlsx');
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Trigger a browser download of eligibility result rows as Excel (.xlsx) with sized columns. */
 export function downloadEligibilityRowsCsv(
   rowsToExport: EligibilityResultRow[],
   plan: BatchEligibilityPlan,
   fileLabel: string,
   options?: { includeReviewBucket?: boolean; createdAtIso?: string }
 ) {
-  const blob = new Blob([buildEligibilityRowsCsv(rowsToExport, options)], {
-    type: 'text/csv;charset=utf-8',
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  const stamp = options?.createdAtIso
-    ? format(new Date(options.createdAtIso), 'yyyy-MM-dd')
-    : format(new Date(), 'yyyy-MM-dd');
-  link.download = `${BATCH_ELIGIBILITY_PLAN_LABELS[plan]} ${fileLabel} ${stamp}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const { columns, data } = buildEligibilityRowsSheet(rowsToExport, options);
+  downloadEligibilityWorkbook(columns, data, plan, fileLabel, options?.createdAtIso);
 }
 
 /** Decode one or more 271 texts and match them to Caspio members for CSV export. */

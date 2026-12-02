@@ -19,8 +19,11 @@ import {
 } from '@/lib/batch-eligibility';
 import {
   buildEligibilityResultRows,
+  canConfirmInactiveForOwnerEmail,
   countEligibilityRows,
   downloadEligibilityRowsCsv,
+  downloadOwnerEmailOutreachCsv,
+  eligibilityFilterFileLabel,
   ELIGIBILITY_FLAG_LABELS,
   ELIGIBILITY_OUTCOME_LABELS,
   isEligibilityFlagged,
@@ -187,6 +190,7 @@ export function EligibilityResultsCard({
   onSavedToLog,
   onNeedMembers,
   allowUploadWhenPreloaded = false,
+  runCreatedAtIso,
 }: {
   members: BatchEligibilityMember[];
   plan?: BatchEligibilityPlan;
@@ -203,6 +207,8 @@ export function EligibilityResultsCard({
   onNeedMembers?: () => void;
   /** Keep the upload control visible even when showing a reopened run. */
   allowUploadWhenPreloaded?: boolean;
+  /** Log run decode time — used in CSV filenames (falls back to today). */
+  runCreatedAtIso?: string;
 }) {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -213,6 +219,8 @@ export function EligibilityResultsCard({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Staff-confirmed inactive / not found / unclear rows for RCFE owner email list. */
+  const [confirmedInactive, setConfirmedInactive] = useState<Set<string>>(new Set());
 
   const decodeFiles = useCallback(
     (files: DecodedFile[]) => {
@@ -232,6 +240,7 @@ export function EligibilityResultsCard({
       setOutcomeFilter('all');
       setExpanded(new Set());
       setSelected(new Set());
+      setConfirmedInactive(new Set());
       return decoded;
     },
     [toast]
@@ -345,13 +354,40 @@ export function EligibilityResultsCard({
     );
   }, [rows]);
 
+  const confirmableRows = useMemo(
+    () => rows.filter((row) => canConfirmInactiveForOwnerEmail(row)),
+    [rows]
+  );
+  const visibleConfirmableRows = useMemo(
+    () => visibleRows.filter((row) => canConfirmInactiveForOwnerEmail(row)),
+    [visibleRows]
+  );
+  const confirmedRows = useMemo(
+    () => rows.filter((row) => confirmedInactive.has(row.key) && canConfirmInactiveForOwnerEmail(row)),
+    [rows, confirmedInactive]
+  );
+
   const downloadResults = () => {
-    downloadEligibilityRowsCsv(visibleRows, plan, 'eligibility results');
+    downloadEligibilityRowsCsv(
+      visibleRows,
+      plan,
+      eligibilityFilterFileLabel(outcomeFilter, { search }),
+      { createdAtIso: runCreatedAtIso }
+    );
   };
 
   const downloadReviewQueue = () => {
-    downloadEligibilityRowsCsv(reviewQueueRows, plan, 'needs-review-unclear-rejected', {
+    downloadEligibilityRowsCsv(reviewQueueRows, plan, 'Needs review Unclear Rejected', {
       includeReviewBucket: true,
+      createdAtIso: runCreatedAtIso,
+    });
+  };
+
+  const downloadConfirmedOwnerList = () => {
+    downloadOwnerEmailOutreachCsv(confirmedRows, plan, { createdAtIso: runCreatedAtIso });
+    toast({
+      title: `Downloaded ${confirmedRows.length.toLocaleString()} confirmed for owner email`,
+      description: 'CSV includes RCFE name and owner contact fields for outreach.',
     });
   };
 
@@ -403,6 +439,8 @@ export function EligibilityResultsCard({
                 onClick={() => {
                   setResults([]);
                   setFileNames([]);
+                  setConfirmedInactive(new Set());
+                  setSelected(new Set());
                 }}
               >
                 <X className="mr-1 h-4 w-4" /> Clear
@@ -477,7 +515,29 @@ export function EligibilityResultsCard({
                 Download Needs review + Unclear + Rejected (
                 {reviewQueueRows.length.toLocaleString()})
               </Button>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={!confirmedRows.length}
+                onClick={downloadConfirmedOwnerList}
+                title="CSV of rows you checked Confirm inactive — for emailing RCFE owners"
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Download confirmed for owner email ({confirmedRows.length.toLocaleString()})
+              </Button>
             </div>
+            {confirmableRows.length ? (
+              <div className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-sm text-amber-950">
+                Use the <span className="font-medium">Confirm inactive</span> column on Inactive, Rejected /
+                not found, and Unclear rows. Then download the confirmed list to email RCFE owners (
+                {confirmedRows.length.toLocaleString()} of {confirmableRows.length.toLocaleString()}{' '}
+                confirmable checked
+                {visibleConfirmableRows.length && visibleConfirmableRows.length !== confirmableRows.length
+                  ? ` · ${visibleConfirmableRows.filter((r) => confirmedInactive.has(r.key)).length}/${visibleConfirmableRows.length} on this filter`
+                  : ''}
+                ).
+              </div>
+            ) : null}
             {onRecheck ? (
               <div className="space-y-2 rounded-md border bg-muted/30 p-3">
                 <div className="text-sm font-medium">Re-check members after fixing them in Caspio</div>
@@ -567,7 +627,7 @@ export function EligibilityResultsCard({
               </div>
             ) : null}
             <div className="overflow-x-auto">
-              <Table className="min-w-[1180px] table-fixed">
+              <Table className="min-w-[1280px] table-fixed">
                 <TableHeader>
                   <TableRow>
                     {onRecheck ? (
@@ -584,6 +644,29 @@ export function EligibilityResultsCard({
                         />
                       </TableHead>
                     ) : null}
+                    <TableHead className="w-[7rem]">
+                      <div className="flex flex-col gap-1">
+                        <span className="leading-tight">Confirm inactive</span>
+                        {visibleConfirmableRows.length ? (
+                          <Checkbox
+                            checked={
+                              visibleConfirmableRows.length > 0 &&
+                              visibleConfirmableRows.every((r) => confirmedInactive.has(r.key))
+                            }
+                            onCheckedChange={(value) =>
+                              setConfirmedInactive((prev) => {
+                                const next = new Set(prev);
+                                visibleConfirmableRows.forEach((r) =>
+                                  value ? next.add(r.key) : next.delete(r.key)
+                                );
+                                return next;
+                              })
+                            }
+                            aria-label="Confirm all visible inactive / not found / unclear"
+                          />
+                        ) : null}
+                      </div>
+                    </TableHead>
                     <TableHead className="w-6" />
                     <TableHead className="w-[14%]">Member</TableHead>
                     <TableHead className="w-[9%]">Result</TableHead>
@@ -634,6 +717,24 @@ export function EligibilityResultsCard({
                               />
                             </TableCell>
                           ) : null}
+                          <TableCell className="align-top" onClick={(e) => e.stopPropagation()}>
+                            {canConfirmInactiveForOwnerEmail(row) ? (
+                              <Checkbox
+                                checked={confirmedInactive.has(row.key)}
+                                onCheckedChange={(value) =>
+                                  setConfirmedInactive((prev) => {
+                                    const next = new Set(prev);
+                                    if (value) next.add(row.key);
+                                    else next.delete(row.key);
+                                    return next;
+                                  })
+                                }
+                                aria-label={`Confirm inactive for ${row.result.lastName}, ${row.result.firstName}`}
+                              />
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
                           <TableCell className="align-top">
                             {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                           </TableCell>
@@ -739,7 +840,7 @@ export function EligibilityResultsCard({
                         </TableRow>
                         {isOpen ? (
                           <TableRow>
-                            <TableCell colSpan={onRecheck ? 2 : 1} />
+                            <TableCell colSpan={onRecheck ? 3 : 2} />
                             <TableCell colSpan={7} className="space-y-2 bg-muted/30 text-xs">
                               {row.result.rejections.length ? (
                                 <div>

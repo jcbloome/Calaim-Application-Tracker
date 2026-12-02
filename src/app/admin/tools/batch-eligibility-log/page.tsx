@@ -266,9 +266,19 @@ export default function BatchEligibilityLogPage() {
 
   const downloadOutcomeCsv = async (
     run: BatchEligibilityRun,
-    outcome: Extract<EligibilityOutcome, 'active' | 'inactive'>
+    outcome: Extract<EligibilityOutcome, 'active' | 'inactive' | 'unknown'>
   ) => {
     const key = `${run.id}:${outcome}`;
+    const labels =
+      outcome === 'active'
+        ? { empty: 'No eligible results in this run', fail: 'Eligible download failed', file: 'Eligible' }
+        : outcome === 'inactive'
+          ? {
+              empty: 'No not-eligible results in this run',
+              fail: 'Not eligible download failed',
+              file: 'Not eligible',
+            }
+          : { empty: 'No unclear results in this run', fail: 'Unclear download failed', file: 'Unclear' };
     setCsvDownloadKey(key);
     try {
       const files = await loadRunFiles(run);
@@ -277,18 +287,16 @@ export default function BatchEligibilityLogPage() {
         (row) => row.result.outcome === outcome
       );
       if (!rows.length) {
-        toast({
-          title: outcome === 'active' ? 'No eligible results in this run' : 'No not-eligible results in this run',
-        });
+        toast({ title: labels.empty });
         return;
       }
-      downloadEligibilityRowsCsv(rows, runPlan, outcome === 'active' ? 'eligible' : 'not-eligible', {
+      downloadEligibilityRowsCsv(rows, runPlan, labels.file, {
         createdAtIso: run.createdAtIso,
       });
     } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: outcome === 'active' ? 'Eligible download failed' : 'Not eligible download failed',
+        title: labels.fail,
         description: error?.message,
       });
     } finally {
@@ -565,6 +573,24 @@ export default function BatchEligibilityLogPage() {
                                   <Eye className="mr-2 h-4 w-4" />
                                 )}
                                 Not eligible ({Number(run.summary?.inactive || 0).toLocaleString()})
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="border-slate-300 text-slate-800 hover:bg-slate-50"
+                                disabled={
+                                  csvDownloadKey === `${run.id}:unknown` ||
+                                  !Number(run.summary?.unknown || 0)
+                                }
+                                onClick={() => void downloadOutcomeCsv(run, 'unknown')}
+                                title="CSV of Unclear (Cannot process / indeterminate) responses from this run"
+                              >
+                                {csvDownloadKey === `${run.id}:unknown` ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Download className="mr-2 h-4 w-4" />
+                                )}
+                                Unclear ({Number(run.summary?.unknown || 0).toLocaleString()})
                               </Button>
                             </div>
                           ) : null}
@@ -972,6 +998,7 @@ export default function BatchEligibilityLogPage() {
             members={members}
             plan={resolveBatchEligibilityRunPlan(openRun)}
             preloaded={openFiles}
+            runCreatedAtIso={openRun.createdAtIso}
             title={`Results decoded ${format(new Date(openRun.createdAtIso), 'MMM d, yyyy h:mm a')} · ${
               BATCH_ELIGIBILITY_PLAN_LABELS[resolveBatchEligibilityRunPlan(openRun)]
             }`}

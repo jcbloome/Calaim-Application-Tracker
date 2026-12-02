@@ -143,6 +143,7 @@ function ClaimMdBatchEligibility({
     files: Array<{ name: string; text: string }>;
     title: string;
     plan: BatchEligibilityPlan;
+    createdAtIso?: string;
   } | null>(null);
   const step3Ref = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -332,6 +333,7 @@ function ClaimMdBatchEligibility({
         files,
         title: `Reopened ${BATCH_ELIGIBILITY_PLAN_LABELS[runPlan]} 271 · ${format(new Date(run.createdAtIso), 'MMM d, yyyy h:mm a')}`,
         plan: runPlan,
+        createdAtIso: run.createdAtIso,
       });
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } catch (error: any) {
@@ -1268,6 +1270,7 @@ function ClaimMdBatchEligibility({
           plan={rerunPreload?.plan || plan}
           getIdToken={getIdToken}
           preloaded={rerunPreload?.files}
+          runCreatedAtIso={rerunPreload?.createdAtIso}
           title={rerunPreload?.title || '3. Decode Claim.MD 271 results'}
           allowUploadWhenPreloaded
           onRecheck={startRecheck}
