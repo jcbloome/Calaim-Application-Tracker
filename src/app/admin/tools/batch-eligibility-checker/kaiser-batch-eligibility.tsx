@@ -95,7 +95,7 @@ export function KaiserBatchEligibility({
       const loaded: BatchEligibilityMember[] = data.members || [];
       setMembers(loaded);
       setMembersLoaded(true);
-      setMembersSyncedIso(data.lastSyncedIso || null);
+      setMembersSyncedIso(data.lastPulledAt || data.lastSyncedIso || null);
       // Default: all living CalAIM statuses (Member Died already excluded by API).
       setIncludedStatuses(
         new Set(
@@ -155,15 +155,15 @@ export function KaiserBatchEligibility({
     pullAbortRef.current?.abort();
     const controller = new AbortController();
     pullAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 150_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 90_000);
     setIsPullingCaspio(true);
     setMembersActionStatus('Pulling latest Kaiser changes from Caspio…');
     try {
       const idToken = await getIdToken();
-      const res = await fetch('/api/caspio/members-cache/sync', {
+      const res = await fetch('/api/admin/batch-eligibility/pull-caspio', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'incremental', mcoFilter: ['Kaiser'] }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ plan: 'kaiser' }),
         signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
@@ -171,11 +171,12 @@ export function KaiserBatchEligibility({
         throw new Error(
           data?.error ||
             (res.status === 503
-              ? 'Caspio sync timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
+              ? 'Caspio pull timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
               : `HTTP ${res.status}`)
         );
       }
-      setMembersActionStatus('Caspio sync done — loading Kaiser list from Firestore…');
+      if (data.lastPulledAt) setMembersSyncedIso(String(data.lastPulledAt));
+      setMembersActionStatus('Caspio pull done — loading Kaiser list from Firestore…');
       await loadMembers();
       toast({
         title: 'Pulled latest Kaiser from Caspio',
@@ -400,16 +401,16 @@ export function KaiserBatchEligibility({
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
             <div className="font-medium">
               {membersLoaded
-                ? `Firestore cache last synced: ${
+                ? `Last pulled from Caspio: ${
                     membersSyncedIso
                       ? format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')
-                      : 'not available'
+                      : 'not available — use Pull latest'
                   }`
                 : 'Members not loaded yet'}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
-              Reload from Firestore and Pull latest from Caspio are both on demand — neither runs on
-              page load.
+              Load from Firestore reads the cache only. Pull latest fetches recent Kaiser Caspio
+              changes into that cache (on demand — neither runs on page load).
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

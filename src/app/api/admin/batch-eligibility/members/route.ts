@@ -73,25 +73,20 @@ export async function GET(req: NextRequest) {
   if (!plan) return NextResponse.json({ success: false, error: 'Unknown plan' }, { status: 400 });
 
   try {
-    // Wide cache slice for RCFE owner-email indexing (same fields as RCFE Bulk Email).
-    // No live Caspio registration pull here — that would "autoload" Caspio on every Reload.
-    const [planSnap, indexSnap] = await Promise.all([
+    // Plan-scoped only (Health Net ~1–2k, Kaiser similar). Never scan the full ~15k cache
+    // unless plan=all is explicitly requested for 271 cross-plan matching.
+    const [planSnap, settingsSnap] = await Promise.all([
       plan.cacheMco
         ? adminCheck.adminDb
             .collection('caspio_members_cache')
             .where('CalAIM_MCO', '==', plan.cacheMco)
-            .limit(10000)
+            .limit(5000)
             .get()
         : adminCheck.adminDb.collection('caspio_members_cache').limit(15000).get(),
-      planKey === 'all'
-        ? Promise.resolve(null)
-        : adminCheck.adminDb.collection('caspio_members_cache').limit(15000).get(),
+      adminCheck.adminDb.collection('admin-settings').doc('caspio-members-sync').get().catch(() => null),
     ]);
 
-    const indexDocs =
-      planKey === 'all'
-        ? (planSnap.docs as Array<{ id: string; data: () => Record<string, any> }>)
-        : (indexSnap?.docs as Array<{ id: string; data: () => Record<string, any> }>) || [];
+    const indexDocs = planSnap.docs as Array<{ id: string; data: () => Record<string, any> }>;
 
     const indexRows: Array<Record<string, unknown>> = [];
     for (const doc of indexDocs) {
@@ -111,7 +106,12 @@ export async function GET(req: NextRequest) {
       if (planKey !== 'all' && isMemberDiedCalaimStatus(calaimStatusRaw)) continue;
       const mco = s(d.CalAIM_MCO).toLowerCase();
       if (!plan.matches(mco)) continue;
-      const syncedMs = Number(d.lastSyncedFromCaspio?._seconds || d.lastSyncedFromCaspio?.seconds || 0) * 1000;
+      // Prefer eligibilityPullAt / cachedAt (written by Pull latest) over webhook-only lastSyncedFromCaspio.
+      const pullIso = first(d.eligibilityPullAt, d.cachedAt);
+      const pullMs = pullIso ? Date.parse(pullIso) : 0;
+      const syncedMs =
+        (Number.isFinite(pullMs) && pullMs > 0 ? pullMs : 0) ||
+        Number(d.lastSyncedFromCaspio?._seconds || d.lastSyncedFromCaspio?.seconds || 0) * 1000;
       if (syncedMs > latestSyncMs) latestSyncMs = syncedMs;
       // Kaiser records keep the Kaiser MRN in MCP_CIN and the Medi-Cal CIN in MediCal_Number.
       const isKaiser = planKey === 'kaiser' || mco.includes('kaiser');
@@ -149,10 +149,17 @@ export async function GET(req: NextRequest) {
       });
     }
     members.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
+    const settings = settingsSnap?.exists ? (settingsSnap.data() as Record<string, any>) : {};
+    const pullByPlan = (settings?.eligibilityLastPullByPlan || {}) as Record<string, string>;
+    const planPullIso = String(pullByPlan[planKey] || '').trim();
+    const planPullMs = planPullIso ? Date.parse(planPullIso) : 0;
+    const lastPulledMs = Math.max(latestSyncMs, Number.isFinite(planPullMs) ? planPullMs : 0);
     return NextResponse.json({
       success: true,
       members,
-      lastSyncedIso: latestSyncMs ? new Date(latestSyncMs).toISOString() : null,
+      /** When this plan was last pulled from Caspio (eligibility Pull latest / cache write). */
+      lastSyncedIso: lastPulledMs ? new Date(lastPulledMs).toISOString() : null,
+      lastPulledAt: planPullIso || (lastPulledMs ? new Date(lastPulledMs).toISOString() : null),
     });
   } catch (error: any) {
     console.error('[batch-eligibility/members] failed', error);

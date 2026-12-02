@@ -235,20 +235,13 @@ function ClaimMdBatchEligibility({
     setIsLoadingMembers(true);
     setMembersActionStatus(`Loading ${planLabel} members from Firestore…`);
     try {
-      const [data, allForMatch] = await Promise.all([
-        authedFetch(`/api/admin/batch-eligibility/members?plan=${plan}`),
-        authedFetch(`/api/admin/batch-eligibility/members?plan=all`).catch(() => ({ members: [] })),
-      ]);
+      // Plan-only first so Pull latest / Reload is not blocked by a 15k-doc "all plans" read.
+      const data = await authedFetch(`/api/admin/batch-eligibility/members?plan=${plan}`);
       const loaded: BatchEligibilityMember[] = data.members || [];
       setMembers(loaded);
       setMembersLoaded(true);
-      // Match 271 rows against the full Caspio cache (both plans) so Kaiser files
-      // decoded on either tab still resolve — not only the current-plan list.
-      const matchList: BatchEligibilityMember[] = allForMatch.members?.length
-        ? allForMatch.members
-        : loaded;
-      setMatchMembers(matchList);
-      setMembersSyncedIso(data.lastSyncedIso || null);
+      setMatchMembers(loaded);
+      setMembersSyncedIso(data.lastPulledAt || data.lastSyncedIso || null);
       setIncludedStatuses((prev) => {
         if (prev) return prev;
         if (plan === 'kaiser') {
@@ -266,6 +259,7 @@ function ClaimMdBatchEligibility({
         }
         return new Set(loaded.map((m) => m.calaimStatus).filter(isInactiveStatus));
       });
+      // Intentionally plan-only (~1–2k Health Net or Kaiser). Never load all ~15k cache docs here.
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -464,17 +458,16 @@ function ClaimMdBatchEligibility({
     pullAbortRef.current?.abort();
     const controller = new AbortController();
     pullAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 150_000);
+    // Light eligibility pull is much faster than the full members-cache sync (2–3 min → seconds).
+    const timeoutId = window.setTimeout(() => controller.abort(), 90_000);
     setIsPullingCaspio(true);
-    // Incremental + plan scope — full Health Net rebuild often hangs past the proxy timeout.
-    const mcoFilter = plan === 'kaiser' ? ['Kaiser'] : ['Health Net'];
     setMembersActionStatus(`Pulling latest ${planLabel} changes from Caspio…`);
     try {
       const idToken = await getIdToken();
-      const res = await fetch('/api/caspio/members-cache/sync', {
+      const res = await fetch('/api/admin/batch-eligibility/pull-caspio', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'incremental', mcoFilter }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ plan }),
         signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
@@ -482,11 +475,12 @@ function ClaimMdBatchEligibility({
         throw new Error(
           data?.error ||
             (res.status === 503
-              ? 'Caspio sync timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
+              ? 'Caspio pull timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
               : `HTTP ${res.status}`)
         );
       }
-      setMembersActionStatus(`Caspio sync done — loading ${planLabel} list from Firestore…`);
+      if (data.lastPulledAt) setMembersSyncedIso(String(data.lastPulledAt));
+      setMembersActionStatus(`Caspio pull done — loading ${planLabel} list from Firestore…`);
       await loadMembers();
       toast({
         title: `Pulled latest ${planLabel} from Caspio`,
@@ -846,16 +840,16 @@ function ClaimMdBatchEligibility({
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
             <div className="font-medium">
               {membersLoaded
-                ? `Firestore cache last synced: ${
+                ? `Last pulled from Caspio: ${
                     membersSyncedIso
                       ? format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')
-                      : 'not available'
+                      : 'not available — use Pull latest'
                   }`
                 : 'Members not loaded yet'}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
-              Reload from Firestore and Pull latest from Caspio are both on demand — neither runs on
-              page load.
+              Load from Firestore reads the cache only. Pull latest fetches recent {planLabel} Caspio
+              changes into that cache (on demand — neither runs on page load).
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
