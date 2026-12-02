@@ -458,8 +458,8 @@ function ClaimMdBatchEligibility({
     pullAbortRef.current?.abort();
     const controller = new AbortController();
     pullAbortRef.current = controller;
-    // Light eligibility pull is much faster than the full members-cache sync (2–3 min → seconds).
-    const timeoutId = window.setTimeout(() => controller.abort(), 90_000);
+    // Server pull of ~2k Health Net rows should finish well under this; keep headroom for slow Caspio.
+    const timeoutId = window.setTimeout(() => controller.abort(), 180_000);
     setIsPullingCaspio(true);
     setMembersActionStatus(`Pulling latest ${planLabel} changes from Caspio…`);
     try {
@@ -482,10 +482,11 @@ function ClaimMdBatchEligibility({
       if (data.lastPulledAt) setMembersSyncedIso(String(data.lastPulledAt));
       setMembersActionStatus(`Caspio pull done — loading ${planLabel} list from Firestore…`);
       await loadMembers();
+      const totalSec = data?.timing?.totalMs ? Math.round(Number(data.timing.totalMs) / 1000) : null;
       toast({
         title: `Pulled latest ${planLabel} from Caspio`,
         description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated${
-          data?.mode ? ` (${data.mode})` : ''
+          totalSec != null ? ` in ${totalSec}s` : ''
         }.`,
       });
     } catch (error: any) {

@@ -5,7 +5,6 @@ import {
   getCaspioCredentialsFromEnv,
   getCaspioToken,
   normalizeCaspioBlankValue,
-  transformCaspioMember,
 } from '@/lib/caspio-api-utils';
 
 export const runtime = 'nodejs';
@@ -18,16 +17,20 @@ const CACHE_COLLECTION = 'caspio_members_cache';
 const SETTINGS_COLLECTION = 'admin-settings';
 const SETTINGS_DOC_ID = 'caspio-members-sync';
 const PAGE_SIZE = 1000;
-const MAX_PAGES = 10;
-const FIRESTORE_BATCH_LIMIT = 100;
+const MAX_PAGES = 5;
+/** Slim docs → larger batches stay under Firestore commit size. */
+const FIRESTORE_BATCH_LIMIT = 250;
 
 const PLAN_MCO: Record<string, string> = {
   healthnet: 'Health Net',
   kaiser: 'Kaiser',
 };
 
-/** Eligibility-needed columns only — keeps Caspio payloads small. */
-const ELIGIBILITY_SELECT = [
+/**
+ * Only fields the eligibility checker needs. Writing full Caspio rows (~100+ columns)
+ * made Pull latest take 60–90s and hit the browser abort timer.
+ */
+const CACHE_WRITE_KEYS = [
   'Client_ID2',
   'Senior_First',
   'Senior_Last',
@@ -54,11 +57,29 @@ const ELIGIBILITY_SELECT = [
   'RCFE_Administrator_Email',
   'CalAIM_RCFE_Owner_Email',
   'RCFE_Owner_Email',
-].join(',');
+] as const;
+
+function pickEligibilityFields(raw: Record<string, unknown>, mco: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of CACHE_WRITE_KEYS) {
+    if (raw[key] !== undefined && raw[key] !== null && String(raw[key]).trim() !== '') {
+      out[key] = raw[key];
+    }
+  }
+  const clientId2 = String(raw.Client_ID2 || raw.client_ID2 || '').trim();
+  if (clientId2) out.Client_ID2 = clientId2;
+  out.CalAIM_MCO = String(raw.CalAIM_MCO || mco).trim() || mco;
+  // Normalized aliases used by the members list mapper.
+  if (out.Senior_First) out.memberFirstName = out.Senior_First;
+  if (out.Senior_Last) out.memberLastName = out.Senior_Last;
+  if (out.Birth_Date) out.memberDob = out.Birth_Date;
+  if (out.Member_County) out.memberCounty = out.Member_County;
+  return out;
+}
 
 /**
- * CalAIM_tbl_Members has no Date_Modified column (Caspio returns SqlServerError if used).
- * Pull the full plan slice by CalAIM_MCO only — Health Net / Kaiser are ~1–2k rows.
+ * CalAIM_tbl_Members has no Date_Modified. Do not use q.select — several select aliases
+ * 400 and the fallback to full-row payloads made upserts take ~90s.
  */
 async function fetchPlanMembers(params: {
   accessToken: string;
@@ -71,39 +92,27 @@ async function fetchPlanMembers(params: {
 
   const results: any[] = [];
   for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
-    const attempt = async (includeSelect: boolean) => {
-      const sp = new URLSearchParams();
-      sp.set('q.where', where);
-      sp.set('q.pageSize', String(PAGE_SIZE));
-      sp.set('q.pageNumber', String(pageNumber));
-      if (includeSelect) sp.set('q.select', ELIGIBILITY_SELECT);
-      const url = `${baseUrl}/integrations/rest/v3/tables/${MEMBERS_TABLE}/records?${sp.toString()}`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        cache: 'no-store',
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        return { ok: false as const, status: res.status, text };
-      }
-      const data = (await res.json().catch(() => ({}))) as any;
-      const page = Array.isArray(data?.Result) ? data.Result : [];
-      return { ok: true as const, page };
-    };
-
-    let res = await attempt(true);
-    if (!res.ok && (res.status === 400 || /invalid column|bad request/i.test(res.text || ''))) {
-      res = await attempt(false);
-    }
+    const sp = new URLSearchParams();
+    sp.set('q.where', where);
+    sp.set('q.pageSize', String(PAGE_SIZE));
+    sp.set('q.pageNumber', String(pageNumber));
+    const url = `${baseUrl}/integrations/rest/v3/tables/${MEMBERS_TABLE}/records?${sp.toString()}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      cache: 'no-store',
+    });
     if (!res.ok) {
-      throw new Error(`Caspio fetch failed (${res.status}): ${String(res.text || '').slice(0, 240)}`);
+      const text = await res.text().catch(() => '');
+      throw new Error(`Caspio fetch failed (${res.status}): ${String(text || res.statusText).slice(0, 300)}`);
     }
-    results.push(...res.page.map((row: Record<string, unknown>) => normalizeCaspioBlankValue(row)));
-    if (res.page.length < PAGE_SIZE) break;
+    const data = (await res.json().catch(() => ({}))) as any;
+    const page = Array.isArray(data?.Result) ? data.Result : [];
+    results.push(...page.map((row: Record<string, unknown>) => normalizeCaspioBlankValue(row)));
+    if (page.length < PAGE_SIZE) break;
   }
   return results;
 }
@@ -113,6 +122,7 @@ async function fetchPlanMembers(params: {
  * Skips the heavy members-cache sync (app propagation, activity flood, RCFE maps, schema refresh).
  */
 export async function POST(req: NextRequest) {
+  const started = Date.now();
   const authz = await requireAdminApiAuth(req);
   if (!authz.ok) {
     return NextResponse.json({ success: false, error: authz.error }, { status: authz.status });
@@ -133,18 +143,25 @@ export async function POST(req: NextRequest) {
 
     const credentials = getCaspioCredentialsFromEnv();
     const accessToken = await getCaspioToken(credentials);
-    // Full plan slice only (no Date_Modified — column does not exist on CalAIM_tbl_Members).
+    const fetchStarted = Date.now();
     const rawMembers = await fetchPlanMembers({
       accessToken,
       baseUrl: credentials.baseUrl,
       mco,
     });
+    const fetchMs = Date.now() - fetchStarted;
 
     const now = new Date();
     const nowIso = now.toISOString();
     let upserted = 0;
     let skippedMissingId = 0;
+    const writeStarted = Date.now();
 
+    const pendingCommits: Promise<unknown>[] = [];
+    const flushCommits = async () => {
+      if (!pendingCommits.length) return;
+      await Promise.all(pendingCommits.splice(0, pendingCommits.length));
+    };
     for (let i = 0; i < rawMembers.length; i += FIRESTORE_BATCH_LIMIT) {
       const slice = rawMembers.slice(i, i + FIRESTORE_BATCH_LIMIT);
       const batch = adminDb.batch();
@@ -154,16 +171,12 @@ export async function POST(req: NextRequest) {
           skippedMissingId += 1;
           continue;
         }
-        const normalized = normalizeCaspioBlankValue(raw);
-        const transformed = normalizeCaspioBlankValue(transformCaspioMember(normalized as any));
+        const slim = pickEligibilityFields(raw as Record<string, unknown>, mco);
         const docRef = adminDb.collection(CACHE_COLLECTION).doc(clientId2);
         batch.set(
           docRef,
           {
-            ...normalized,
-            ...transformed,
-            Client_ID2: clientId2,
-            CalAIM_MCO: String(normalized?.CalAIM_MCO || mco).trim() || mco,
+            ...slim,
             cachedAt: nowIso,
             lastSyncedFromCaspio: FieldValue.serverTimestamp(),
             eligibilityPullAt: nowIso,
@@ -173,8 +186,12 @@ export async function POST(req: NextRequest) {
         );
         upserted += 1;
       }
-      await batch.commit();
+      pendingCommits.push(batch.commit());
+      // Cap concurrent commits so we don't overwhelm Firestore.
+      if (pendingCommits.length >= 4) await flushCommits();
     }
+    await flushCommits();
+    const writeMs = Date.now() - writeStarted;
 
     await settingsRef.set(
       {
@@ -190,10 +207,17 @@ export async function POST(req: NextRequest) {
           fetched: rawMembers.length,
           upserted,
           skippedMissingId,
+          fetchMs,
+          writeMs,
+          totalMs: Date.now() - started,
           at: nowIso,
         },
       },
       { merge: true }
+    );
+
+    console.log(
+      `[batch-eligibility/pull-caspio] ok plan=${planKey} fetched=${rawMembers.length} upserted=${upserted} fetchMs=${fetchMs} writeMs=${writeMs} totalMs=${Date.now() - started}`
     );
 
     return NextResponse.json({
@@ -206,6 +230,7 @@ export async function POST(req: NextRequest) {
       upserted,
       skippedMissingId,
       lastPulledAt: nowIso,
+      timing: { fetchMs, writeMs, totalMs: Date.now() - started },
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to pull members from Caspio';

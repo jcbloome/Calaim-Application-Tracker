@@ -155,7 +155,7 @@ export function KaiserBatchEligibility({
     pullAbortRef.current?.abort();
     const controller = new AbortController();
     pullAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 90_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 180_000);
     setIsPullingCaspio(true);
     setMembersActionStatus('Pulling latest Kaiser changes from Caspio…');
     try {
