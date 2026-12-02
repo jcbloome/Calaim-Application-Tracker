@@ -64,6 +64,8 @@ export function KaiserBatchEligibility({
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [members, setMembers] = useState<BatchEligibilityMember[]>([]);
   const [membersSyncedIso, setMembersSyncedIso] = useState<string | null>(null);
+  /** False until the user clicks Reload from Firestore (or Pull latest). Never auto-loads. */
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isPullingCaspio, setIsPullingCaspio] = useState(false);
   const [includedStatuses, setIncludedStatuses] = useState<Set<string>>(new Set());
@@ -89,6 +91,7 @@ export function KaiserBatchEligibility({
       const data = await authedFetch('/api/admin/batch-eligibility/members?plan=kaiser');
       const loaded: BatchEligibilityMember[] = data.members || [];
       setMembers(loaded);
+      setMembersLoaded(true);
       setMembersSyncedIso(data.lastSyncedIso || null);
       // Default: all living CalAIM statuses (Member Died already excluded by API).
       setIncludedStatuses(
@@ -110,7 +113,7 @@ export function KaiserBatchEligibility({
     authedFetch('/api/admin/batch-eligibility/edi-settings')
       .then((data) => setSettings({ ...DEFAULT_EDI_270_SETTINGS, ...(data.settings || {}) }))
       .catch((error) => toast({ variant: 'destructive', title: 'Could not load EDI settings', description: error?.message }));
-    void loadMembers();
+    // Members stay unloaded until Reload from Firestore or Pull latest (both on demand).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -353,20 +356,43 @@ export function KaiserBatchEligibility({
         <CardHeader>
           <CardTitle>{hideResults ? 'B' : '2'}. Kaiser members</CardTitle>
           <CardDescription>
-            From the synced Caspio members cache
-            {membersSyncedIso ? ` (last synced ${format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')})` : ''}.
-            All living Kaiser members (except Member Died). Authorization / Authorized on Hold is always
-            included. Untick other statuses to leave them out. After decode: inactive→active flags H2022
-            visits; on-hold→active flags reauthorization visits.
+            From the Firestore members cache (synced from Caspio). All living Kaiser members (except Member
+            Died). Authorization / Authorized on Hold is always included. Untick other statuses to leave them
+            out. After decode: inactive→active flags H2022 visits; on-hold→active flags reauthorization visits.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            <div className="font-medium">
+              {membersLoaded
+                ? `Firestore cache last synced: ${
+                    membersSyncedIso
+                      ? format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')
+                      : 'not available'
+                  }`
+                : 'Members not loaded yet'}
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              Reload from Firestore and Pull latest from Caspio are both on demand — neither runs on
+              page load.
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => void loadMembers()} disabled={isLoadingMembers}>
+            <Button
+              size="sm"
+              variant={membersLoaded ? 'outline' : 'default'}
+              onClick={() => void loadMembers()}
+              disabled={isLoadingMembers || isPullingCaspio}
+            >
               {isLoadingMembers ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Reload members
+              {membersLoaded ? 'Reload from Firestore' : 'Load from Firestore'}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => void pullLatestFromCaspio()} disabled={isPullingCaspio}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void pullLatestFromCaspio()}
+              disabled={isPullingCaspio || isLoadingMembers}
+            >
               {isPullingCaspio ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
@@ -374,7 +400,11 @@ export function KaiserBatchEligibility({
               )}
               Pull latest from Caspio
             </Button>
-            <span className="text-sm text-muted-foreground">{members.length.toLocaleString()} Kaiser members</span>
+            <span className="text-sm text-muted-foreground">
+              {membersLoaded
+                ? `${members.length.toLocaleString()} Kaiser members`
+                : 'Click Load from Firestore to open the Kaiser list'}
+            </span>
           </div>
           <div className="flex flex-wrap gap-2">
             {statusCounts.map(([status, count]) => {

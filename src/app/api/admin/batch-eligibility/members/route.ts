@@ -59,28 +59,10 @@ const toBirthDateString = (value: unknown): string => {
   return raw;
 };
 
-async function loadRcfeRegistrationRows(): Promise<Array<Record<string, unknown>>> {
-  try {
-    const { getCaspioCredentialsFromEnv, getCaspioToken, fetchCaspioRecords } = await import(
-      '@/lib/caspio-api-utils'
-    );
-    const credentials = getCaspioCredentialsFromEnv();
-    const token = await getCaspioToken(credentials);
-    const records = await fetchCaspioRecords(
-      credentials,
-      token,
-      'CalAIM_tbl_New_RCFE_Registration',
-      '1=1',
-      1000
-    );
-    return Array.isArray(records) ? (records as Array<Record<string, unknown>>) : [];
-  } catch (error) {
-    console.warn('[batch-eligibility/members] RCFE registration email lookup skipped', error);
-    return [];
-  }
-}
-
-/** Members of one plan from the synced Caspio cache, for batch eligibility files. */
+/** Members of one plan from the Firestore members cache, for batch eligibility files.
+ * Firestore-only — never auto-calls Caspio. Fresh Caspio data is on-demand via
+ * POST /api/caspio/members-cache/sync ("Pull latest from Caspio" on the checker page).
+ */
 export async function GET(req: NextRequest) {
   const adminCheck = await requireAdminApiAuth(req);
   if (!adminCheck.ok) {
@@ -91,8 +73,9 @@ export async function GET(req: NextRequest) {
   if (!plan) return NextResponse.json({ success: false, error: 'Unknown plan' }, { status: 400 });
 
   try {
-    // Always pull a wide cache slice for RCFE owner-email indexing (same fields as RCFE Bulk Email).
-    const [planSnap, indexSnap, registrations] = await Promise.all([
+    // Wide cache slice for RCFE owner-email indexing (same fields as RCFE Bulk Email).
+    // No live Caspio registration pull here — that would "autoload" Caspio on every Reload.
+    const [planSnap, indexSnap] = await Promise.all([
       plan.cacheMco
         ? adminCheck.adminDb
             .collection('caspio_members_cache')
@@ -103,7 +86,6 @@ export async function GET(req: NextRequest) {
       planKey === 'all'
         ? Promise.resolve(null)
         : adminCheck.adminDb.collection('caspio_members_cache').limit(15000).get(),
-      loadRcfeRegistrationRows(),
     ]);
 
     const indexDocs =
@@ -117,7 +99,7 @@ export async function GET(req: NextRequest) {
       if (d.deletedFromCaspio === true) continue;
       indexRows.push(d);
     }
-    const indexes = buildRcfeBulkEmailIndexes(indexRows, registrations);
+    const indexes = buildRcfeBulkEmailIndexes(indexRows);
 
     let latestSyncMs = 0;
     const members: BatchEligibilityMember[] = [];

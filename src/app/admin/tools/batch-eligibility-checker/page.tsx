@@ -119,6 +119,8 @@ function ClaimMdBatchEligibility({
   /** Current plan + other plan — used only to match 271 rows to Caspio (avoids false "not matched"). */
   const [matchMembers, setMatchMembers] = useState<BatchEligibilityMember[]>([]);
   const [membersSyncedIso, setMembersSyncedIso] = useState<string | null>(null);
+  /** False until the user clicks Reload from Firestore (or Pull latest). Never auto-loads. */
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [includedStatuses, setIncludedStatuses] = useState<Set<string> | null>(null);
   const [skipIncomplete, setSkipIncomplete] = useState(true);
@@ -235,6 +237,7 @@ function ClaimMdBatchEligibility({
       ]);
       const loaded: BatchEligibilityMember[] = data.members || [];
       setMembers(loaded);
+      setMembersLoaded(true);
       // Match 271 rows against the full Caspio cache (both plans) so Kaiser files
       // decoded on either tab still resolve — not only the current-plan list.
       const matchList: BatchEligibilityMember[] = allForMatch.members?.length
@@ -341,7 +344,7 @@ function ClaimMdBatchEligibility({
 
   useEffect(() => {
     void loadTemplate();
-    void loadMembers();
+    // Members stay unloaded until Reload from Firestore or Pull latest (both on demand).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -797,22 +800,41 @@ function ClaimMdBatchEligibility({
         <CardHeader>
           <CardTitle>1. Choose a member list</CardTitle>
           <CardDescription>
-            {planLabel} members from the synced Caspio members cache
-            {membersSyncedIso ? ` (last synced ${format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')})` : ''}.
-            Run each list as its own Claim.MD batch.
+            {planLabel} members from the Firestore members cache (synced from Caspio). Run each list as its own
+            Claim.MD batch.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            <div className="font-medium">
+              {membersLoaded
+                ? `Firestore cache last synced: ${
+                    membersSyncedIso
+                      ? format(new Date(membersSyncedIso), 'MMM d, yyyy h:mm a')
+                      : 'not available'
+                  }`
+                : 'Members not loaded yet'}
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              Reload from Firestore and Pull latest from Caspio are both on demand — neither runs on
+              page load.
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => void loadMembers()} disabled={isLoadingMembers}>
+            <Button
+              size="sm"
+              variant={membersLoaded ? 'outline' : 'default'}
+              onClick={() => void loadMembers()}
+              disabled={isLoadingMembers || isPullingCaspio}
+            >
               {isLoadingMembers ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="mr-2 h-4 w-4" />
               )}
-              Reload members
+              {membersLoaded ? 'Reload from Firestore' : 'Load from Firestore'}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => void pullLatestFromCaspio()} disabled={isPullingCaspio}>
+            <Button size="sm" variant="outline" onClick={() => void pullLatestFromCaspio()} disabled={isPullingCaspio || isLoadingMembers}>
               {isPullingCaspio ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
@@ -821,7 +843,9 @@ function ClaimMdBatchEligibility({
               Pull latest from Caspio
             </Button>
             <span className="text-sm text-muted-foreground">
-              {members.length.toLocaleString()} {planLabel} members
+              {membersLoaded
+                ? `${members.length.toLocaleString()} ${planLabel} members`
+                : `Click Load from Firestore to open the ${planLabel} list`}
             </span>
           </div>
           <div className={`grid gap-2 ${recheckIds.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
