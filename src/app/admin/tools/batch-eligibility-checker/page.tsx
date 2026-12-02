@@ -131,6 +131,7 @@ function ClaimMdBatchEligibility({
   const [isPullingCaspio, setIsPullingCaspio] = useState(false);
   /** Shown while Pull latest / Reload is in progress so a long Caspio sync does not look stuck. */
   const [membersActionStatus, setMembersActionStatus] = useState('');
+  const pullAbortRef = useRef<AbortController | null>(null);
   const [kaiserPayerMode, setKaiserPayerMode] = useState<KaiserClaimMdPayerMode>('region');
   const [recentRuns, setRecentRuns] = useState<BatchEligibilityRun[]>([]);
   const [isLoadingRuns, setIsLoadingRuns] = useState(false);
@@ -455,25 +456,33 @@ function ClaimMdBatchEligibility({
     }
   }, [recheckKey]);
 
+  const cancelPullLatest = () => {
+    pullAbortRef.current?.abort();
+  };
+
   const pullLatestFromCaspio = async () => {
+    pullAbortRef.current?.abort();
+    const controller = new AbortController();
+    pullAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 150_000);
     setIsPullingCaspio(true);
-    // Scope to this plan (same pattern as Kaiser Tracker). Unscoped full sync often hangs /
-    // times out and looks like the button "isn't loading".
+    // Incremental + plan scope — full Health Net rebuild often hangs past the proxy timeout.
     const mcoFilter = plan === 'kaiser' ? ['Kaiser'] : ['Health Net'];
-    setMembersActionStatus(`Pulling ${planLabel} members from Caspio (this can take a minute)…`);
+    setMembersActionStatus(`Pulling latest ${planLabel} changes from Caspio…`);
     try {
       const idToken = await getIdToken();
       const res = await fetch('/api/caspio/members-cache/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'full', mcoFilter }),
+        body: JSON.stringify({ idToken, mode: 'incremental', mcoFilter }),
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
         throw new Error(
           data?.error ||
             (res.status === 503
-              ? 'Caspio sync timed out (HTTP 503). Try again, or use Load from Firestore for the current cache.'
+              ? 'Caspio sync timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
               : `HTTP ${res.status}`)
         );
       }
@@ -481,11 +490,22 @@ function ClaimMdBatchEligibility({
       await loadMembers();
       toast({
         title: `Pulled latest ${planLabel} from Caspio`,
-        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated.`,
+        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated${
+          data?.mode ? ` (${data.mode})` : ''
+        }.`,
       });
     } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
+      if (error?.name === 'AbortError') {
+        toast({
+          title: 'Caspio pull cancelled',
+          description: 'Use Load from Firestore for the current cache, or try Pull latest again.',
+        });
+      } else {
+        toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (pullAbortRef.current === controller) pullAbortRef.current = null;
       setIsPullingCaspio(false);
       setMembersActionStatus('');
     }
@@ -860,6 +880,12 @@ function ClaimMdBatchEligibility({
               )}
               Pull latest from Caspio
             </Button>
+            {isPullingCaspio ? (
+              <Button size="sm" variant="ghost" onClick={cancelPullLatest}>
+                <X className="mr-1 h-4 w-4" />
+                Cancel
+              </Button>
+            ) : null}
             <span className="text-sm text-muted-foreground">
               {membersActionStatus
                 ? membersActionStatus

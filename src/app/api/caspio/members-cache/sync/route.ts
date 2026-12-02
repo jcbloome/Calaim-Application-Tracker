@@ -832,7 +832,34 @@ async function fetchUpdatedMembersFromCaspio(params: {
     if (!res.ok) {
       const textLower = String(res.text || '').toLowerCase();
       const invalidColumn = textLower.includes('invalid column');
-      if (invalidColumn && where) {
+      // Only drop Date_Modified filtering — never drop an MCO scope (that would pull the
+      // entire members table and hang App Hosting / the eligibility "Pull latest" button).
+      if (invalidColumn && sinceWhere && mcoWhere) {
+        const scopedOnly = mcoWhere;
+        const attemptMcoOnly = async () => {
+          const sp = new URLSearchParams();
+          sp.set('q.where', scopedOnly);
+          sp.set('q.pageSize', String(PAGE_SIZE));
+          sp.set('q.pageNumber', String(pageNumber));
+          const url = `${baseUrl}/integrations/rest/v3/tables/${MEMBERS_TABLE}/records?${sp.toString()}`;
+          const r = await fetch(url, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            cache: 'no-store',
+          });
+          if (!r.ok) {
+            const text = await r.text().catch(() => '');
+            return { ok: false as const, status: r.status, statusText: r.statusText, text, url };
+          }
+          const data = (await r.json().catch(() => ({}))) as any;
+          const page = Array.isArray(data?.Result) ? data.Result : [];
+          return { ok: true as const, page, url };
+        };
+        res = await attemptMcoOnly();
+      } else if (invalidColumn && where && !mcoWhere) {
         res = await attempt({ includeWhere: false, includeSelect: false });
       }
     }
@@ -957,8 +984,10 @@ export async function POST(req: NextRequest) {
     // - we don't have a previous signature yet (new feature rollout), OR it changed.
     const fieldSetChanged =
       !!since && (lastSelectSignature === '' || lastSelectSignature !== selectSignature);
+    // Scoped MCO pulls (eligibility checker / Kaiser tracker) must stay incremental when asked —
+    // forcing a full backfill of ~2k Health Net rows regularly hangs the browser request.
     const effectiveMode: SyncMode =
-      mode === 'incremental' && (!since || fieldSetChanged) ? 'full' : mode;
+      mode === 'incremental' && (!since || (fieldSetChanged && !hasScopedMcoFilter)) ? 'full' : mode;
     const shouldLogPerMember = effectiveMode === 'incremental' && !!since;
 
     let rawMembers: any[] = [];

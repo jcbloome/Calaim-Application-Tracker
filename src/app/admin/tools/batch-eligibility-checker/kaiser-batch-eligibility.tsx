@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { ChevronDown, ChevronRight, CloudDownload, Download, Loader2, RefreshCw, Save } from 'lucide-react';
+import { ChevronDown, ChevronRight, CloudDownload, Download, Loader2, RefreshCw, Save, X } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -69,6 +69,7 @@ export function KaiserBatchEligibility({
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isPullingCaspio, setIsPullingCaspio] = useState(false);
   const [membersActionStatus, setMembersActionStatus] = useState('');
+  const pullAbortRef = useRef<AbortController | null>(null);
   const [includedStatuses, setIncludedStatuses] = useState<Set<string>>(new Set());
   const [isSavingRun, setIsSavingRun] = useState(false);
 
@@ -146,23 +147,31 @@ export function KaiserBatchEligibility({
     }
   };
 
+  const cancelPullLatest = () => {
+    pullAbortRef.current?.abort();
+  };
+
   const pullLatestFromCaspio = async () => {
+    pullAbortRef.current?.abort();
+    const controller = new AbortController();
+    pullAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 150_000);
     setIsPullingCaspio(true);
-    // Scoped Kaiser sync (same as Kaiser Tracker) — unscoped sync often times out.
-    setMembersActionStatus('Pulling Kaiser members from Caspio (this can take a minute)…');
+    setMembersActionStatus('Pulling latest Kaiser changes from Caspio…');
     try {
       const idToken = await getIdToken();
       const res = await fetch('/api/caspio/members-cache/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'full', mcoFilter: ['Kaiser'] }),
+        body: JSON.stringify({ idToken, mode: 'incremental', mcoFilter: ['Kaiser'] }),
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
         throw new Error(
           data?.error ||
             (res.status === 503
-              ? 'Caspio sync timed out (HTTP 503). Try again, or use Load from Firestore for the current cache.'
+              ? 'Caspio sync timed out (HTTP 503). Use Load from Firestore for the current cache, or try again.'
               : `HTTP ${res.status}`)
         );
       }
@@ -170,11 +179,22 @@ export function KaiserBatchEligibility({
       await loadMembers();
       toast({
         title: 'Pulled latest Kaiser from Caspio',
-        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated.`,
+        description: `${Number(data?.upserted || data?.fetched || 0).toLocaleString()} member record(s) updated${
+          data?.mode ? ` (${data.mode})` : ''
+        }.`,
       });
     } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
+      if (error?.name === 'AbortError') {
+        toast({
+          title: 'Caspio pull cancelled',
+          description: 'Use Load from Firestore for the current cache, or try Pull latest again.',
+        });
+      } else {
+        toast({ variant: 'destructive', title: 'Caspio sync failed', description: error?.message });
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (pullAbortRef.current === controller) pullAbortRef.current = null;
       setIsPullingCaspio(false);
       setMembersActionStatus('');
     }
@@ -415,6 +435,12 @@ export function KaiserBatchEligibility({
               )}
               Pull latest from Caspio
             </Button>
+            {isPullingCaspio ? (
+              <Button size="sm" variant="ghost" onClick={cancelPullLatest}>
+                <X className="mr-1 h-4 w-4" />
+                Cancel
+              </Button>
+            ) : null}
             <span className="text-sm text-muted-foreground">
               {membersActionStatus
                 ? membersActionStatus
