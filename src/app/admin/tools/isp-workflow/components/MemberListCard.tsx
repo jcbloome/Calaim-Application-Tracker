@@ -108,9 +108,9 @@ export function MemberListCard({
           {filteredMembers.length === 0 ? (
             <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
               {members.length === 0
-                ? 'List autoloads from Firestore. Click Refresh from Caspio for up-to-date RN Visit Needed members.'
+                ? 'List autoloads from Firestore. Click Refresh from Caspio for an up-to-date Kaiser list, then select a member.'
                 : statusFilter === 'rn_visit_needed'
-                  ? 'No members with Kaiser Status “RN Visit Needed”. Click Refresh from Caspio.'
+                  ? 'No members with Kaiser Status “RN Visit Needed”. Switch to All, or Refresh from Caspio then filter again.'
                   : 'No members match this search.'}
             </div>
           ) : null}

@@ -180,7 +180,7 @@ function IspWorkflowToolsPageInner() {
 
   const [members, setMembers] = useState<KaiserMember[]>([]);
   const [queryText, setQueryText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'rn_visit_needed'>('rn_visit_needed');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'rn_visit_needed'>('all');
   const [memberSortDir, setMemberSortDir] = useState<'asc' | 'desc'>('asc');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [remapFromClientId2, setRemapFromClientId2] = useState('');
@@ -365,13 +365,16 @@ function IspWorkflowToolsPageInner() {
     return list;
   }, [members, queryText, statusFilter, memberSortDir]);
 
-  const selectedMember = useMemo(
-    () =>
-      filteredMembers.find((member) => clientIdOf(member) === clean(selectedClientId)) ||
-      filteredMembers[0] ||
-      null,
-    [filteredMembers, selectedClientId]
-  );
+  // Never fall back to filteredMembers[0] — autoload must not open an ISP / SW banner.
+  const selectedMember = useMemo(() => {
+    const wanted = clean(selectedClientId);
+    if (!wanted) return null;
+    return (
+      members.find((member) => clientIdOf(member) === wanted) ||
+      filteredMembers.find((member) => clientIdOf(member) === wanted) ||
+      null
+    );
+  }, [members, filteredMembers, selectedClientId]);
 
   /** Other cache rows with the same MRN (duplicate Caspio Client_ID2 cases). */
   const sameMrnSiblingMembers = useMemo(() => {
@@ -1008,9 +1011,14 @@ function IspWorkflowToolsPageInner() {
   }, [intakeIdFromQuery, loadIntakeById]);
 
   useEffect(() => {
-    const memberId = selectedMember ? clientIdOf(selectedMember) : '';
-    if (memberId) void loadIntakeForMember(memberId);
-  }, [selectedMember, loadIntakeForMember]);
+    const memberId = clean(selectedClientId);
+    // Only load existing ISP after an intentional selection (or deep link) — not on list autoload.
+    if (!memberId || !selectedMember) {
+      setActiveIntake(null);
+      return;
+    }
+    void loadIntakeForMember(memberId);
+  }, [selectedClientId, selectedMember, loadIntakeForMember]);
 
   useEffect(() => {
     void loadDownloadLogs({
@@ -1038,8 +1046,8 @@ function IspWorkflowToolsPageInner() {
           toast({
             title: 'Members cache is stale',
             description: lastSyncAt
-              ? `Firestore last updated ${new Date(lastSyncAt).toLocaleString()}. Refreshing RN Visit Needed from Caspio…`
-              : 'No recent Firestore update found. Refreshing RN Visit Needed from Caspio…',
+              ? `Firestore last updated ${new Date(lastSyncAt).toLocaleString()}. Refreshing Kaiser members from Caspio…`
+              : 'No recent Firestore update found. Refreshing Kaiser members from Caspio…',
           });
           await syncMembersCacheFromCaspioRef.current();
         } finally {
@@ -1087,17 +1095,26 @@ function IspWorkflowToolsPageInner() {
       const cacheSyncAt = await readMembersCacheLastSyncAt();
       const cacheLabel = formatMembersCacheSyncLabel(cacheSyncAt);
       if (cacheLabel) setLastFirestoreSyncLabel(cacheLabel);
-      if (loadedMembers[0]) setSelectedClientId((prev) => prev || clientIdOf(loadedMembers[0]));
+      // Keep selection only when this fetch targeted a specific member (deep link / refresh one).
+      // Do not auto-select the first Kaiser member — that opens SW banner + existing ISP on autoload.
+      if (requestedClientId2) {
+        setSelectedClientId((prev) => prev || requestedClientId2);
+      }
+      const rnNeeded = loadedMembers.filter((m) =>
+        isRnVisitNeededStatus(resolveKaiserStatusValue(m))
+      ).length;
       if (!opts?.quiet) {
-        const rnNeeded = loadedMembers.filter((m) =>
-          isRnVisitNeededStatus(resolveKaiserStatusValue(m))
-        ).length;
         toast({
           title: 'Members loaded from Firestore',
           description: cacheLabel
             ? `${loadedMembers.length} Kaiser members in cache (${rnNeeded} RN Visit Needed). Last Firestore update: ${cacheLabel}.`
             : `${loadedMembers.length} Kaiser members from Firestore cache (${rnNeeded} RN Visit Needed).`,
           className: 'bg-green-100 text-green-900 border-green-200',
+        });
+      } else if (!requestedClientId2 && loadedMembers.length > 0 && rnNeeded === 0) {
+        toast({
+          title: 'No RN Visit Needed in cache',
+          description: `Loaded ${loadedMembers.length} Kaiser members, but none have Kaiser_Status “RN Visit Needed”. Click Refresh from Caspio or switch the filter to All.`,
         });
       }
     } catch (error: unknown) {
@@ -1119,8 +1136,8 @@ function IspWorkflowToolsPageInner() {
   };
 
   const syncMembersCacheFromCaspio = async () => {
-    // ISP Workflow only needs Kaiser_Status = RN Visit Needed — not the full Kaiser roster.
-    const SYNC_TIMEOUT_MS = 180_000;
+    // Full Kaiser roster so any member can be opened; use the RN Visit Needed filter in the UI when needed.
+    const SYNC_TIMEOUT_MS = 270_000;
     const controller = new AbortController();
     const timeoutId =
       typeof window !== 'undefined'
@@ -1128,11 +1145,10 @@ function IspWorkflowToolsPageInner() {
         : undefined;
     try {
       setIsSyncingMembersCache(true);
-      setStatusFilter('rn_visit_needed');
       toast({
         title: 'Refreshing from Caspio…',
         description:
-          'Updating Kaiser_Status = RN Visit Needed members only (not the full Kaiser list).',
+          'Updating all Kaiser members in Firestore (usually 1–2 minutes). Use the RN Visit Needed filter afterward if you want that subset.',
       });
       const idToken = await getIdToken();
       const response = await fetch(`/api/caspio/members-cache/sync?_=${Date.now()}`, {
@@ -1146,7 +1162,6 @@ function IspWorkflowToolsPageInner() {
           idToken,
           mode: 'full',
           mcoFilter: ['Kaiser'],
-          kaiserStatusFilter: ['RN Visit Needed'],
         }),
         signal: controller.signal,
       });
@@ -1167,7 +1182,7 @@ function IspWorkflowToolsPageInner() {
 
       toast({
         title: 'Refreshed from Caspio',
-        description: `RN Visit Needed: fetched ${Number(data?.fetched || 0)} · updated ${Number(
+        description: `Kaiser members: fetched ${Number(data?.fetched || 0)} · updated ${Number(
           data?.upserted || 0
         )}. Last refreshed: ${new Date().toLocaleString()}.`,
         className: 'bg-green-100 text-green-900 border-green-200',
@@ -1194,7 +1209,7 @@ function IspWorkflowToolsPageInner() {
             variant: 'destructive',
             title: 'Cache synced, live preview failed',
             description:
-              'RN Visit Needed list was refreshed, but live Caspio field preview did not finish. Use Refresh from Caspio on the member panel.',
+              'Kaiser list was refreshed, but live Caspio field preview did not finish. Use Refresh from Caspio on the member panel.',
           });
         }
       }
@@ -1207,8 +1222,8 @@ function IspWorkflowToolsPageInner() {
         variant: 'destructive',
         title: timedOut ? 'Refresh timed out' : 'Caspio refresh failed',
         description: timedOut
-          ? 'RN Visit Needed refresh took too long. Try Refresh from Caspio again, or refresh a single member from the checklist.'
-          : String(error?.message || 'Could not refresh RN Visit Needed from Caspio.'),
+          ? 'Kaiser refresh took too long. Try Refresh from Caspio again, or refresh a single member from the checklist.'
+          : String(error?.message || 'Could not refresh Kaiser members from Caspio.'),
       });
     } finally {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
@@ -1934,6 +1949,9 @@ function IspWorkflowToolsPageInner() {
       setSentToIlsManual(false);
       setSentToIlsDate('');
       setSentToIlsSource('');
+      setActiveIntake(null);
+      setShowForm(false);
+      setCaspioFilledIds([]);
       return;
     }
 
@@ -3074,7 +3092,7 @@ function IspWorkflowToolsPageInner() {
         try {
           toast({
             title: 'Members cache is stale',
-            description: 'Tab restored with old data — refreshing from Caspio…',
+            description: 'Tab restored with old data — refreshing Kaiser members from Caspio…',
           });
           await syncMembersCacheFromCaspioRef.current();
         } finally {
@@ -4601,7 +4619,7 @@ function IspWorkflowToolsPageInner() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {(socialWorkerName || socialWorkerEmail) && (
+          {selectedMember && (socialWorkerName || socialWorkerEmail) ? (
             <div className="rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-950">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-semibold">
@@ -4636,14 +4654,14 @@ function IspWorkflowToolsPageInner() {
                 </div>
               ) : null}
             </div>
-          )}
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               onClick={() => void syncMembersCacheFromCaspio()}
               disabled={isSyncingMembersCache}
-              title='Refresh Kaiser_Status = "RN Visit Needed" from live Caspio (not the full Kaiser roster)'
+              title="Refresh all Kaiser members from live Caspio into Firestore (then filter RN Visit Needed if needed)"
             >
               {isSyncingMembersCache ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -4684,7 +4702,7 @@ function IspWorkflowToolsPageInner() {
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                   : 'border-amber-300 bg-amber-50 text-amber-950'
               }
-              title="When RN Visit Needed was last pulled from Caspio into Firestore"
+              title="When Kaiser members were last pulled from Caspio into Firestore"
             >
               Last Caspio refresh:{' '}
               <span className="font-semibold">
@@ -4734,6 +4752,14 @@ function IspWorkflowToolsPageInner() {
               </Button>
             </div>
           </div>
+
+          {!isLoadingMembers && !isSyncingMembersCache && members.length > 0 && rnVisitNeededCount === 0 && statusFilter === 'rn_visit_needed' ? (
+            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              {members.length.toLocaleString()} Kaiser members are in Firestore, but none match Kaiser_Status
+              “RN Visit Needed”. Click <span className="font-semibold">Refresh from Caspio</span> to pull the
+              current list, or switch the filter to <span className="font-semibold">All</span>.
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <MemberListCard
@@ -5290,7 +5316,7 @@ function IspWorkflowToolsPageInner() {
                   </>
                 ) : (
                   <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                    Load and select a Kaiser member to begin.
+                    Select a Kaiser member from the list to start. Autoload does not open an existing ISP.
                   </div>
                 )}
               </CardContent>
@@ -5299,77 +5325,81 @@ function IspWorkflowToolsPageInner() {
         </CardContent>
       </Card>
 
-      <ActiveIntakeReviewCard
-        activeIntake={activeIntake}
-        importedCompletedIsp={importedCompletedIsp}
-        adminOverrideMsw={adminOverrideMsw}
-        saveFormEdits={saveFormEdits}
-        busyAction={busyAction}
-        canFirstReview={canFirstReview}
-        acceptAndSendForSignature={acceptAndSendForSignature}
-        confirmEdits={confirmEdits}
-        swAlreadySigned={swAlreadySigned}
-        awaitingRnSignature={awaitingRnSignature}
-        sentToRnLabel={sentToRnLabel}
-        rnAlreadySigned={rnAlreadySigned}
-        adminOverrideRn={adminOverrideRn}
-        canResendToRnForNewSignature={canResendToRnForNewSignature}
-        openResendRnDialog={openResendRnDialog}
-        canFinalReview={canFinalReview}
-        canDownloadPacket={canDownloadPacket}
-        completeFinalReview={completeFinalReview}
-        downloadAndLog={downloadAndLog}
-        lastDownloadName={lastDownloadName}
-        lastDownloadedAt={lastDownloadedAt}
-        rejectReason={rejectReason}
-        setRejectReason={setRejectReason}
-        requestChanges={requestChanges}
-        downloadLogs={downloadLogs}
-        redownloadLog={redownloadLog}
-      />
+      {selectedMember ? (
+        <>
+          <ActiveIntakeReviewCard
+            activeIntake={activeIntake}
+            importedCompletedIsp={importedCompletedIsp}
+            adminOverrideMsw={adminOverrideMsw}
+            saveFormEdits={saveFormEdits}
+            busyAction={busyAction}
+            canFirstReview={canFirstReview}
+            acceptAndSendForSignature={acceptAndSendForSignature}
+            confirmEdits={confirmEdits}
+            swAlreadySigned={swAlreadySigned}
+            awaitingRnSignature={awaitingRnSignature}
+            sentToRnLabel={sentToRnLabel}
+            rnAlreadySigned={rnAlreadySigned}
+            adminOverrideRn={adminOverrideRn}
+            canResendToRnForNewSignature={canResendToRnForNewSignature}
+            openResendRnDialog={openResendRnDialog}
+            canFinalReview={canFinalReview}
+            canDownloadPacket={canDownloadPacket}
+            completeFinalReview={completeFinalReview}
+            downloadAndLog={downloadAndLog}
+            lastDownloadName={lastDownloadName}
+            lastDownloadedAt={lastDownloadedAt}
+            rejectReason={rejectReason}
+            setRejectReason={setRejectReason}
+            requestChanges={requestChanges}
+            downloadLogs={downloadLogs}
+            redownloadLog={redownloadLog}
+          />
 
-      <IspAssessmentFormCard
-        showForm={showForm}
-        ispLayoutMode={ispLayoutMode}
-        assessmentPurpose={assessmentPurpose}
-        reauthH2022Warning={reauthH2022Warning}
-        setIspLayoutMode={setIspLayoutMode}
-        caspioFilledIds={caspioFilledIds}
-        answers={answers}
-        setConfirmEdits={setConfirmEdits}
-        setAnswers={setAnswers}
-        selectedMember={selectedMember}
-        activeIntake={activeIntake}
-        selectedClientId={selectedClientId}
-        medListAttachment={medListAttachment}
-        setMedListAttachment={setMedListAttachment}
-        formerSwImportMode={formerSwImportMode}
-        socialWorkerName={socialWorkerName}
-        createIntakeFromForm={createIntakeFromForm}
-        busyAction={busyAction}
-        adminOverrideMsw={adminOverrideMsw}
-        adminOverrideRn={adminOverrideRn}
-        canFinalReview={canFinalReview}
-        awaitingRnSignature={awaitingRnSignature}
-        sentToRnLabel={sentToRnLabel}
-        assignedRn={assignedRn}
-        confirmEdits={confirmEdits}
-        saveFormEdits={saveFormEdits}
-        canFirstReview={canFirstReview}
-        acceptAndSendForSignature={acceptAndSendForSignature}
-        swAlreadySigned={swAlreadySigned}
-        rnAlreadySigned={rnAlreadySigned}
-        canResendToRnForNewSignature={canResendToRnForNewSignature}
-        openResendRnDialog={openResendRnDialog}
-        completeFinalReview={completeFinalReview}
-        canDownloadPacket={canDownloadPacket}
-        requestIspDownloadConfirm={requestIspDownloadConfirm}
-        lastDownloadName={lastDownloadName}
-        canBypassRnSignaturesForDownload={canBypassRnSignaturesForDownload}
-        lastDownloadedAt={lastDownloadedAt}
-        downloadLogs={downloadLogs}
-        redownloadLog={redownloadLog}
-      />
+          <IspAssessmentFormCard
+            showForm={showForm}
+            ispLayoutMode={ispLayoutMode}
+            assessmentPurpose={assessmentPurpose}
+            reauthH2022Warning={reauthH2022Warning}
+            setIspLayoutMode={setIspLayoutMode}
+            caspioFilledIds={caspioFilledIds}
+            answers={answers}
+            setConfirmEdits={setConfirmEdits}
+            setAnswers={setAnswers}
+            selectedMember={selectedMember}
+            activeIntake={activeIntake}
+            selectedClientId={selectedClientId}
+            medListAttachment={medListAttachment}
+            setMedListAttachment={setMedListAttachment}
+            formerSwImportMode={formerSwImportMode}
+            socialWorkerName={socialWorkerName}
+            createIntakeFromForm={createIntakeFromForm}
+            busyAction={busyAction}
+            adminOverrideMsw={adminOverrideMsw}
+            adminOverrideRn={adminOverrideRn}
+            canFinalReview={canFinalReview}
+            awaitingRnSignature={awaitingRnSignature}
+            sentToRnLabel={sentToRnLabel}
+            assignedRn={assignedRn}
+            confirmEdits={confirmEdits}
+            saveFormEdits={saveFormEdits}
+            canFirstReview={canFirstReview}
+            acceptAndSendForSignature={acceptAndSendForSignature}
+            swAlreadySigned={swAlreadySigned}
+            rnAlreadySigned={rnAlreadySigned}
+            canResendToRnForNewSignature={canResendToRnForNewSignature}
+            openResendRnDialog={openResendRnDialog}
+            completeFinalReview={completeFinalReview}
+            canDownloadPacket={canDownloadPacket}
+            requestIspDownloadConfirm={requestIspDownloadConfirm}
+            lastDownloadName={lastDownloadName}
+            canBypassRnSignaturesForDownload={canBypassRnSignaturesForDownload}
+            lastDownloadedAt={lastDownloadedAt}
+            downloadLogs={downloadLogs}
+            redownloadLog={redownloadLog}
+          />
+        </>
+      ) : null}
 
       <Dialog open={invitePreviewOpen} onOpenChange={setInvitePreviewOpen}>
         <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col overflow-hidden">
