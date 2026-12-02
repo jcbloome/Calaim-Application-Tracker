@@ -355,7 +355,8 @@ const parseSyncAtMs = (value: unknown): number => {
   return Number.isFinite(ms) ? ms : 0;
 };
 
-const readMembersCacheLastSyncAt = async (): Promise<string> => {
+/** Last time ISP/Kaiser members were written into Firestore (`caspio_members_cache`). */
+export const readMembersCacheLastSyncAt = async (): Promise<string> => {
   try {
     const response = await fetch(`/api/caspio/members-cache/status?_=${Date.now()}`, {
       cache: 'no-store',
@@ -373,6 +374,16 @@ const readMembersCacheLastSyncAt = async (): Promise<string> => {
     );
   } catch {
     return '';
+  }
+};
+
+export const formatMembersCacheSyncLabel = (lastSyncAt: string): string => {
+  const ms = parseSyncAtMs(lastSyncAt);
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleString();
+  } catch {
+    return clean(lastSyncAt);
   }
 };
 

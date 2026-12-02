@@ -112,6 +112,8 @@ import {
   clean,
   clientIdOf,
   isMembersCacheStale,
+  readMembersCacheLastSyncAt,
+  formatMembersCacheSyncLabel,
   toName,
   lastNameOf,
   resolveKaiserStatusValue,
@@ -178,7 +180,7 @@ function IspWorkflowToolsPageInner() {
 
   const [members, setMembers] = useState<KaiserMember[]>([]);
   const [queryText, setQueryText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'rn_visit_needed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'rn_visit_needed'>('rn_visit_needed');
   const [memberSortDir, setMemberSortDir] = useState<'asc' | 'desc'>('asc');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [remapFromClientId2, setRemapFromClientId2] = useState('');
@@ -186,6 +188,7 @@ function IspWorkflowToolsPageInner() {
   const [isRemappingClientId, setIsRemappingClientId] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isSyncingMembersCache, setIsSyncingMembersCache] = useState(false);
+  const [lastFirestoreSyncLabel, setLastFirestoreSyncLabel] = useState('');
   const [isPrefilling, setIsPrefilling] = useState(false);
   const [isRefreshingCaspioFields, setIsRefreshingCaspioFields] = useState(false);
   const [isParsingCompletedPdf, setIsParsingCompletedPdf] = useState(false);
@@ -260,8 +263,8 @@ function IspWorkflowToolsPageInner() {
       memberIdRaw: string,
       memberOverride?: KaiserMember | null,
       options?: { preferLive?: boolean; assessorTypeOverride?: 'msw' | 'rn' }
-    ) => Promise<void>
-  >(async () => undefined);
+    ) => Promise<boolean>
+  >(async () => false);
   const formWorkInProgressRef = useRef(false);
   visitLocationSourceRef.current = visitLocationSource;
   assessmentPurposeRef.current = assessmentPurpose;
@@ -1032,8 +1035,8 @@ function IspWorkflowToolsPageInner() {
           toast({
             title: 'Members cache is stale',
             description: lastSyncAt
-              ? `Last sync ${new Date(lastSyncAt).toLocaleString()}. Refreshing from Caspio…`
-              : 'No recent sync found. Refreshing from Caspio…',
+              ? `Firestore last updated ${new Date(lastSyncAt).toLocaleString()}. Refreshing RN Visit Needed from Caspio…`
+              : 'No recent Firestore update found. Refreshing RN Visit Needed from Caspio…',
           });
           await syncMembersCacheFromCaspioRef.current();
         } finally {
@@ -1078,11 +1081,19 @@ function IspWorkflowToolsPageInner() {
         return next;
       });
       setLastLoadedLabel(new Date().toLocaleString());
+      const cacheSyncAt = await readMembersCacheLastSyncAt();
+      const cacheLabel = formatMembersCacheSyncLabel(cacheSyncAt);
+      if (cacheLabel) setLastFirestoreSyncLabel(cacheLabel);
       if (loadedMembers[0]) setSelectedClientId((prev) => prev || clientIdOf(loadedMembers[0]));
       if (!opts?.quiet) {
+        const rnNeeded = loadedMembers.filter((m) =>
+          isRnVisitNeededStatus(resolveKaiserStatusValue(m))
+        ).length;
         toast({
-          title: 'Kaiser members loaded',
-          description: `${loadedMembers.length} members from ${source === 'caspio' ? 'Caspio' : 'cache'}.`,
+          title: 'Members loaded from Firestore',
+          description: cacheLabel
+            ? `${loadedMembers.length} Kaiser members in cache (${rnNeeded} RN Visit Needed). Last Firestore update: ${cacheLabel}.`
+            : `${loadedMembers.length} Kaiser members from Firestore cache (${rnNeeded} RN Visit Needed).`,
           className: 'bg-green-100 text-green-900 border-green-200',
         });
       }
@@ -1094,8 +1105,8 @@ function IspWorkflowToolsPageInner() {
           context: source === 'caspio' ? 'live Caspio members' : 'Kaiser members cache',
           retryAction:
             source === 'caspio'
-              ? 'click Sync from Caspio again, and confirm npm run dev is running'
-              : 'click Load, Sync from Caspio, or restart npm run dev if the page cannot reach the API',
+              ? 'click Sync RN Visit Needed again, and confirm npm run dev is running'
+              : 'click Load, Sync RN Visit Needed, or restart npm run dev if the page cannot reach the API',
         }),
       });
     } finally {
@@ -1105,8 +1116,21 @@ function IspWorkflowToolsPageInner() {
   };
 
   const syncMembersCacheFromCaspio = async () => {
+    // ISP Workflow only needs Kaiser_Status = RN Visit Needed — not the full Kaiser roster.
+    const SYNC_TIMEOUT_MS = 180_000;
+    const controller = new AbortController();
+    const timeoutId =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS)
+        : undefined;
     try {
       setIsSyncingMembersCache(true);
+      setStatusFilter('rn_visit_needed');
+      toast({
+        title: 'Syncing RN Visit Needed from Caspio…',
+        description:
+          'Pulling Kaiser members with Kaiser_Status = RN Visit Needed only (not the full Kaiser list).',
+      });
       const idToken = await getIdToken();
       const response = await fetch(`/api/caspio/members-cache/sync?_=${Date.now()}`, {
         method: 'POST',
@@ -1115,38 +1139,74 @@ function IspWorkflowToolsPageInner() {
           'Cache-Control': 'no-cache',
           Pragma: 'no-cache',
         },
-        body: JSON.stringify({ idToken, mode: 'full', mcoFilter: ['Kaiser'] }),
+        body: JSON.stringify({
+          idToken,
+          mode: 'full',
+          mcoFilter: ['Kaiser'],
+          kaiserStatusFilter: ['RN Visit Needed'],
+        }),
+        signal: controller.signal,
       });
       const data = await response.json().catch(() => ({} as any));
       if (!response.ok || !data?.success) {
-        throw new Error(String(data?.error || `HTTP ${response.status}`));
+        const platformHint =
+          response.status === 503 || response.status === 504
+            ? ' App Hosting timed out or ran out of memory during Caspio sync. Try Sync again, or use Refresh from Caspio on the selected member for a live pull.'
+            : '';
+        throw new Error(String(data?.error || `HTTP ${response.status}`) + platformHint);
       }
-      await fetchMembers({ source: 'cache', skipStaleCheck: true });
-      // Selected member checklist / SW must come from live Caspio, not the cache we just wrote.
+
+      const syncAtLabel =
+        formatMembersCacheSyncLabel(String(data?.lastSyncAt || '')) || new Date().toLocaleString();
+      setLastFirestoreSyncLabel(syncAtLabel);
+
+      toast({
+        title: 'Synced RN Visit Needed from Caspio',
+        description: `Fetched ${Number(data?.fetched || 0)} · updated ${Number(
+          data?.upserted || 0
+        )} Firestore records. Last Firestore update: ${syncAtLabel}.`,
+        className: 'bg-green-100 text-green-900 border-green-200',
+      });
+
+      await fetchMembers({ source: 'cache', skipStaleCheck: true, quiet: true });
+
+      // Selected member checklist / SW from live Caspio (separate from cache sync success).
       const selectedId = clean(selectedClientId);
       if (selectedId) {
         setAssessorType('msw');
-        await loadCaspioFieldPreviewRef.current(selectedId, selectedMember, {
+        const previewOk = await loadCaspioFieldPreviewRef.current(selectedId, selectedMember, {
           preferLive: true,
           assessorTypeOverride: 'msw',
         });
+        if (previewOk) {
+          toast({
+            title: 'Selected member refreshed',
+            description: 'Required fields / SW contacts updated from live Caspio (MSW default).',
+            className: 'bg-green-100 text-green-900 border-green-200',
+          });
+        } else {
+          toast({
+            variant: 'destructive',
+            title: 'Cache synced, live preview failed',
+            description:
+              'RN Visit Needed cache was updated, but live Caspio field preview did not finish. Use Refresh from Caspio on the member.',
+          });
+        }
       }
-      toast({
-        title: 'Synced from Caspio',
-        description: `Updated ${Number(data?.upserted || 0)} member records${
-          selectedId
-            ? '. Selected member fields refreshed from live Caspio (MSW default).'
-            : '.'
-        }`,
-        className: 'bg-green-100 text-green-900 border-green-200',
-      });
     } catch (error: any) {
+      const timedOut =
+        (error instanceof DOMException && error.name === 'AbortError') ||
+        String(error?.name || '') === 'AbortError' ||
+        /aborted|abort/i.test(String(error?.message || ''));
       toast({
         variant: 'destructive',
-        title: 'Caspio sync failed',
-        description: String(error?.message || 'Could not update Firestore cache from Caspio.'),
+        title: timedOut ? 'Sync timed out' : 'Caspio sync failed',
+        description: timedOut
+          ? 'RN Visit Needed sync took too long. Try Sync again, or use Refresh from Caspio for a single-member live pull.'
+          : String(error?.message || 'Could not update Firestore cache from Caspio.'),
       });
     } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       setIsSyncingMembersCache(false);
     }
   };
@@ -1157,9 +1217,9 @@ function IspWorkflowToolsPageInner() {
       memberIdRaw: string,
       memberOverride?: KaiserMember | null,
       options?: { preferLive?: boolean; assessorTypeOverride?: 'msw' | 'rn' }
-    ) => {
+    ): Promise<boolean> => {
       const memberId = clean(memberIdRaw);
-      if (!memberId) return;
+      if (!memberId) return false;
       setIsLoadingPreview(true);
       setPreviewError('');
       // ISP Workflow must use live Caspio by default — Firestore caspio_members_cache
@@ -1481,6 +1541,7 @@ function IspWorkflowToolsPageInner() {
             setSentToIlsVerifiedAtIso('');
           }
         }
+        return true;
       } catch (error: unknown) {
         setPreviewMemberId('');
         setResolvedPreview({});
@@ -1492,6 +1553,7 @@ function IspWorkflowToolsPageInner() {
             retryAction: 'click Refresh Selected Member',
           })
         );
+        return false;
       } finally {
         if (timeoutId !== undefined) window.clearTimeout(timeoutId);
         setIsLoadingPreview(false);
@@ -4560,7 +4622,7 @@ function IspWorkflowToolsPageInner() {
               size="sm"
               onClick={() => void fetchMembers({ source: 'cache', skipStaleCheck: true })}
               disabled={isLoadingMembers || isSyncingMembersCache}
-              title="Fast load from Firestore — resume saved routing / form work without Caspio sync"
+              title="Load Kaiser members already in Firestore and show the last cache upload date"
             >
               <RefreshCw className={`mr-2 h-4 w-4 ${isLoadingMembers && !isSyncingMembersCache ? 'animate-spin' : ''}`} />
               Load
@@ -4568,15 +4630,15 @@ function IspWorkflowToolsPageInner() {
             <Button
               size="sm"
               onClick={() => void syncMembersCacheFromCaspio()}
-              disabled={isLoadingMembers || isSyncingMembersCache}
-              title="Pull Kaiser members from Caspio into Firestore, then load the list"
+              disabled={isSyncingMembersCache}
+              title='Live Caspio pull for Kaiser_Status = "RN Visit Needed" only (not all Kaiser members)'
             >
               {isSyncingMembersCache ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Database className="mr-2 h-4 w-4" />
               )}
-              {isSyncingMembersCache ? 'Syncing…' : 'Sync from Caspio'}
+              {isSyncingMembersCache ? 'Syncing…' : 'Sync RN Visit Needed'}
             </Button>
             <Button
               variant="outline"
@@ -4593,13 +4655,19 @@ function IspWorkflowToolsPageInner() {
               )}
               Refresh SW/RN emails
             </Button>
-            {lastLoadedLabel ? (
-              <span className="text-xs text-muted-foreground">Last loaded: {lastLoadedLabel}</span>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                Load = Firestore (resume saved work). Sync = refresh from Caspio, then load.
-              </span>
-            )}
+            <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+              {lastFirestoreSyncLabel ? (
+                <span>
+                  Firestore last updated: <span className="font-medium text-foreground">{lastFirestoreSyncLabel}</span>
+                </span>
+              ) : null}
+              {lastLoadedLabel ? <span>List loaded: {lastLoadedLabel}</span> : null}
+              {!lastFirestoreSyncLabel && !lastLoadedLabel ? (
+                <span>
+                  Load = Firestore cache + last upload date. Sync = Caspio Kaiser_Status “RN Visit Needed” only.
+                </span>
+              ) : null}
+            </div>
           </div>
 
           <div className="flex max-w-2xl flex-col gap-2 sm:flex-row sm:items-center">

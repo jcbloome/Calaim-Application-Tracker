@@ -767,8 +767,11 @@ async function fetchUpdatedMembersFromCaspio(params: {
   updatedField: string | null;
   selectFields: string[] | null;
   mcoFilter?: string[];
+  /** Exact Caspio Kaiser_Status values (e.g. ISP Workflow: RN Visit Needed only). */
+  kaiserStatusFilter?: string[];
 }) {
-  const { accessToken, baseUrl, since, updatedField, selectFields, mcoFilter } = params;
+  const { accessToken, baseUrl, since, updatedField, selectFields, mcoFilter, kaiserStatusFilter } =
+    params;
 
   const select = Array.isArray(selectFields) && selectFields.length > 0 ? selectFields.join(',') : null;
   const escapedMcos = (Array.isArray(mcoFilter) ? mcoFilter : [])
@@ -779,8 +782,16 @@ async function fetchUpdatedMembersFromCaspio(params: {
     escapedMcos.length > 0
       ? `(${escapedMcos.map((value) => `CalAIM_MCO='${value}'`).join(' OR ')})`
       : null;
+  const escapedStatuses = (Array.isArray(kaiserStatusFilter) ? kaiserStatusFilter : [])
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+    .map((value) => value.replace(/'/g, "''"));
+  const statusWhere =
+    escapedStatuses.length > 0
+      ? `(${escapedStatuses.map((value) => `Kaiser_Status='${value}'`).join(' OR ')})`
+      : null;
   const sinceWhere = since && updatedField ? `${updatedField}>'${toCaspioComparableDate(since)}'` : null;
-  const where = [sinceWhere, mcoWhere].filter(Boolean).join(' AND ') || null;
+  const where = [sinceWhere, mcoWhere, statusWhere].filter(Boolean).join(' AND ') || null;
 
   const results: any[] = [];
   for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
@@ -834,8 +845,8 @@ async function fetchUpdatedMembersFromCaspio(params: {
       const invalidColumn = textLower.includes('invalid column');
       // Only drop Date_Modified filtering — never drop an MCO scope (that would pull the
       // entire members table and hang App Hosting / the eligibility "Pull latest" button).
-      if (invalidColumn && sinceWhere && mcoWhere) {
-        const scopedOnly = mcoWhere;
+      if (invalidColumn && sinceWhere && (mcoWhere || statusWhere)) {
+        const scopedOnly = [mcoWhere, statusWhere].filter(Boolean).join(' AND ');
         const attemptMcoOnly = async () => {
           const sp = new URLSearchParams();
           sp.set('q.where', scopedOnly);
@@ -886,7 +897,15 @@ export async function POST(req: NextRequest) {
           .map((value: unknown) => String(value || '').trim())
           .filter((value: string) => value.length > 0)
       : [];
+    const kaiserStatusFilter = Array.isArray(body?.kaiserStatusFilter)
+      ? body.kaiserStatusFilter
+          .map((value: unknown) => String(value || '').trim())
+          .filter((value: string) => value.length > 0)
+      : [];
     const hasScopedMcoFilter = mcoFilter.length > 0;
+    const hasScopedStatusFilter = kaiserStatusFilter.length > 0;
+    // Status-scoped pulls (ISP Workflow RN Visit Needed) must not prune the full cache or hang on RCFE maps.
+    const hasScopedPull = hasScopedMcoFilter || hasScopedStatusFilter;
 
     // Allow trusted schedulers (Cloud Scheduler / GitHub Actions) to call this endpoint without an interactive admin idToken.
     // Matches the existing `/api/cron/reminders` pattern: Authorization: Bearer ${CRON_SECRET}
@@ -929,7 +948,7 @@ export async function POST(req: NextRequest) {
     // member rows already carry RCFE_* fields for search/cover-sheet work.
     let rcfeAdminByRegisteredId: Map<string, { name: string; phone: string }> | null = null;
     let rcfeAdminByName: Map<string, { name: string; phone: string }> | null = null;
-    if (!hasScopedMcoFilter) {
+    if (!hasScopedPull) {
       try {
         const maps = await fetchRcfeAdminContactMap({ accessToken, baseUrl: credentials.baseUrl });
         rcfeAdminByRegisteredId = maps.byRegisteredId;
@@ -987,7 +1006,7 @@ export async function POST(req: NextRequest) {
     // Scoped MCO pulls (eligibility checker / Kaiser tracker) must stay incremental when asked —
     // forcing a full backfill of ~2k Health Net rows regularly hangs the browser request.
     const effectiveMode: SyncMode =
-      mode === 'incremental' && (!since || (fieldSetChanged && !hasScopedMcoFilter)) ? 'full' : mode;
+      mode === 'incremental' && (!since || (fieldSetChanged && !hasScopedPull)) ? 'full' : mode;
     const shouldLogPerMember = effectiveMode === 'incremental' && !!since;
 
     let rawMembers: any[] = [];
@@ -999,6 +1018,7 @@ export async function POST(req: NextRequest) {
         updatedField,
         selectFields,
         mcoFilter,
+        kaiserStatusFilter,
       });
       rawMembers = full;
     } else {
@@ -1010,6 +1030,7 @@ export async function POST(req: NextRequest) {
         updatedField,
         selectFields,
         mcoFilter,
+        kaiserStatusFilter,
       });
     }
 
@@ -1345,7 +1366,7 @@ export async function POST(req: NextRequest) {
     // Full sync should be authoritative: remove cache docs that no longer exist in Caspio.
     // This prevents stale assignments/counts from lingering in admin dashboards.
     let pruned = 0;
-    if (effectiveMode === 'full' && !hasScopedMcoFilter) {
+    if (effectiveMode === 'full' && !hasScopedPull) {
       const cacheSnap = await adminDb.collection(CACHE_COLLECTION).select().limit(10000).get();
       const staleIds = cacheSnap.docs
         .map((doc: any) => String(doc.id || '').trim())
@@ -1365,7 +1386,7 @@ export async function POST(req: NextRequest) {
     const nextSyncAt = maxModified ? maxModified.toISOString() : now.toISOString();
     const runAtIso = now.toISOString();
     const runTrigger = cronAuthorized ? 'auto' : 'manual';
-    if (hasScopedMcoFilter) {
+    if (hasScopedPull) {
       await settingsRef.set(
         {
           ilsKaiserLastManualSyncAt: runAtIso,
@@ -1377,6 +1398,7 @@ export async function POST(req: NextRequest) {
             skippedMissingId,
             pruned,
             mcoFilter,
+            kaiserStatusFilter,
           },
         },
         { merge: true }
@@ -1448,7 +1470,8 @@ export async function POST(req: NextRequest) {
       success: true,
       mode: effectiveMode,
       mcoFilter,
-      scopedSync: hasScopedMcoFilter,
+      kaiserStatusFilter,
+      scopedSync: hasScopedPull,
       since: since ? since.toISOString() : null,
       lastSyncAt: nextSyncAt,
       fetched: rawMembers.length,
