@@ -12,6 +12,21 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function assertEmailRateLimit(existing: any | null) {
+  const now = Date.now();
+  const lastSentMs = existing?.lastSentAt?.toDate?.()?.getTime?.() || 0;
+  if (lastSentMs && now - lastSentMs < RESEND_COOLDOWN_MS) {
+    throw Object.assign(new Error('Please wait before requesting another code.'), { status: 429 });
+  }
+  const windowStartMs = existing?.sendCountWindowStart?.toDate?.()?.getTime?.() || 0;
+  const sameWindow = windowStartMs && now - windowStartMs < 60 * 60 * 1000;
+  const sendCountInWindow = sameWindow ? Number(existing?.sendCountInWindow || 0) + 1 : 1;
+  if (sendCountInWindow > MAX_SENDS_PER_HOUR) {
+    throw Object.assign(new Error('Too many 2FA code requests. Try again later.'), { status: 429 });
+  }
+  return { now, sameWindow, sendCountInWindow };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { uid, email, adminDb, admin } = await verifyBearerUser(request);
@@ -37,23 +52,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { code, salt, hash, expiresAt } = newEmailCode();
     const codeRef = adminDb.collection('2fa-codes').doc(uid);
+    const existingSnap = await codeRef.get();
+    const existing = existingSnap.exists ? existingSnap.data() : null;
+    // Rate-limit check before send so a Resend failure does not start the cooldown.
+    assertEmailRateLimit(existing);
+
+    const { code, salt, hash, expiresAt } = newEmailCode();
+
+    // Deliver first — only persist the hash/cooldown after Resend accepts the message.
+    await send2faEmailCode(contact, code);
 
     await adminDb.runTransaction(async (tx: any) => {
       const snapshot = await tx.get(codeRef);
-      const existing = snapshot.exists ? snapshot.data() : null;
-      const now = Date.now();
-      const lastSentMs = existing?.lastSentAt?.toDate?.()?.getTime?.() || 0;
-      if (lastSentMs && now - lastSentMs < RESEND_COOLDOWN_MS) {
-        throw Object.assign(new Error('Please wait before requesting another code.'), { status: 429 });
-      }
-      const windowStartMs = existing?.sendCountWindowStart?.toDate?.()?.getTime?.() || 0;
-      const sameWindow = windowStartMs && now - windowStartMs < 60 * 60 * 1000;
-      const sendCountInWindow = sameWindow ? Number(existing?.sendCountInWindow || 0) + 1 : 1;
-      if (sendCountInWindow > MAX_SENDS_PER_HOUR) {
-        throw Object.assign(new Error('Too many 2FA code requests. Try again later.'), { status: 429 });
-      }
+      const latest = snapshot.exists ? snapshot.data() : null;
+      const { sameWindow, sendCountInWindow } = assertEmailRateLimit(latest);
       const nowTs = admin.firestore.Timestamp.now();
       tx.set(
         codeRef,
@@ -68,14 +81,13 @@ export async function POST(request: NextRequest) {
           createdAt: nowTs,
           lastSentAt: nowTs,
           sendCountWindowStart:
-            sameWindow && existing?.sendCountWindowStart ? existing.sendCountWindowStart : nowTs,
+            sameWindow && latest?.sendCountWindowStart ? latest.sendCountWindowStart : nowTs,
           sendCountInWindow,
         },
         { merge: true }
       );
     });
 
-    await send2faEmailCode(contact, code);
     console.log(`2FA email code sent to ${maskContact(contact)}`);
 
     return NextResponse.json({
