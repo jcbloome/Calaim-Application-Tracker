@@ -5,6 +5,7 @@ import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 type PlanBucket = 'kaiser' | 'health_net' | 'other';
 type PlanScope = 'all' | 'kaiser' | 'health_net';
@@ -626,6 +627,249 @@ function rowMatchesPlanScope(
   return true;
 }
 
+const H2022_STATUS_CACHE_COLLECTION = 'h2022_status_cache';
+const CACHE_ID_AUTH_DATES = 'kaiser_auth_dates';
+const CACHE_ID_RCFE_MISSING = 'kaiser_rcfe_missing_h2022';
+const CACHE_CHUNK_SIZE = 150;
+
+type H2022CacheId = typeof CACHE_ID_AUTH_DATES | typeof CACHE_ID_RCFE_MISSING;
+
+const stripUndefinedDeep = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(stripUndefinedDeep);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v === undefined) continue;
+    out[k] = stripUndefinedDeep(v);
+  }
+  return out;
+};
+
+async function getAdminDb() {
+  const adminModule = await import('@/firebase-admin');
+  return adminModule.adminDb;
+}
+
+async function writeStatusCache(
+  adminDb: any,
+  cacheId: H2022CacheId,
+  payload: {
+    rows: unknown[];
+    summary: unknown;
+    pulledAt: string;
+    storedByUid: string;
+    storedByEmail: string;
+  }
+) {
+  const rows = (Array.isArray(payload.rows) ? payload.rows : []).map((row) =>
+    stripUndefinedDeep(row)
+  );
+  const metaRef = adminDb.collection(H2022_STATUS_CACHE_COLLECTION).doc(cacheId);
+  const chunksRef = metaRef.collection('chunks');
+  const oldChunks = await chunksRef.get();
+  if (!oldChunks.empty) {
+    const deleteBatch = adminDb.batch();
+    oldChunks.docs.forEach((d: { ref: unknown }) => deleteBatch.delete(d.ref));
+    await deleteBatch.commit();
+  }
+
+  const chunks: unknown[][] = [];
+  for (let i = 0; i < rows.length; i += CACHE_CHUNK_SIZE) {
+    chunks.push(rows.slice(i, i + CACHE_CHUNK_SIZE));
+  }
+
+  const batch = adminDb.batch();
+  chunks.forEach((chunkRows, idx) => {
+    batch.set(chunksRef.doc(String(idx).padStart(4, '0')), {
+      index: idx,
+      rows: chunkRows,
+      rowCount: chunkRows.length,
+      updatedAt: new Date(),
+    });
+  });
+
+  const storedAt = new Date().toISOString();
+  batch.set(
+    metaRef,
+    {
+      cacheId,
+      summary: stripUndefinedDeep(payload.summary) || null,
+      totalRows: rows.length,
+      chunkCount: chunks.length,
+      pulledAt: payload.pulledAt,
+      storedAt,
+      lastCaspioRefreshAt: payload.pulledAt,
+      storedByUid: payload.storedByUid,
+      storedByEmail: payload.storedByEmail,
+      updatedAt: new Date(),
+    },
+    { merge: true }
+  );
+  await batch.commit();
+
+  return { cacheId, totalRows: rows.length, storedAt, pulledAt: payload.pulledAt };
+}
+
+async function readStatusCache(adminDb: any, cacheId: H2022CacheId) {
+  const metaRef = adminDb.collection(H2022_STATUS_CACHE_COLLECTION).doc(cacheId);
+  const metaSnap = await metaRef.get();
+  if (!metaSnap.exists) {
+    return { ok: false as const, cacheId, rows: [] as unknown[], meta: null };
+  }
+  const meta = (metaSnap.data() || {}) as Record<string, unknown>;
+  const chunksSnap = await chunksRefOrder(metaRef);
+  const rows: unknown[] = [];
+  chunksSnap.forEach((d: { data: () => Record<string, unknown> }) => {
+    const part = Array.isArray(d.data()?.rows) ? d.data().rows : [];
+    rows.push(...part);
+  });
+  const toIso = (value: unknown): string | null => {
+    if (!value) return null;
+    if (typeof value === 'string') {
+      const s = value.trim();
+      return s || null;
+    }
+    if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
+    if (typeof value === 'object') {
+      const seconds =
+        Number((value as { _seconds?: number; seconds?: number })._seconds) ||
+        Number((value as { _seconds?: number; seconds?: number }).seconds) ||
+        0;
+      if (seconds > 0) return new Date(seconds * 1000).toISOString();
+      if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
+        try {
+          const d = (value as { toDate: () => Date }).toDate();
+          if (d && Number.isFinite(d.getTime())) return d.toISOString();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    return null;
+  };
+
+  return {
+    ok: true as const,
+    cacheId,
+    rows,
+    meta,
+    pulledAt:
+      toIso(meta.pulledAt) || toIso(meta.lastCaspioRefreshAt) || toIso(meta.storedAt) || null,
+    storedAt: toIso(meta.storedAt) || toIso(meta.updatedAt) || toIso(meta.pulledAt) || null,
+    summary: meta.summary || null,
+  };
+}
+
+async function chunksRefOrder(metaRef: any) {
+  try {
+    return await metaRef.collection('chunks').orderBy('index', 'asc').get();
+  } catch {
+    return await metaRef.collection('chunks').get();
+  }
+}
+
+async function rewriteCacheRows(
+  adminDb: any,
+  cacheId: H2022CacheId,
+  nextRows: unknown[],
+  summary: unknown,
+  context: AuthContext
+) {
+  const existing = await readStatusCache(adminDb, cacheId);
+  const pulledAt =
+    String(existing.meta?.pulledAt || existing.meta?.lastCaspioRefreshAt || '').trim() ||
+    new Date().toISOString();
+  return writeStatusCache(adminDb, cacheId, {
+    rows: nextRows,
+    summary,
+    pulledAt,
+    storedByUid: context.uid,
+    storedByEmail: context.email,
+  });
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const authCheck = await requireToolsAccess(request);
+    if (!authCheck.ok) {
+      return NextResponse.json({ success: false, error: authCheck.error }, { status: authCheck.status });
+    }
+
+    const cacheRaw = String(request.nextUrl.searchParams.get('cache') || 'all')
+      .trim()
+      .toLowerCase();
+    const adminDb = await getAdminDb();
+
+    if (cacheRaw === 'auth_dates' || cacheRaw === 'auth' || cacheRaw === CACHE_ID_AUTH_DATES) {
+      const cached = await readStatusCache(adminDb, CACHE_ID_AUTH_DATES);
+      return NextResponse.json({
+        success: true,
+        action: 'load_cache',
+        cacheId: CACHE_ID_AUTH_DATES,
+        source: 'firestore-cache',
+        hasCache: cached.ok,
+        pulledAt: cached.pulledAt,
+        storedAt: cached.storedAt,
+        summary: cached.summary || summarizeRows((cached.rows || []) as any),
+        rows: cached.rows || [],
+      });
+    }
+
+    if (
+      cacheRaw === 'rcfe_missing' ||
+      cacheRaw === 'rcfe' ||
+      cacheRaw === CACHE_ID_RCFE_MISSING
+    ) {
+      const cached = await readStatusCache(adminDb, CACHE_ID_RCFE_MISSING);
+      return NextResponse.json({
+        success: true,
+        action: 'load_cache',
+        cacheId: CACHE_ID_RCFE_MISSING,
+        source: 'firestore-cache',
+        hasCache: cached.ok,
+        pulledAt: cached.pulledAt,
+        storedAt: cached.storedAt,
+        summary: cached.summary || {
+          total: (cached.rows || []).length,
+          rcfeMissingH2022: (cached.rows || []).length,
+        },
+        rows: cached.rows || [],
+      });
+    }
+
+    const [authCache, rcfeCache] = await Promise.all([
+      readStatusCache(adminDb, CACHE_ID_AUTH_DATES),
+      readStatusCache(adminDb, CACHE_ID_RCFE_MISSING),
+    ]);
+
+    return NextResponse.json({
+      success: true,
+      action: 'load_cache',
+      source: 'firestore-cache',
+      authDates: {
+        hasCache: authCache.ok,
+        pulledAt: authCache.pulledAt,
+        storedAt: authCache.storedAt,
+        summary: authCache.summary || summarizeRows((authCache.rows || []) as any),
+        rows: authCache.rows || [],
+      },
+      rcfeMissing: {
+        hasCache: rcfeCache.ok,
+        pulledAt: rcfeCache.pulledAt,
+        storedAt: rcfeCache.storedAt,
+        summary: rcfeCache.summary || {
+          total: (rcfeCache.rows || []).length,
+          rcfeMissingH2022: (rcfeCache.rows || []).length,
+        },
+        rows: rcfeCache.rows || [],
+      },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load H2022 status cache.';
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authCheck = await requireToolsAccess(request);
@@ -635,6 +879,8 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const action = normalizeText(body?.action || 'pull_h2022_dates').toLowerCase();
+    const adminDb = await getAdminDb();
+    const persist = String(body?.persist ?? 'true').trim().toLowerCase() !== 'false';
 
     // Line-by-line refresh for one member.
     if (action === 'pull_member' || action === 'refresh_member') {
@@ -659,6 +905,69 @@ export async function POST(request: NextRequest) {
       }
 
       const row = buildMemberRow(raw);
+      const eligibleForList = rowMatchesPlanScope(row, 'kaiser');
+      const keepOnRcfeLookup =
+        row.plan === 'kaiser' && isRcfeMissingH2022Row(row);
+
+      if (persist) {
+        try {
+          const authCached = await readStatusCache(adminDb, CACHE_ID_AUTH_DATES);
+          if (authCached.ok) {
+            const id = row.clientId2 || clientId2;
+            let nextAuth = (authCached.rows as Array<Record<string, unknown>>).filter(
+              (r) => normalizeText(r?.clientId2) !== id
+            );
+            if (eligibleForList) nextAuth = [...nextAuth, row as unknown as Record<string, unknown>];
+            nextAuth.sort((a, b) => {
+              const aEnd = String(a?.h2022EndDate || '');
+              const bEnd = String(b?.h2022EndDate || '');
+              const aMs = aEnd ? Date.parse(`${aEnd}T00:00:00`) : Number.POSITIVE_INFINITY;
+              const bMs = bEnd ? Date.parse(`${bEnd}T00:00:00`) : Number.POSITIVE_INFINITY;
+              if (aMs !== bMs) return aMs - bMs;
+              return (
+                String(a?.memberLast || '').localeCompare(String(b?.memberLast || '')) ||
+                String(a?.memberFirst || '').localeCompare(String(b?.memberFirst || ''))
+              );
+            });
+            await rewriteCacheRows(
+              adminDb,
+              CACHE_ID_AUTH_DATES,
+              nextAuth,
+              summarizeRows(nextAuth as any),
+              authCheck.context
+            );
+          }
+
+          const rcfeCached = await readStatusCache(adminDb, CACHE_ID_RCFE_MISSING);
+          if (rcfeCached.ok) {
+            const id = row.clientId2 || clientId2;
+            let nextRcfe = (rcfeCached.rows as Array<Record<string, unknown>>).filter(
+              (r) => normalizeText(r?.clientId2) !== id
+            );
+            if (keepOnRcfeLookup) nextRcfe = [...nextRcfe, row as unknown as Record<string, unknown>];
+            nextRcfe.sort(
+              (a, b) =>
+                String(a?.memberLast || '').localeCompare(String(b?.memberLast || '')) ||
+                String(a?.memberFirst || '').localeCompare(String(b?.memberFirst || ''))
+            );
+            await rewriteCacheRows(
+              adminDb,
+              CACHE_ID_RCFE_MISSING,
+              nextRcfe,
+              {
+                total: nextRcfe.length,
+                rcfeMissingH2022: nextRcfe.length,
+                kaiser: nextRcfe.length,
+                healthNet: 0,
+              },
+              authCheck.context
+            );
+          }
+        } catch (cacheError) {
+          console.warn('[h2022-status] Failed to patch Firestore cache after member refresh:', cacheError);
+        }
+      }
+
       return NextResponse.json({
         success: true,
         action: 'pull_member',
@@ -666,7 +975,8 @@ export async function POST(request: NextRequest) {
         pulledAt: new Date().toISOString(),
         clientId2: row.clientId2 || clientId2,
         row,
-        eligibleForList: rowMatchesPlanScope(row, 'kaiser'),
+        eligibleForList,
+        keepOnRcfeLookup,
       });
     }
 
@@ -679,18 +989,32 @@ export async function POST(request: NextRequest) {
       action === 'rcfe_missing_h2022'
     ) {
       const rows = await pullRcfeMissingH2022FromCaspio();
+      const pulledAt = new Date().toISOString();
+      const summary = {
+        total: rows.length,
+        rcfeMissingH2022: rows.length,
+        kaiser: rows.length,
+        healthNet: 0,
+      };
+      let storedAt: string | null = null;
+      if (persist) {
+        const written = await writeStatusCache(adminDb, CACHE_ID_RCFE_MISSING, {
+          rows,
+          summary,
+          pulledAt,
+          storedByUid: authCheck.context.uid,
+          storedByEmail: authCheck.context.email,
+        });
+        storedAt = written.storedAt;
+      }
       return NextResponse.json({
         success: true,
         action: 'pull_rcfe_missing_h2022',
         planScope: 'kaiser',
         source: 'caspio-live',
-        pulledAt: new Date().toISOString(),
-        summary: {
-          total: rows.length,
-          rcfeMissingH2022: rows.length,
-          kaiser: rows.length,
-          healthNet: 0,
-        },
+        pulledAt,
+        storedAt,
+        summary,
         rows,
       });
     }
@@ -706,13 +1030,28 @@ export async function POST(request: NextRequest) {
         return a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst);
       });
 
+    const pulledAt = new Date().toISOString();
+    const summary = summarizeRows(rows);
+    let storedAt: string | null = null;
+    if (persist) {
+      const written = await writeStatusCache(adminDb, CACHE_ID_AUTH_DATES, {
+        rows,
+        summary,
+        pulledAt,
+        storedByUid: authCheck.context.uid,
+        storedByEmail: authCheck.context.email,
+      });
+      storedAt = written.storedAt;
+    }
+
     return NextResponse.json({
       success: true,
       action: 'pull_h2022_dates',
       planScope,
       source: 'caspio-live',
-      pulledAt: new Date().toISOString(),
-      summary: summarizeRows(rows),
+      pulledAt,
+      storedAt,
+      summary,
       rows,
     });
   } catch (error: unknown) {

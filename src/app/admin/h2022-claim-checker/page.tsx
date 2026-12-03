@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/firebase';
 import { useAdmin } from '@/hooks/use-admin';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +14,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ClipboardList,
   Download,
   Loader2,
   RefreshCw,
@@ -26,6 +27,7 @@ import { isKaiserInactiveStatus } from '@/lib/batch-eligibility';
 import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
 
 type KaiserStatusFilter = 'hide_nonactive' | 'all' | 'on_hold' | 'not_on_hold' | 'nonactive_only';
+type WorkView = 'auth_dates' | 'rcfe_lookup';
 
 type PlanBucket = 'kaiser' | 'health_net' | 'other';
 type SortKey =
@@ -197,6 +199,10 @@ export default function H2022ClaimCheckerPage() {
     kaiserOnHold: number;
   } | null>(null);
   const [pulledAt, setPulledAt] = useState<string | null>(null);
+  const [authStoredAt, setAuthStoredAt] = useState<string | null>(null);
+  const [cacheLoading, setCacheLoading] = useState(true);
+  /** After pull/cache: choose Authorization Dates search or RCFE no-H2022 lookup. */
+  const [activeView, setActiveView] = useState<WorkView | null>(null);
   const [endFilter, setEndFilter] = useState<
     'all' | 'ending_soon' | 'ended' | 'missing' | 'rcfe_missing'
   >('all');
@@ -212,6 +218,7 @@ export default function H2022ClaimCheckerPage() {
   const [rcfeLookupLoading, setRcfeLookupLoading] = useState(false);
   const [rcfeLookupRows, setRcfeLookupRows] = useState<MemberH2022Row[]>([]);
   const [rcfeLookupPulledAt, setRcfeLookupPulledAt] = useState<string | null>(null);
+  const [rcfeStoredAt, setRcfeStoredAt] = useState<string | null>(null);
   const [rcfeLookupSortBy, setRcfeLookupSortBy] = useState<RcfeLookupSortKey>('member');
   const [rcfeLookupSortDirection, setRcfeLookupSortDirection] = useState<'asc' | 'desc'>('asc');
   /** `default` = hide Non-active + T2038 Received doc collection; `all` = every status; else exact Kaiser_Status. */
@@ -223,7 +230,7 @@ export default function H2022ClaimCheckerPage() {
   const tableBodyScrollRef = useRef<HTMLDivElement | null>(null);
   const tableElRef = useRef<HTMLTableElement | null>(null);
   const tableScrollSyncLock = useRef(false);
-  const [tableScrollWidth, setTableScrollWidth] = useState(1480);
+  const [tableScrollWidth, setTableScrollWidth] = useState(1680);
 
   const syncTableScroll = useCallback((source: 'top' | 'body') => {
     const top = tableTopScrollRef.current;
@@ -483,7 +490,7 @@ export default function H2022ClaimCheckerPage() {
   useLayoutEffect(() => {
     const measure = () => {
       const table = tableElRef.current;
-      const width = Math.max(table?.scrollWidth || 0, 1480);
+      const width = Math.max(table?.scrollWidth || 0, 1680);
       setTableScrollWidth(width);
     };
     measure();
@@ -569,6 +576,86 @@ export default function H2022ClaimCheckerPage() {
     return computed;
   }, [rows, summary]);
 
+  const hasWorkspace = Boolean(pulledAt || rcfeLookupPulledAt || rows.length || rcfeLookupRows.length);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadCaches = async () => {
+      if (adminLoading) return;
+      if (!isAdmin && !isSuperAdmin && !canAccessAllTools && !adminUser) {
+        setCacheLoading(false);
+        return;
+      }
+      setCacheLoading(true);
+      try {
+        const current = auth?.currentUser;
+        if (!current) {
+          setCacheLoading(false);
+          return;
+        }
+        const idToken = await current.getIdToken(true).catch(() => current.getIdToken());
+        if (!idToken || cancelled) {
+          setCacheLoading(false);
+          return;
+        }
+        const res = await fetch('/api/admin/h2022-status?cache=all', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          authDates?: {
+            hasCache?: boolean;
+            pulledAt?: string | null;
+            storedAt?: string | null;
+            summary?: typeof summary;
+            rows?: MemberH2022Row[];
+          };
+          rcfeMissing?: {
+            hasCache?: boolean;
+            pulledAt?: string | null;
+            storedAt?: string | null;
+            rows?: MemberH2022Row[];
+          };
+        };
+        if (cancelled || !res.ok || !data?.success) {
+          setCacheLoading(false);
+          return;
+        }
+
+        const authRows = Array.isArray(data.authDates?.rows) ? data.authDates!.rows! : [];
+        if (data.authDates?.hasCache && authRows.length >= 0) {
+          setRows(authRows);
+          setSummary(
+            data.authDates.summary
+              ? { ...computeSummary(authRows), ...data.authDates.summary }
+              : computeSummary(authRows)
+          );
+          setPulledAt(data.authDates.pulledAt || data.authDates.storedAt || null);
+          setAuthStoredAt(data.authDates.storedAt || data.authDates.pulledAt || null);
+          if (authRows.length) setActiveView((prev) => prev || 'auth_dates');
+        }
+
+        const rcfeRows = Array.isArray(data.rcfeMissing?.rows) ? data.rcfeMissing!.rows! : [];
+        if (data.rcfeMissing?.hasCache) {
+          setRcfeLookupRows(rcfeRows);
+          setRcfeLookupPulledAt(data.rcfeMissing.pulledAt || data.rcfeMissing.storedAt || null);
+          setRcfeStoredAt(data.rcfeMissing.storedAt || data.rcfeMissing.pulledAt || null);
+          if (!authRows.length && rcfeRows.length) {
+            setActiveView((prev) => prev || 'rcfe_lookup');
+          }
+        }
+      } catch (error) {
+        console.warn('[h2022-status] Failed to load Firestore cache:', error);
+      } finally {
+        if (!cancelled) setCacheLoading(false);
+      }
+    };
+    void loadCaches();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminLoading, isAdmin, isSuperAdmin, canAccessAllTools, adminUser, auth?.currentUser]);
+
   if (adminLoading) {
     return (
       <div className="container mx-auto p-6">
@@ -628,6 +715,7 @@ export default function H2022ClaimCheckerPage() {
         success?: boolean;
         error?: string;
         pulledAt?: string;
+        storedAt?: string;
         summary?: {
           total: number;
           withDates: number;
@@ -646,15 +734,17 @@ export default function H2022ClaimCheckerPage() {
       setRows(nextRows);
       setSummary(data.summary ? { ...computeSummary(nextRows), ...data.summary } : computeSummary(nextRows));
       setPulledAt(data.pulledAt || new Date().toISOString());
+      setAuthStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
       setEndFilter('all');
       setRequestedFilter('all');
       setOnHoldFilter('hide_nonactive');
       setAssignmentFilter('all');
       setH2022StatusFilter('all');
+      setActiveView('auth_dates');
 
       toast({
-        title: 'H2022 dates pulled',
-        description: `Loaded ${data.summary?.total || 0} Kaiser member(s) from Caspio.`,
+        title: 'H2022 dates refreshed',
+        description: `Loaded ${data.summary?.total || 0} Kaiser member(s) from Caspio and saved to Firestore cache.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to pull H2022 dates.';
@@ -771,6 +861,7 @@ export default function H2022ClaimCheckerPage() {
         success?: boolean;
         error?: string;
         pulledAt?: string;
+        storedAt?: string;
         summary?: { total?: number; rcfeMissingH2022?: number; kaiser?: number; healthNet?: number };
         rows?: MemberH2022Row[];
       };
@@ -781,6 +872,8 @@ export default function H2022ClaimCheckerPage() {
       const nextRows = Array.isArray(data.rows) ? data.rows : [];
       setRcfeLookupRows(nextRows);
       setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
+      setRcfeStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
+      setActiveView('rcfe_lookup');
       if (!isRefresh) {
         setRcfeLookupKaiserStatusFilter('default');
         setRcfeLookupAssignmentFilter('all');
@@ -796,7 +889,7 @@ export default function H2022ClaimCheckerPage() {
           suppressedCount
             ? ` · ${suppressedCount} Non-active / T2038 Received doc collection hidden by default`
             : ''
-        }.`,
+        }. Saved to Firestore cache.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to look up RCFE members.';
@@ -973,20 +1066,46 @@ export default function H2022ClaimCheckerPage() {
         <CardHeader>
           <CardTitle>Pull H2022 Dates</CardTitle>
           <CardDescription>
-            Loads current Authorization_Start/End_Date_H2022 from Caspio for Kaiser members.
+            Results are stored in Firestore. Open this page to load the last saved list; refresh from Caspio only
+            when you need an updated pull.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <Button type="button" disabled={loading} onClick={() => void pullH2022Dates()}>
-              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-              Pull H2022 Dates from Caspio (full Kaiser list)
+            <Button type="button" disabled={loading || cacheLoading} onClick={() => void pullH2022Dates()}>
+              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
+              {authStoredAt || pulledAt
+                ? 'Refresh H2022 Dates from Caspio'
+                : 'Pull H2022 Dates from Caspio (full Kaiser list)'}
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={rcfeLookupLoading || cacheLoading}
+              onClick={() => void lookupRcfeMissingH2022({ refresh: true })}
+              title="Pull Kaiser RCFE · no H2022 list from Caspio and save to Firestore"
+            >
+              {rcfeLookupLoading ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4 mr-2" />
+              )}
+              {rcfeStoredAt || rcfeLookupPulledAt
+                ? 'Refresh RCFE no-H2022 from Caspio'
+                : 'Pull RCFE · no H2022 from Caspio'}
+            </Button>
+            {cacheLoading ? (
+              <div className="inline-flex items-center text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                Loading Firestore cache…
+              </div>
+            ) : null}
           </div>
           <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground space-y-1">
             <div>
               After loading the list, use the <span className="font-medium text-foreground">Update</span> button
-              on any row to refresh that member only from Caspio (no full re-pull).
+              on any row to refresh that member only from Caspio (no full re-pull). Full refresh overwrites the
+              Firestore cache.
             </div>
             <div>
               Includes members with CalAIM_Status <span className="font-mono">Authorized</span> or{' '}
@@ -996,27 +1115,95 @@ export default function H2022ClaimCheckerPage() {
               icon. Ending-soon window is 1 month.
             </div>
           </div>
-          {pulledAt ? (
-            <div className="text-xs text-muted-foreground">
-              Last pull: {new Date(pulledAt).toLocaleString()} · {summaryCards.total} Kaiser member(s)
+          {pulledAt || authStoredAt ? (
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              <div>
+                Last Caspio pull: {new Date(pulledAt || authStoredAt || '').toLocaleString()} ·{' '}
+                {summaryCards.total} Kaiser member(s)
+              </div>
+              {authStoredAt ? (
+                <div>Firestore cache stored: {new Date(authStoredAt).toLocaleString()}</div>
+              ) : null}
             </div>
           ) : (
             <div className="text-xs text-muted-foreground">
-              Pull to load the latest Kaiser H2022 dates from Caspio.
+              No saved H2022 list yet. Pull from Caspio to create the Firestore cache.
             </div>
           )}
         </CardContent>
       </Card>
 
+      {hasWorkspace ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Card
+            role="button"
+            tabIndex={0}
+            className={cn(
+              'cursor-pointer transition-colors',
+              activeView === 'auth_dates' ? 'ring-2 ring-primary bg-sky-50/40' : 'hover:bg-muted/40'
+            )}
+            onClick={() => setActiveView('auth_dates')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveView('auth_dates');
+              }
+            }}
+          >
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <ClipboardList className="h-5 w-5 text-sky-700" />
+                H2022 / T2038 Authorization Dates
+              </CardTitle>
+              <CardDescription>
+                Search and filter the pulled Kaiser list. Refresh individual members from Caspio.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            className={cn(
+              'cursor-pointer transition-colors',
+              activeView === 'rcfe_lookup' ? 'ring-2 ring-primary bg-teal-50/40' : 'hover:bg-muted/40'
+            )}
+            onClick={() => setActiveView('rcfe_lookup')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActiveView('rcfe_lookup');
+              }
+            }}
+          >
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Search className="h-5 w-5 text-teal-700" />
+                Lookup Kaiser RCFE with no H2022 dates
+              </CardTitle>
+              <CardDescription>
+                Separate Caspio lookup for RCFE members missing H2022 dates, with per-member refresh.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </div>
+      ) : (
+        <div className="rounded-md border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+          Pull H2022 dates or refresh the Kaiser RCFE lookup to open Authorization Dates search or RCFE lookup.
+          Saved Firestore caches load automatically on this page.
+        </div>
+      )}
+
+      {hasWorkspace && activeView === 'rcfe_lookup' ? (
       <Card>
         <CardHeader>
           <CardTitle>Lookup: Kaiser RCFE with no H2022 dates</CardTitle>
           <CardDescription>
             Kaiser-only. Finds members with a real <span className="font-mono">RCFE_Name</span> (not CalAIM Use)
-            but missing H2022 authorization start or end dates — any CalAIM status. Default Kaiser Status filter
-            hides <span className="font-medium text-foreground">Non-active</span> and{' '}
-            <span className="font-medium text-foreground">T2038 Received, doc collection</span>. Use the dropdown
-            for any specific Kaiser_Status, or refresh a row to pull latest Caspio data.
+            but missing H2022 authorization start or end dates — any CalAIM status. List is cached in Firestore;
+            use <span className="font-medium text-foreground">Refresh Caspio list</span> only when you need a
+            fresh pull. Default Kaiser Status filter hides{' '}
+            <span className="font-medium text-foreground">Non-active</span> and{' '}
+            <span className="font-medium text-foreground">T2038 Received, doc collection</span>.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1024,28 +1211,17 @@ export default function H2022ClaimCheckerPage() {
             <Button
               type="button"
               disabled={rcfeLookupLoading}
-              onClick={() => void lookupRcfeMissingH2022()}
-            >
-              {rcfeLookupLoading ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4 mr-2" />
-              )}
-              Look up Kaiser RCFE · no H2022 dates
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={rcfeLookupLoading}
               onClick={() => void lookupRcfeMissingH2022({ refresh: true })}
-              title="Re-pull this Kaiser RCFE / no H2022 list from Caspio"
+              title="Pull from Caspio and overwrite Firestore cache"
             >
               {rcfeLookupLoading ? (
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4 mr-2" />
               )}
-              Refresh Caspio list
+              {rcfeStoredAt || rcfeLookupPulledAt
+                ? 'Refresh Caspio list (save cache)'
+                : 'Look up Kaiser RCFE · no H2022 dates'}
             </Button>
             <Button
               type="button"
@@ -1078,32 +1254,37 @@ export default function H2022ClaimCheckerPage() {
               </div>
             ) : null}
           </div>
-          {rcfeLookupPulledAt ? (
-            <div className="text-xs text-muted-foreground">
-              Last lookup: {new Date(rcfeLookupPulledAt).toLocaleString()} · {rcfeLookupRows.length} Kaiser
-              member(s)
-              {rcfeLookupSuppressedCount > 0
-                ? ` · ${rcfeLookupSuppressedCount} Non-active / T2038 Received doc collection hidden`
-                : ''}
+          {rcfeLookupPulledAt || rcfeStoredAt ? (
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              <div>
+                Last Caspio lookup: {new Date(rcfeLookupPulledAt || rcfeStoredAt || '').toLocaleString()} ·{' '}
+                {rcfeLookupRows.length} Kaiser member(s)
+                {rcfeLookupSuppressedCount > 0
+                  ? ` · ${rcfeLookupSuppressedCount} Non-active / T2038 Received doc collection hidden`
+                  : ''}
+              </div>
+              {rcfeStoredAt ? (
+                <div>Firestore cache stored: {new Date(rcfeStoredAt).toLocaleString()}</div>
+              ) : null}
             </div>
           ) : (
             <div className="text-xs text-muted-foreground">
-              Runs a separate Kaiser Caspio query (does not replace the main H2022 Status pull above). Non-active
-              and T2038 Received, doc collection are hidden by default; pick any Kaiser_Status from the filter
-              after lookup.
+              No saved RCFE lookup yet. Refresh from Caspio to create the Firestore cache. Does not replace the
+              main H2022 Status pull above.
             </div>
           )}
 
           {displayedRcfeLookupRows.length > 0 ? (
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               <div className="text-xs text-muted-foreground">
-                {displayedRcfeLookupRows.length} shown · click column headers to sort
+                {displayedRcfeLookupRows.length} shown · scroll horizontally if needed · click column headers to
+                sort
                 {rcfeLookupSortBy
                   ? ` · ${rcfeLookupSortBy.replace(/_/g, ' ')} ${rcfeLookupSortDirection}`
                   : ''}
               </div>
-              <div className="rounded-md border overflow-x-auto">
-                <table className="w-full min-w-[980px] caption-bottom text-sm">
+              <div className="rounded-md border overflow-x-auto overscroll-x-contain max-w-full pb-1">
+                <table className="w-max min-w-full caption-bottom text-sm">
                   <TableHeader>
                     <TableRow>
                       <RcfeLookupSortableHead label="Member / RCFE" sortKey="member" />
@@ -1185,7 +1366,7 @@ export default function H2022ClaimCheckerPage() {
                       <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
                       <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
                       <RcfeLookupSortableHead label="T2038 End" sortKey="t2038_end" />
-                      <TableHead className="w-10 px-1" title="Refresh member from Caspio">
+                      <TableHead className="w-12 pr-4 px-1" title="Refresh member from Caspio">
                         <span className="sr-only">Refresh</span>
                       </TableHead>
                     </TableRow>
@@ -1281,7 +1462,7 @@ export default function H2022ClaimCheckerPage() {
                           <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
                             {formatDate(row.t2038EndDate)}
                           </TableCell>
-                          <TableCell className="align-top px-1">
+                          <TableCell className="align-top px-1 pr-4">
                             <Button
                               type="button"
                               variant="ghost"
@@ -1321,7 +1502,10 @@ export default function H2022ClaimCheckerPage() {
           ) : null}
         </CardContent>
       </Card>
+      ) : null}
 
+      {hasWorkspace && activeView === 'auth_dates' ? (
+      <>
       {rows.length > 0 || summary ? (
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-4">
           <Card
@@ -1514,10 +1698,10 @@ export default function H2022ClaimCheckerPage() {
                 : 'No matching members for the selected filter.'}
             </div>
           ) : (
-            <div className="rounded-md border">
+            <div className="rounded-md border min-w-0 max-w-full">
               <div
                 ref={tableTopScrollRef}
-                className="overflow-x-auto overflow-y-hidden border-b bg-slate-50/80"
+                className="overflow-x-auto overflow-y-hidden border-b bg-slate-50/80 overscroll-x-contain"
                 onScroll={() => syncTableScroll('top')}
                 aria-label="Table horizontal scroll (top)"
               >
@@ -1525,13 +1709,13 @@ export default function H2022ClaimCheckerPage() {
               </div>
               <div
                 ref={tableBodyScrollRef}
-                className="overflow-x-auto"
+                className="overflow-x-auto overscroll-x-contain pb-1"
                 onScroll={() => syncTableScroll('body')}
               >
                 {/* Use a real <table> — ui/Table wraps in overflow-auto which breaks outer scroll sync. */}
                 <table
                   ref={tableElRef}
-                  className="w-full min-w-[1480px] caption-bottom text-sm"
+                  className="w-max min-w-[1680px] caption-bottom text-sm"
                 >
                   <TableHeader>
                     <TableRow>
@@ -1714,7 +1898,7 @@ export default function H2022ClaimCheckerPage() {
                             <span className="text-xs text-muted-foreground">Not requested</span>
                           )}
                         </TableCell>
-                        <TableCell className="align-top px-1">
+                        <TableCell className="align-top px-1 pr-4">
                           <Button
                             type="button"
                             variant="ghost"
@@ -1771,6 +1955,8 @@ export default function H2022ClaimCheckerPage() {
           )}
         </CardContent>
       </Card>
+      </>
+      ) : null}
     </div>
   );
 }
