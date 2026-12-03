@@ -27,6 +27,8 @@ const MEMBER_SELECT_FIELDS = [
   'CalAIM_MCO',
   'CalAIM_Status',
   'Kaiser_Status',
+  'Kaiser_User_Assignment',
+  'Kaiser_H2022_Status',
   'Member_County',
   'RCFE_Name',
   'Authorization_Start_Date_H2022',
@@ -377,6 +379,10 @@ function buildMemberRow(raw: Record<string, unknown>) {
     calaimStatus: normalizeText(raw?.CalAIM_Status),
     kaiserStatus: normalizeText(raw?.Kaiser_Status),
     kaiserOnHold: isKaiserOnHoldStatus(raw?.Kaiser_Status),
+    kaiserUserAssignment: normalizeText(
+      raw?.Kaiser_User_Assignment || raw?.Staff_Assigned || raw?.kaiser_user_assignment
+    ),
+    kaiserH2022Status: normalizeText(raw?.Kaiser_H2022_Status || raw?.kaiser_h2022_status),
     county: normalizeText(raw?.Member_County),
     rcfeName: normalizeText(raw?.RCFE_Name),
     authorizationStartH2022: authStart,
@@ -660,20 +666,12 @@ export async function POST(request: NextRequest) {
         pulledAt: new Date().toISOString(),
         clientId2: row.clientId2 || clientId2,
         row,
-        eligibleForList: rowMatchesPlanScope(row, 'all'),
+        eligibleForList: rowMatchesPlanScope(row, 'kaiser'),
       });
     }
 
-    const planScopeRaw = String(body?.planScope || body?.pullPlan || 'all')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '_');
-    const planScope: PlanScope =
-      planScopeRaw === 'kaiser' || planScopeRaw === 'health_net' || planScopeRaw === 'healthnet'
-        ? planScopeRaw === 'healthnet'
-          ? 'health_net'
-          : (planScopeRaw as 'kaiser' | 'health_net')
-        : 'all';
+    // H2022 Status page is Kaiser-only (Health Net removed from this tool).
+    const planScope: PlanScope = 'kaiser';
 
     if (
       action === 'pull_rcfe_missing_h2022' ||

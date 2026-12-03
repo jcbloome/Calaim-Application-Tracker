@@ -171,7 +171,7 @@ const UPDATED_PAGES: UpdatedPage[] = [
   {
     title: 'H2022 Status',
     href: '/admin/tools/h2022-claim-checker',
-    description: 'Claim checker member resolution from cache',
+    description: 'Kaiser H2022 auth dates + Kaiser_User_Assignment',
     dataSource: 'members-cache',
     icon: ClipboardList,
   },

@@ -28,14 +28,13 @@ import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
 type KaiserStatusFilter = 'hide_nonactive' | 'all' | 'on_hold' | 'not_on_hold' | 'nonactive_only';
 
 type PlanBucket = 'kaiser' | 'health_net' | 'other';
-type PlanScope = 'all' | 'kaiser' | 'health_net';
 type SortKey =
   | 'member'
-  | 'plan'
+  | 'assignment'
+  | 'h2022_status'
   | 'h2022_start'
   | 'h2022_end'
   | 't2038_end'
-  | 'next_auth_end'
   | 'h2022_requested'
   | 'kaiser_status'
   | 'rcfe'
@@ -45,6 +44,8 @@ type RcfeLookupSortKey =
   | 'member'
   | 'calaim_status'
   | 'kaiser_status'
+  | 'assignment'
+  | 'h2022_status'
   | 'h2022_requested'
   | 'rcfe'
   | 'h2022_start'
@@ -65,6 +66,10 @@ type MemberH2022Row = {
   calaimStatus?: string;
   kaiserStatus?: string;
   kaiserOnHold?: boolean;
+  /** Caspio Kaiser_User_Assignment (staff) */
+  kaiserUserAssignment?: string;
+  /** Caspio Kaiser_H2022_Status */
+  kaiserH2022Status?: string;
   county?: string;
   rcfeName?: string;
   authorizationStartH2022?: string | null;
@@ -145,6 +150,17 @@ const hasRealRcfe = (row: MemberH2022Row) => {
 const isRcfeMissingH2022 = (row: MemberH2022Row) =>
   row.plan === 'kaiser' && hasRealRcfe(row) && Boolean(row.missingH2022Dates);
 
+const assignmentLabel = (row: MemberH2022Row) => {
+  const raw = String(row.kaiserUserAssignment || '').trim();
+  if (!raw || /^\d+$/.test(raw)) return 'Unassigned';
+  return raw;
+};
+
+const h2022StatusLabel = (row: MemberH2022Row) => {
+  const raw = String(row.kaiserH2022Status || '').trim();
+  return raw || '(blank)';
+};
+
 const computeSummary = (list: MemberH2022Row[]) => {
   const missingDates = list.filter((r) => r.missingH2022Dates).length;
   return {
@@ -154,9 +170,6 @@ const computeSummary = (list: MemberH2022Row[]) => {
     rcfeMissingH2022: list.filter((r) => isRcfeMissingH2022(r)).length,
     endingSoonKaiser: list.filter(
       (r) => r.plan === 'kaiser' && r.h2022EndWarning && (r.h2022DaysUntilEnd ?? -1) >= 0
-    ).length,
-    endingSoonHealthNet: list.filter(
-      (r) => r.plan === 'health_net' && r.h2022EndWarning && (r.h2022DaysUntilEnd ?? -1) >= 0
     ).length,
     ended: list.filter((r) => r.h2022EndWarning && (r.h2022DaysUntilEnd ?? 0) < 0).length,
     kaiserH2022Requested: list.filter(
@@ -179,19 +192,20 @@ export default function H2022ClaimCheckerPage() {
     missingDates: number;
     rcfeMissingH2022?: number;
     endingSoonKaiser: number;
-    endingSoonHealthNet: number;
     ended: number;
     kaiserH2022Requested: number;
     kaiserOnHold: number;
   } | null>(null);
   const [pulledAt, setPulledAt] = useState<string | null>(null);
-  const [pullPlanScope, setPullPlanScope] = useState<PlanScope>('all');
-  const [planFilter, setPlanFilter] = useState<PlanScope>('all');
   const [endFilter, setEndFilter] = useState<
     'all' | 'ending_soon' | 'ended' | 'missing' | 'rcfe_missing'
   >('all');
   const [requestedFilter, setRequestedFilter] = useState<'all' | 'requested' | 'not_requested'>('all');
   const [onHoldFilter, setOnHoldFilter] = useState<KaiserStatusFilter>('hide_nonactive');
+  /** Column filter for Kaiser_User_Assignment (`all` | exact name | `Unassigned`). */
+  const [assignmentFilter, setAssignmentFilter] = useState<string>('all');
+  /** Column filter for Kaiser_H2022_Status (`all` | exact value | `(blank)`). */
+  const [h2022StatusFilter, setH2022StatusFilter] = useState<string>('all');
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('h2022_end');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -202,6 +216,8 @@ export default function H2022ClaimCheckerPage() {
   const [rcfeLookupSortDirection, setRcfeLookupSortDirection] = useState<'asc' | 'desc'>('asc');
   /** `default` = hide Non-active + T2038 Received doc collection; `all` = every status; else exact Kaiser_Status. */
   const [rcfeLookupKaiserStatusFilter, setRcfeLookupKaiserStatusFilter] = useState<string>('default');
+  const [rcfeLookupAssignmentFilter, setRcfeLookupAssignmentFilter] = useState<string>('all');
+  const [rcfeLookupH2022StatusFilter, setRcfeLookupH2022StatusFilter] = useState<string>('all');
   const [rcfeRefreshingClientId, setRcfeRefreshingClientId] = useState<string | null>(null);
   const tableTopScrollRef = useRef<HTMLDivElement | null>(null);
   const tableBodyScrollRef = useRef<HTMLDivElement | null>(null);
@@ -271,10 +287,62 @@ export default function H2022ClaimCheckerPage() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [rcfeLookupRows]);
 
+  const assignmentOptionsFrom = (list: MemberH2022Row[]) => {
+    const counts = new Map<string, number>();
+    for (const row of list) {
+      const label = assignmentLabel(row);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === 'Unassigned') return 1;
+        if (b.value === 'Unassigned') return -1;
+        return a.value.localeCompare(b.value);
+      });
+  };
+
+  const assignmentOptions = useMemo(() => assignmentOptionsFrom(rows), [rows]);
+  const rcfeLookupAssignmentOptions = useMemo(
+    () => assignmentOptionsFrom(rcfeLookupRows),
+    [rcfeLookupRows]
+  );
+
+  const h2022StatusOptionsFrom = (list: MemberH2022Row[]) => {
+    const counts = new Map<string, number>();
+    for (const row of list) {
+      const label = h2022StatusLabel(row);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === '(blank)') return 1;
+        if (b.value === '(blank)') return -1;
+        return a.value.localeCompare(b.value);
+      });
+  };
+
+  const h2022StatusOptions = useMemo(() => h2022StatusOptionsFrom(rows), [rows]);
+  const rcfeLookupH2022StatusOptions = useMemo(
+    () => h2022StatusOptionsFrom(rcfeLookupRows),
+    [rcfeLookupRows]
+  );
+
   const displayedRcfeLookupRows = useMemo(() => {
-    const filtered = rcfeLookupRows.filter((row) =>
-      matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)
-    );
+    const filtered = rcfeLookupRows.filter((row) => {
+      if (!matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)) return false;
+      if (rcfeLookupAssignmentFilter !== 'all' && assignmentLabel(row) !== rcfeLookupAssignmentFilter) {
+        return false;
+      }
+      if (
+        rcfeLookupH2022StatusFilter !== 'all' &&
+        h2022StatusLabel(row) !== rcfeLookupH2022StatusFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
     const sorted = [...filtered].sort((a, b) => {
       let cmp = 0;
       if (rcfeLookupSortBy === 'member') {
@@ -283,6 +351,10 @@ export default function H2022ClaimCheckerPage() {
         cmp = String(a.calaimStatus || '').localeCompare(String(b.calaimStatus || ''));
       } else if (rcfeLookupSortBy === 'kaiser_status') {
         cmp = String(a.kaiserStatus || '').localeCompare(String(b.kaiserStatus || ''));
+      } else if (rcfeLookupSortBy === 'assignment') {
+        cmp = assignmentLabel(a).localeCompare(assignmentLabel(b));
+      } else if (rcfeLookupSortBy === 'h2022_status') {
+        cmp = h2022StatusLabel(a).localeCompare(h2022StatusLabel(b));
       } else if (rcfeLookupSortBy === 'h2022_requested') {
         cmp =
           dateSortMs(a.kaiserH2022RequestedDate) - dateSortMs(b.kaiserH2022RequestedDate) ||
@@ -302,7 +374,14 @@ export default function H2022ClaimCheckerPage() {
       return rcfeLookupSortDirection === 'asc' ? cmp : -cmp;
     });
     return sorted;
-  }, [rcfeLookupRows, rcfeLookupKaiserStatusFilter, rcfeLookupSortBy, rcfeLookupSortDirection]);
+  }, [
+    rcfeLookupRows,
+    rcfeLookupKaiserStatusFilter,
+    rcfeLookupAssignmentFilter,
+    rcfeLookupH2022StatusFilter,
+    rcfeLookupSortBy,
+    rcfeLookupSortDirection,
+  ]);
 
   const rcfeLookupSuppressedCount = useMemo(() => {
     if (rcfeLookupKaiserStatusFilter !== 'default') return 0;
@@ -313,8 +392,7 @@ export default function H2022ClaimCheckerPage() {
     const q = memberSearchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
     const filtered = rows.filter((row) => {
-      if (planFilter === 'kaiser' && row.plan !== 'kaiser') return false;
-      if (planFilter === 'health_net' && row.plan !== 'health_net') return false;
+      if (row.plan !== 'kaiser') return false;
       if (endFilter === 'ending_soon') {
         if (!row.h2022EndWarning || (row.h2022DaysUntilEnd ?? -1) < 0) return false;
       }
@@ -330,11 +408,15 @@ export default function H2022ClaimCheckerPage() {
       const hasRequested = Boolean(row.kaiserH2022RequestedDate || row.kaiserH2022Requested);
       if (requestedFilter === 'requested' && !hasRequested) return false;
       if (requestedFilter === 'not_requested' && hasRequested) return false;
-      if (row.plan === 'kaiser' && !matchesKaiserStatusFilter(row, onHoldFilter)) return false;
+      if (!matchesKaiserStatusFilter(row, onHoldFilter)) return false;
+      if (assignmentFilter !== 'all' && assignmentLabel(row) !== assignmentFilter) return false;
+      if (h2022StatusFilter !== 'all' && h2022StatusLabel(row) !== h2022StatusFilter) return false;
       if (q) {
         const last = String(row.memberLast || '').toLowerCase();
         const first = String(row.memberFirst || '').toLowerCase();
         const name = String(row.memberName || '').toLowerCase();
+        const assignment = assignmentLabel(row).toLowerCase();
+        const h2022Status = h2022StatusLabel(row).toLowerCase();
         const mrn = String(row.mrn || '').toLowerCase();
         const cin = String(row.mcpCin || '').toLowerCase();
         const mrnDigits = mrn.replace(/\D/g, '');
@@ -343,6 +425,8 @@ export default function H2022ClaimCheckerPage() {
           last.includes(q) ||
           first.includes(q) ||
           name.includes(q) ||
+          assignment.includes(q) ||
+          h2022Status.includes(q) ||
           mrn.includes(q) ||
           cin.includes(q) ||
           String(row.clientId2 || '')
@@ -359,16 +443,16 @@ export default function H2022ClaimCheckerPage() {
       let cmp = 0;
       if (sortBy === 'member') {
         cmp = a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst);
-      } else if (sortBy === 'plan') {
-        cmp = a.plan.localeCompare(b.plan) || a.memberLast.localeCompare(b.memberLast);
+      } else if (sortBy === 'assignment') {
+        cmp = assignmentLabel(a).localeCompare(assignmentLabel(b));
+      } else if (sortBy === 'h2022_status') {
+        cmp = h2022StatusLabel(a).localeCompare(h2022StatusLabel(b));
       } else if (sortBy === 'rcfe') {
         cmp = String(a.rcfeName || '').localeCompare(String(b.rcfeName || ''));
       } else if (sortBy === 'h2022_start') {
         cmp = dateSortMs(a.h2022StartDate) - dateSortMs(b.h2022StartDate);
       } else if (sortBy === 't2038_end') {
         cmp = dateSortMs(a.t2038EndDate) - dateSortMs(b.t2038EndDate);
-      } else if (sortBy === 'next_auth_end') {
-        cmp = dateSortMs(a.nextAuthEndH2022) - dateSortMs(b.nextAuthEndH2022);
       } else if (sortBy === 'h2022_requested') {
         cmp = dateSortMs(a.kaiserH2022RequestedDate) - dateSortMs(b.kaiserH2022RequestedDate);
       } else if (sortBy === 'kaiser_status') {
@@ -384,7 +468,17 @@ export default function H2022ClaimCheckerPage() {
       return sortDirection === 'asc' ? cmp : -cmp;
     });
     return sorted;
-  }, [rows, planFilter, endFilter, requestedFilter, onHoldFilter, memberSearchQuery, sortBy, sortDirection]);
+  }, [
+    rows,
+    endFilter,
+    requestedFilter,
+    onHoldFilter,
+    assignmentFilter,
+    h2022StatusFilter,
+    memberSearchQuery,
+    sortBy,
+    sortDirection,
+  ]);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -527,20 +621,18 @@ export default function H2022ClaimCheckerPage() {
         },
         body: JSON.stringify({
           action: 'pull_h2022_dates',
-          planScope: pullPlanScope,
+          planScope: 'kaiser',
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         error?: string;
         pulledAt?: string;
-        planScope?: PlanScope;
         summary?: {
           total: number;
           withDates: number;
           missingDates: number;
           endingSoonKaiser: number;
-          endingSoonHealthNet: number;
           ended: number;
           kaiserH2022Requested?: number;
         };
@@ -554,16 +646,15 @@ export default function H2022ClaimCheckerPage() {
       setRows(nextRows);
       setSummary(data.summary ? { ...computeSummary(nextRows), ...data.summary } : computeSummary(nextRows));
       setPulledAt(data.pulledAt || new Date().toISOString());
-      setPlanFilter(pullPlanScope);
       setEndFilter('all');
       setRequestedFilter('all');
       setOnHoldFilter('hide_nonactive');
+      setAssignmentFilter('all');
+      setH2022StatusFilter('all');
 
-      const scopeLabel =
-        pullPlanScope === 'kaiser' ? 'Kaiser' : pullPlanScope === 'health_net' ? 'Health Net' : 'Kaiser + Health Net';
       toast({
         title: 'H2022 dates pulled',
-        description: `Loaded ${data.summary?.total || 0} ${scopeLabel} member(s) from Caspio.`,
+        description: `Loaded ${data.summary?.total || 0} Kaiser member(s) from Caspio.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to pull H2022 dates.';
@@ -690,7 +781,11 @@ export default function H2022ClaimCheckerPage() {
       const nextRows = Array.isArray(data.rows) ? data.rows : [];
       setRcfeLookupRows(nextRows);
       setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
-      if (!isRefresh) setRcfeLookupKaiserStatusFilter('default');
+      if (!isRefresh) {
+        setRcfeLookupKaiserStatusFilter('default');
+        setRcfeLookupAssignmentFilter('all');
+        setRcfeLookupH2022StatusFilter('all');
+      }
 
       const suppressedCount = nextRows.filter((row) =>
         isRcfeLookupDefaultSuppressedStatus(row.kaiserStatus)
@@ -726,6 +821,8 @@ export default function H2022ClaimCheckerPage() {
       'First name',
       'DOB',
       'MRN',
+      'Kaiser_User_Assignment',
+      'Kaiser_H2022_Status',
       'H2022 already requested',
       'H2022 requested date',
       'RCFE name',
@@ -740,6 +837,8 @@ export default function H2022ClaimCheckerPage() {
         row.memberFirst || '',
         row.memberDob ? formatDate(row.memberDob) : '',
         String(row.mrn || row.mcpCin || '').trim(),
+        assignmentLabel(row),
+        row.kaiserH2022Status || '',
         requested ? 'Yes' : 'No',
         row.kaiserH2022RequestedDate ? formatDate(row.kaiserH2022RequestedDate) : '',
         row.rcfeName || '',
@@ -866,7 +965,7 @@ export default function H2022ClaimCheckerPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">H2022 Status</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Pull H2022 authorization start and end dates for Kaiser and Health Net members from Caspio.
+          Kaiser-only. Pull H2022 authorization start and end dates from Caspio, including Kaiser_User_Assignment.
         </p>
       </div>
 
@@ -874,28 +973,14 @@ export default function H2022ClaimCheckerPage() {
         <CardHeader>
           <CardTitle>Pull H2022 Dates</CardTitle>
           <CardDescription>
-            Loads current Authorization_Start/End_Date_H2022 from Caspio. For Health Net, also checks
-            Next_Auth_Start_H2022 and Next_Auth_End_H2022.
+            Loads current Authorization_Start/End_Date_H2022 from Caspio for Kaiser members.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">Pull members for</div>
-              <select
-                value={pullPlanScope}
-                onChange={(e) => setPullPlanScope(e.target.value as PlanScope)}
-                className="h-9 rounded-md border bg-background px-3 text-sm"
-                disabled={loading}
-              >
-                <option value="all">Kaiser + Health Net</option>
-                <option value="kaiser">Kaiser only</option>
-                <option value="health_net">Health Net only</option>
-              </select>
-            </div>
             <Button type="button" disabled={loading} onClick={() => void pullH2022Dates()}>
               {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-              Pull H2022 Dates from Caspio (full list)
+              Pull H2022 Dates from Caspio (full Kaiser list)
             </Button>
           </div>
           <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground space-y-1">
@@ -904,25 +989,20 @@ export default function H2022ClaimCheckerPage() {
               on any row to refresh that member only from Caspio (no full re-pull).
             </div>
             <div>
-              <span className="font-medium text-foreground">Kaiser:</span> CalAIM_Status{' '}
-              <span className="font-mono">Authorized</span> or <span className="font-mono">H2022</span>, and H2022
-              still needs attention (missing dates, current/ending-soon, ended with a renewal request, or ended with
-              no active T2038). Members whose H2022 already ended with an active T2038 and no request drop off on
-              full pull or the per-row refresh icon. Ending-soon window is 1 month.
-            </div>
-            <div>
-              <span className="font-medium text-foreground">Health Net:</span> uses Authorization dates and also
-              Next_Auth_Start_H2022 / Next_Auth_End_H2022. Ending-soon window is 10 days and applies to
-              both Authorization_End_Date_H2022 and Next_Auth_End_H2022.
+              Includes members with CalAIM_Status <span className="font-mono">Authorized</span> or{' '}
+              <span className="font-mono">H2022</span> who still need H2022 attention (missing dates,
+              current/ending-soon, ended with a renewal request, or ended with no active T2038). Members whose
+              H2022 already ended with an active T2038 and no request drop off on full pull or the per-row refresh
+              icon. Ending-soon window is 1 month.
             </div>
           </div>
           {pulledAt ? (
             <div className="text-xs text-muted-foreground">
-              Last pull: {new Date(pulledAt).toLocaleString()} · {summaryCards.total} member(s)
+              Last pull: {new Date(pulledAt).toLocaleString()} · {summaryCards.total} Kaiser member(s)
             </div>
           ) : (
             <div className="text-xs text-muted-foreground">
-              Choose a plan scope, then pull to load the latest H2022 dates from Caspio.
+              Pull to load the latest Kaiser H2022 dates from Caspio.
             </div>
           )}
         </CardContent>
@@ -1028,8 +1108,80 @@ export default function H2022ClaimCheckerPage() {
                   <TableHeader>
                     <TableRow>
                       <RcfeLookupSortableHead label="Member / RCFE" sortKey="member" />
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium hover:text-foreground',
+                            rcfeLookupSortBy === 'assignment'
+                              ? 'text-foreground'
+                              : 'text-muted-foreground'
+                          )}
+                          onClick={() => toggleRcfeLookupSort('assignment')}
+                        >
+                          <span>Kaiser_User_Assignment</span>
+                          {rcfeLookupSortBy === 'assignment' ? (
+                            rcfeLookupSortDirection === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                        <select
+                          value={rcfeLookupAssignmentFilter}
+                          onChange={(e) => setRcfeLookupAssignmentFilter(e.target.value)}
+                          className="mt-1 block h-8 w-full max-w-[180px] rounded-md border bg-background px-2 text-xs"
+                          aria-label="Filter RCFE lookup by Kaiser_User_Assignment"
+                        >
+                          <option value="all">All assignments</option>
+                          {rcfeLookupAssignmentOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value} ({opt.count})
+                            </option>
+                          ))}
+                        </select>
+                      </TableHead>
                       <RcfeLookupSortableHead label="CalAIM Status" sortKey="calaim_status" />
                       <RcfeLookupSortableHead label="Kaiser Status" sortKey="kaiser_status" />
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[140px]">
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium hover:text-foreground',
+                            rcfeLookupSortBy === 'h2022_status'
+                              ? 'text-foreground'
+                              : 'text-muted-foreground'
+                          )}
+                          onClick={() => toggleRcfeLookupSort('h2022_status')}
+                        >
+                          <span>Kaiser_H2022_Status</span>
+                          {rcfeLookupSortBy === 'h2022_status' ? (
+                            rcfeLookupSortDirection === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                        <select
+                          value={rcfeLookupH2022StatusFilter}
+                          onChange={(e) => setRcfeLookupH2022StatusFilter(e.target.value)}
+                          className="mt-1 block h-8 w-full max-w-[180px] rounded-md border bg-background px-2 text-xs"
+                          aria-label="Filter RCFE lookup by Kaiser_H2022_Status"
+                        >
+                          <option value="all">All H2022 statuses</option>
+                          {rcfeLookupH2022StatusOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value} ({opt.count})
+                            </option>
+                          ))}
+                        </select>
+                      </TableHead>
                       <RcfeLookupSortableHead label="H2022 already requested" sortKey="h2022_requested" />
                       <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
                       <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
@@ -1046,6 +1198,8 @@ export default function H2022ClaimCheckerPage() {
                       const onHold = isKaiserOnHoldRow(row);
                       const clientId2 = String(row.clientId2 || '').trim();
                       const isRefreshing = rcfeRefreshingClientId === clientId2;
+                      const assigned = assignmentLabel(row);
+                      const h2022Status = h2022StatusLabel(row);
                       return (
                         <TableRow
                           key={`rcfe-missing-${rowKey}`}
@@ -1071,6 +1225,16 @@ export default function H2022ClaimCheckerPage() {
                             </div>
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'text-sm',
+                                assigned === 'Unassigned' && 'text-muted-foreground'
+                              )}
+                            >
+                              {assigned}
+                            </span>
+                          </TableCell>
+                          <TableCell className="align-top whitespace-nowrap">
                             {row.calaimStatus || '—'}
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
@@ -1079,6 +1243,16 @@ export default function H2022ClaimCheckerPage() {
                             ) : (
                               <span className="text-sm">{row.kaiserStatus || '—'}</span>
                             )}
+                          </TableCell>
+                          <TableCell className="align-top whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'text-sm',
+                                h2022Status === '(blank)' && 'text-muted-foreground'
+                              )}
+                            >
+                              {h2022Status === '(blank)' ? '—' : h2022Status}
+                            </span>
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
                             {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
@@ -1150,21 +1324,23 @@ export default function H2022ClaimCheckerPage() {
       </Card>
 
       {rows.length > 0 || summary ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-9 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-4">
           <Card
             className={`cursor-pointer transition-colors ${
-              planFilter === 'all' &&
               endFilter === 'all' &&
               requestedFilter === 'all' &&
-              onHoldFilter === 'hide_nonactive'
+              onHoldFilter === 'hide_nonactive' &&
+              assignmentFilter === 'all' &&
+              h2022StatusFilter === 'all'
                 ? 'ring-2 ring-primary'
                 : 'hover:bg-muted/40'
             }`}
             onClick={() => {
-              setPlanFilter('all');
               setEndFilter('all');
               setRequestedFilter('all');
               setOnHoldFilter('hide_nonactive');
+              setAssignmentFilter('all');
+              setH2022StatusFilter('all');
             }}
           >
             <CardHeader className="pb-2">
@@ -1192,7 +1368,7 @@ export default function H2022ClaimCheckerPage() {
             }}
           >
             <CardHeader className="pb-2">
-              <CardDescription>Kaiser RCFE · no H2022</CardDescription>
+              <CardDescription>RCFE · no H2022</CardDescription>
               <CardTitle className="text-2xl text-teal-700">
                 {summaryCards.rcfeMissingH2022 ?? 0}
               </CardTitle>
@@ -1200,30 +1376,15 @@ export default function H2022ClaimCheckerPage() {
           </Card>
           <Card
             className={`cursor-pointer transition-colors ${
-              planFilter === 'kaiser' && endFilter === 'ending_soon' ? 'ring-2 ring-amber-500' : 'hover:bg-muted/40'
+              endFilter === 'ending_soon' ? 'ring-2 ring-amber-500' : 'hover:bg-muted/40'
             }`}
             onClick={() => {
-              setPlanFilter('kaiser');
               setEndFilter('ending_soon');
             }}
           >
             <CardHeader className="pb-2">
-              <CardDescription>Kaiser ending soon</CardDescription>
+              <CardDescription>Ending soon</CardDescription>
               <CardTitle className="text-2xl text-amber-700">{summaryCards.endingSoonKaiser}</CardTitle>
-            </CardHeader>
-          </Card>
-          <Card
-            className={`cursor-pointer transition-colors ${
-              planFilter === 'health_net' && endFilter === 'ending_soon' ? 'ring-2 ring-orange-500' : 'hover:bg-muted/40'
-            }`}
-            onClick={() => {
-              setPlanFilter('health_net');
-              setEndFilter('ending_soon');
-            }}
-          >
-            <CardHeader className="pb-2">
-              <CardDescription>Health Net ending soon</CardDescription>
-              <CardTitle className="text-2xl text-orange-700">{summaryCards.endingSoonHealthNet}</CardTitle>
             </CardHeader>
           </Card>
           <Card
@@ -1240,7 +1401,6 @@ export default function H2022ClaimCheckerPage() {
               requestedFilter === 'requested' ? 'ring-2 ring-sky-500' : 'hover:bg-muted/40'
             }`}
             onClick={() => {
-              setPlanFilter('all');
               setRequestedFilter('requested');
               setEndFilter('all');
               setOnHoldFilter('all');
@@ -1253,17 +1413,16 @@ export default function H2022ClaimCheckerPage() {
           </Card>
           <Card
             className={`cursor-pointer transition-colors ${
-              planFilter === 'kaiser' && onHoldFilter === 'on_hold' ? 'ring-2 ring-violet-500' : 'hover:bg-muted/40'
+              onHoldFilter === 'on_hold' ? 'ring-2 ring-violet-500' : 'hover:bg-muted/40'
             }`}
             onClick={() => {
-              setPlanFilter('kaiser');
               setOnHoldFilter('on_hold');
               setEndFilter('all');
               setRequestedFilter('all');
             }}
           >
             <CardHeader className="pb-2">
-              <CardDescription>Kaiser On Hold</CardDescription>
+              <CardDescription>On Hold</CardDescription>
               <CardTitle className="text-2xl text-violet-700">{summaryCards.kaiserOnHold}</CardTitle>
             </CardHeader>
           </Card>
@@ -1280,28 +1439,16 @@ export default function H2022ClaimCheckerPage() {
         <CardHeader>
           <CardTitle>H2022 / T2038 Authorization Dates</CardTitle>
           <CardDescription>
-            H2022 End turns amber within the warning window (Kaiser 1 month / Health Net 10 days on
-            Authorization_End or Next_Auth_End_H2022) and red when already passed. The blue{' '}
-            <strong>H2022 Requested</strong> column shows Kaiser renewal requests — use the{' '}
+            Kaiser-only. H2022 End turns amber within 1 month and red when already passed. The blue{' '}
+            <strong>H2022 Requested</strong> column shows renewal requests — use the{' '}
             <strong>H2022 already requested</strong> filter (or the Already requested card) to show only those.
-            Kaiser Status highlights On Hold. Use the refresh icon after H2022 Requested to update that row only from
-            Caspio. Use the scrollbar above the table to scroll horizontally without jumping to the bottom.
+            Filter by <strong>Kaiser_User_Assignment</strong> or <strong>Kaiser_H2022_Status</strong> in the
+            column headers. Kaiser Status highlights On Hold. Use the refresh icon after H2022 Requested to update
+            that row only from Caspio.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="mb-4 flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">Plan</div>
-              <select
-                value={planFilter}
-                onChange={(e) => setPlanFilter(e.target.value as PlanScope)}
-                className="h-9 rounded-md border bg-background px-3 text-sm"
-              >
-                <option value="all">All plans</option>
-                <option value="kaiser">Kaiser</option>
-                <option value="health_net">Health Net</option>
-              </select>
-            </div>
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">H2022 end status</div>
               <select
@@ -1390,8 +1537,75 @@ export default function H2022ClaimCheckerPage() {
                   <TableHeader>
                     <TableRow>
                       <SortableHead label="Member" sortKey="member" />
-                      <SortableHead label="Plan" sortKey="plan" />
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[160px]">
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium hover:text-foreground',
+                            sortBy === 'assignment' ? 'text-foreground' : 'text-muted-foreground'
+                          )}
+                          onClick={() => toggleSort('assignment')}
+                        >
+                          <span>Kaiser_User_Assignment</span>
+                          {sortBy === 'assignment' ? (
+                            sortDirection === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                        <select
+                          value={assignmentFilter}
+                          onChange={(e) => setAssignmentFilter(e.target.value)}
+                          className="mt-1 block h-8 w-full max-w-[200px] rounded-md border bg-background px-2 text-xs"
+                          aria-label="Filter by Kaiser_User_Assignment"
+                        >
+                          <option value="all">All assignments</option>
+                          {assignmentOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value} ({opt.count})
+                            </option>
+                          ))}
+                        </select>
+                      </TableHead>
                       <SortableHead label="Kaiser Status" sortKey="kaiser_status" />
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium hover:text-foreground',
+                            sortBy === 'h2022_status' ? 'text-foreground' : 'text-muted-foreground'
+                          )}
+                          onClick={() => toggleSort('h2022_status')}
+                        >
+                          <span>Kaiser_H2022_Status</span>
+                          {sortBy === 'h2022_status' ? (
+                            sortDirection === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                        <select
+                          value={h2022StatusFilter}
+                          onChange={(e) => setH2022StatusFilter(e.target.value)}
+                          className="mt-1 block h-8 w-full max-w-[200px] rounded-md border bg-background px-2 text-xs"
+                          aria-label="Filter by Kaiser_H2022_Status"
+                        >
+                          <option value="all">All H2022 statuses</option>
+                          {h2022StatusOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.value} ({opt.count})
+                            </option>
+                          ))}
+                        </select>
+                      </TableHead>
                       <SortableHead label="H2022 Start" sortKey="h2022_start" />
                       <SortableHead label="H2022 End" sortKey="h2022_end" />
                       <SortableHead label="H2022 Requested" sortKey="h2022_requested" />
@@ -1399,7 +1613,6 @@ export default function H2022ClaimCheckerPage() {
                         <span className="sr-only">Update</span>
                       </TableHead>
                       <SortableHead label="T2038 End" sortKey="t2038_end" />
-                      <SortableHead label="HN Next Auth End" sortKey="next_auth_end" />
                       <SortableHead label="RCFE / County" sortKey="rcfe" />
                       <SortableHead label="Status" sortKey="status" />
                     </TableRow>
@@ -1411,6 +1624,8 @@ export default function H2022ClaimCheckerPage() {
                       const endPassed = Boolean(row.h2022EndWarning && (row.h2022DaysUntilEnd ?? 0) < 0);
                       const endSoon = Boolean(row.h2022EndWarning && (row.h2022DaysUntilEnd ?? -1) >= 0);
                       const onHold = isKaiserOnHoldRow(row);
+                      const assigned = assignmentLabel(row);
+                      const h2022Status = h2022StatusLabel(row);
                       return (
                       <TableRow
                         key={`${rowKey}-${row.plan}-${row.memberName}`}
@@ -1430,24 +1645,31 @@ export default function H2022ClaimCheckerPage() {
                           </div>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
-                          <div className="text-sm font-medium">
-                            {row.plan === 'kaiser'
-                              ? 'Kaiser'
-                              : row.plan === 'health_net'
-                                ? 'Health Net'
-                                : row.mco || 'Other'}
-                          </div>
+                          <span
+                            className={cn(
+                              'text-sm',
+                              assigned === 'Unassigned' && 'text-muted-foreground'
+                            )}
+                          >
+                            {assigned}
+                          </span>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
-                          {row.plan === 'kaiser' ? (
-                            onHold ? (
-                              <Badge className="bg-violet-700">{row.kaiserStatus || 'On Hold'}</Badge>
-                            ) : (
-                              <span className="text-sm">{row.kaiserStatus || '—'}</span>
-                            )
+                          {onHold ? (
+                            <Badge className="bg-violet-700">{row.kaiserStatus || 'On Hold'}</Badge>
                           ) : (
-                            <span className="text-xs text-muted-foreground">N/A</span>
+                            <span className="text-sm">{row.kaiserStatus || '—'}</span>
                           )}
+                        </TableCell>
+                        <TableCell className="align-top whitespace-nowrap">
+                          <span
+                            className={cn(
+                              'text-sm',
+                              h2022Status === '(blank)' && 'text-muted-foreground'
+                            )}
+                          >
+                            {h2022Status === '(blank)' ? '—' : h2022Status}
+                          </span>
                         </TableCell>
                         <TableCell className="align-top text-sm whitespace-nowrap font-mono tabular-nums">
                           {formatDate(row.h2022StartDate)}
@@ -1489,10 +1711,8 @@ export default function H2022ClaimCheckerPage() {
                               </div>
                               <div className="text-[11px] text-sky-700">already requested</div>
                             </>
-                          ) : row.plan === 'kaiser' ? (
-                            <span className="text-xs text-muted-foreground">Not requested</span>
                           ) : (
-                            <span className="text-xs text-muted-foreground">N/A</span>
+                            <span className="text-xs text-muted-foreground">Not requested</span>
                           )}
                         </TableCell>
                         <TableCell className="align-top px-1">
@@ -1521,15 +1741,6 @@ export default function H2022ClaimCheckerPage() {
                             </div>
                           ) : null}
                         </TableCell>
-                        <TableCell className="align-top whitespace-nowrap">
-                          {row.plan === 'health_net' ? (
-                            <div className="text-sm font-mono tabular-nums">
-                              {formatDate(row.nextAuthEndH2022)}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">N/A</span>
-                          )}
-                        </TableCell>
                         <TableCell className="align-top">
                           <div className="text-sm max-w-[180px] truncate" title={row.rcfeName || ''}>
                             {row.rcfeName || 'N/A'}
@@ -1544,9 +1755,7 @@ export default function H2022ClaimCheckerPage() {
                           ) : endPassed ? (
                             <Badge className="bg-red-700">{row.h2022WarningLabel || 'Ended'}</Badge>
                           ) : endSoon ? (
-                            <Badge
-                              className={row.plan === 'kaiser' ? 'bg-amber-600' : 'bg-orange-600'}
-                            >
+                            <Badge className="bg-amber-600">
                               {row.h2022WarningLabel || 'Ending soon'}
                             </Badge>
                           ) : (
