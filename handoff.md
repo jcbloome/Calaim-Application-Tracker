@@ -61,6 +61,8 @@
 
 - **H2022 Status — Kaiser_H2022_Status column:** Added filterable/sortable **Kaiser_H2022_Status** on main table + RCFE lookup (and Excel). Pulled from Caspio via `h2022-status` route. Files: `h2022-claim-checker/page.tsx`, `h2022-status/route.ts`, `handoff.md`. Commit `15040e7d`.
 
+- **H2022 Status — RCFE lookup primary button:** **Look up Kaiser RCFE · no H2022 dates** uses the same primary (blue) button style as Pull H2022 Dates. File: `h2022-claim-checker/page.tsx`, `handoff.md`.
+
 - **Bulk email — no duplicate sends for shared contacts:** Kaiser inactive RCFE notices now merge selected facilities by unique admin email before send (`mergeKaiserInactiveGroupsByEmail`). One contact spanning multiple RCFEs gets a single combined notice (members deduped by Client_ID2; body lists all facilities). RCFE Bulk Email also normalizes + Set-dedupes recipients on the client and API. Files: `src/lib/kaiser-inactive-rcfe-notice.ts`, `src/app/api/admin/batch-eligibility/kaiser-inactive-notify/route.ts`, `src/app/admin/tools/batch-eligibility-log/page.tsx`, `src/app/admin/rcfe-bulk-email/page.tsx`, `src/app/api/rcfe-bulk-email/route.ts`, `handoff.md`.
 
 - **RCFE Bulk Email — Load Health Net RCFE emails:** One-click buttons fill unique emails for registered RCFEs with authorized Health Net members. From `CalAIM_tbl_New_RCFE_Registration` includes `RCFE_Registered_User_Email` and `RCFE_Administrator_Email` / `RCFE_Admin_Email` (multi-address cells split), plus owner emails. Default uses Firestore members cache; **Live pull members (Caspio)** calls `/api/all-members?refresh=1` (`maxDuration` 300s). Files: `src/app/admin/rcfe-bulk-email/page.tsx`, `src/lib/rcfe-bulk-email-fields.ts`, `src/app/api/all-members/route.ts`, `handoff.md`.

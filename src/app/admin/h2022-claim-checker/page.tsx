@@ -1023,7 +1023,6 @@ export default function H2022ClaimCheckerPage() {
           <div className="flex flex-wrap items-end gap-3">
             <Button
               type="button"
-              variant="secondary"
               disabled={rcfeLookupLoading}
               onClick={() => void lookupRcfeMissingH2022()}
             >
