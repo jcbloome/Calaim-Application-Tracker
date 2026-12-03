@@ -9,7 +9,18 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Loader2, RefreshCw, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  Loader2,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { isKaiserInactiveStatus } from '@/lib/batch-eligibility';
 import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
@@ -45,6 +56,8 @@ type MemberH2022Row = {
   memberFirst: string;
   memberLast: string;
   memberName: string;
+  /** ISO yyyy-mm-dd from Caspio Birth_Date */
+  memberDob?: string | null;
   mcpCin?: string;
   mrn?: string;
   mco?: string;
@@ -643,7 +656,8 @@ export default function H2022ClaimCheckerPage() {
     }
   };
 
-  const lookupRcfeMissingH2022 = async () => {
+  const lookupRcfeMissingH2022 = async (opts?: { refresh?: boolean }) => {
+    const isRefresh = Boolean(opts?.refresh);
     setRcfeLookupLoading(true);
     try {
       const idToken = await getIdTokenFresh();
@@ -676,13 +690,13 @@ export default function H2022ClaimCheckerPage() {
       const nextRows = Array.isArray(data.rows) ? data.rows : [];
       setRcfeLookupRows(nextRows);
       setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
-      setRcfeLookupKaiserStatusFilter('default');
+      if (!isRefresh) setRcfeLookupKaiserStatusFilter('default');
 
       const suppressedCount = nextRows.filter((row) =>
         isRcfeLookupDefaultSuppressedStatus(row.kaiserStatus)
       ).length;
       toast({
-        title: 'Kaiser RCFE · no H2022 dates',
+        title: isRefresh ? 'Caspio list refreshed' : 'Kaiser RCFE · no H2022 dates',
         description: `Found ${data.summary?.total ?? nextRows.length} Kaiser member(s) with RCFE_Name but missing H2022 dates${
           suppressedCount
             ? ` · ${suppressedCount} Non-active / T2038 Received doc collection hidden by default`
@@ -692,13 +706,76 @@ export default function H2022ClaimCheckerPage() {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to look up RCFE members.';
       toast({
-        title: 'Lookup failed',
+        title: isRefresh ? 'Refresh failed' : 'Lookup failed',
         description: message,
         variant: 'destructive',
       });
     } finally {
       setRcfeLookupLoading(false);
     }
+  };
+
+  const downloadRcfeLookupExcel = () => {
+    const rowsToExport = displayedRcfeLookupRows;
+    if (!rowsToExport.length) {
+      toast({ title: 'Nothing to download', description: 'No rows match the current Kaiser Status filter.' });
+      return;
+    }
+    const columns = [
+      'Last name',
+      'First name',
+      'DOB',
+      'MRN',
+      'H2022 already requested',
+      'H2022 requested date',
+      'RCFE name',
+      'CalAIM Status',
+      'Kaiser Status',
+      'Client_ID2',
+    ];
+    const data = rowsToExport.map((row) => {
+      const requested = Boolean(row.kaiserH2022RequestedDate || row.kaiserH2022Requested);
+      return [
+        row.memberLast || '',
+        row.memberFirst || '',
+        row.memberDob ? formatDate(row.memberDob) : '',
+        String(row.mrn || row.mcpCin || '').trim(),
+        requested ? 'Yes' : 'No',
+        row.kaiserH2022RequestedDate ? formatDate(row.kaiserH2022RequestedDate) : '',
+        row.rcfeName || '',
+        row.calaimStatus || '',
+        row.kaiserStatus || '',
+        row.clientId2 || '',
+      ];
+    });
+    const matrix = [columns, ...data];
+    const sheet = XLSX.utils.aoa_to_sheet(matrix);
+    const widths: number[] = [];
+    for (const row of matrix) {
+      row.forEach((cell, i) => {
+        const len = String(cell ?? '').length;
+        widths[i] = Math.max(widths[i] || 12, len);
+      });
+    }
+    sheet['!cols'] = widths.map((wch) => ({
+      wch: Math.max(14, Math.min(48, wch + 2)),
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Kaiser RCFE no H2022');
+    const out = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const blob = new Blob([out], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Kaiser RCFE no H2022 dates - ${format(new Date(), 'yyyy-MM-dd')}.xlsx`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast({
+      title: `Downloaded ${rowsToExport.length.toLocaleString()} members`,
+      description: 'Excel includes name, DOB, MRN, and H2022 already requested.',
+    });
   };
 
   const refreshMemberFromCaspio = async (row: MemberH2022Row) => {
@@ -877,6 +954,30 @@ export default function H2022ClaimCheckerPage() {
               )}
               Look up Kaiser RCFE · no H2022 dates
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={rcfeLookupLoading}
+              onClick={() => void lookupRcfeMissingH2022({ refresh: true })}
+              title="Re-pull this Kaiser RCFE / no H2022 list from Caspio"
+            >
+              {rcfeLookupLoading ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4 mr-2" />
+              )}
+              Refresh Caspio list
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={rcfeLookupLoading || !displayedRcfeLookupRows.length}
+              onClick={downloadRcfeLookupExcel}
+              title="Excel: name, DOB, MRN, H2022 already requested (wide columns)"
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Download list ({displayedRcfeLookupRows.length.toLocaleString()})
+            </Button>
             {rcfeLookupRows.length > 0 ? (
               <div className="space-y-1">
                 <div className="text-xs text-muted-foreground">Kaiser Status</div>
@@ -929,7 +1030,7 @@ export default function H2022ClaimCheckerPage() {
                       <RcfeLookupSortableHead label="Member / RCFE" sortKey="member" />
                       <RcfeLookupSortableHead label="CalAIM Status" sortKey="calaim_status" />
                       <RcfeLookupSortableHead label="Kaiser Status" sortKey="kaiser_status" />
-                      <RcfeLookupSortableHead label="H2022 Requested" sortKey="h2022_requested" />
+                      <RcfeLookupSortableHead label="H2022 already requested" sortKey="h2022_requested" />
                       <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
                       <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
                       <RcfeLookupSortableHead label="T2038 End" sortKey="t2038_end" />
@@ -953,7 +1054,11 @@ export default function H2022ClaimCheckerPage() {
                           <TableCell className="align-top">
                             <div className="text-sm font-medium whitespace-nowrap">{row.memberName}</div>
                             <div className="text-xs text-muted-foreground whitespace-nowrap">
-                              ID2: {row.clientId2 || 'N/A'} · MCP/MRN: {row.mcpCin || row.mrn || 'N/A'}
+                              DOB {row.memberDob ? formatDate(row.memberDob) : 'N/A'} · MRN{' '}
+                              {row.mrn || row.mcpCin || 'N/A'}
+                            </div>
+                            <div className="text-xs text-muted-foreground whitespace-nowrap">
+                              ID2: {row.clientId2 || 'N/A'}
                             </div>
                             <div
                               className="mt-0.5 text-xs text-sky-700 max-w-[260px] truncate"
@@ -978,15 +1083,20 @@ export default function H2022ClaimCheckerPage() {
                           <TableCell className="align-top whitespace-nowrap">
                             {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
                               <>
-                                <div className="text-sm font-mono tabular-nums text-sky-800">
+                                <Badge
+                                  variant="outline"
+                                  className="border-sky-300 bg-sky-50 text-sky-950 font-semibold"
+                                >
+                                  Yes
+                                </Badge>
+                                <div className="mt-0.5 text-sm font-mono tabular-nums text-sky-800">
                                   {row.kaiserH2022RequestedDate
                                     ? formatDate(row.kaiserH2022RequestedDate)
                                     : 'Requested'}
                                 </div>
-                                <div className="text-[11px] text-sky-700">already requested</div>
                               </>
                             ) : (
-                              <span className="text-xs text-muted-foreground">Not requested</span>
+                              <span className="text-xs text-muted-foreground">No</span>
                             )}
                           </TableCell>
                           <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">

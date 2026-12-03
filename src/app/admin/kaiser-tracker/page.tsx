@@ -734,7 +734,7 @@ function KaiserTrackerPageContent() {
     }
   };
 
-  const syncMembersCacheFromCaspio = async () => {
+  const syncMembersCacheFromCaspio = async (opts?: { full?: boolean }) => {
     if (!auth?.currentUser) {
       toast({
         title: 'Sign in required',
@@ -744,38 +744,67 @@ function KaiserTrackerPageContent() {
       return;
     }
 
+    // Incremental = only Caspio rows changed since last sync (seconds–tens of seconds).
+    // Full rebuild only when cache is empty or staff explicitly asks (slow: all Kaiser rows).
+    const forceFull = Boolean(opts?.full) || members.length === 0;
+    const mode = forceFull ? 'full' : 'incremental';
+
     setIsSyncingMembersCache(true);
+    toast({
+      title: forceFull ? 'Full Kaiser sync started…' : 'Syncing Kaiser updates from Caspio…',
+      description: forceFull
+        ? 'Rebuilding the full Kaiser members cache. This can take a couple of minutes.'
+        : 'Pulling only members changed since the last sync.',
+    });
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const response = await fetch('/api/caspio/members-cache/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken, mode: 'full', mcoFilter: ['Kaiser'] }),
-      });
+      const controller = new AbortController();
+      const timeoutMs = forceFull ? 280_000 : 120_000;
+      const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+      let response: Response;
+      try {
+        response = await fetch('/api/caspio/members-cache/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken, mode, mcoFilter: ['Kaiser'] }),
+          signal: controller.signal,
+        });
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
       const data = await response.json().catch(() => ({} as any));
 
       if (!response.ok || !data?.success) {
         const platformHint =
           response.status === 503 || response.status === 504
-            ? ' App Hosting timed out or ran out of memory during Caspio sync. Try Sync again, or Load Cache if cron already populated Firestore.'
+            ? ' App Hosting timed out or ran out of memory during Caspio sync. Try Sync again, or use Full rebuild only if the cache is empty.'
             : '';
         throw new Error(String(data?.error || `HTTP ${response.status}`) + platformHint);
       }
 
-      const syncedAt = String(data?.lastSyncAt || '').trim() || new Date().toISOString();
+      const syncedAt = String(data?.lastSyncAt || data?.ilsKaiserLastSyncAt || '').trim() || new Date().toISOString();
       setMembersCacheLastSyncAt(syncedAt);
 
+      const fetched = Number(data?.fetched || 0);
+      const upserted = Number(data?.upserted || 0);
       toast({
         title: 'Caspio Sync Complete',
-        description: `Fetched ${Number(data?.fetched || 0)} Kaiser records, updated ${Number(data?.upserted || 0)} cache records.`,
+        description:
+          mode === 'incremental'
+            ? `Updated ${upserted.toLocaleString()} Kaiser cache record(s) from ${fetched.toLocaleString()} changed Caspio row(s).`
+            : `Fetched ${fetched.toLocaleString()} Kaiser records, updated ${upserted.toLocaleString()} cache records.`,
         className: 'bg-green-100 text-green-900 border-green-200',
       });
 
-      await Promise.all([loadCachedMembers({ quiet: true }), loadMembersCacheSyncTimestamp()]);
+      // Reload cache in the background so the Sync button unlocks immediately.
+      void Promise.all([loadCachedMembers({ quiet: true }), loadMembersCacheSyncTimestamp()]);
     } catch (error: any) {
+      const aborted = error?.name === 'AbortError';
       toast({
         title: 'Caspio Sync Failed',
-        description: error?.message || 'Could not sync Kaiser members cache from Caspio.',
+        description: aborted
+          ? 'Sync timed out in the browser. Try again, or use Full rebuild only if needed.'
+          : error?.message || 'Could not sync Kaiser members cache from Caspio.',
         variant: 'destructive',
       });
     } finally {
@@ -1101,9 +1130,20 @@ function KaiserTrackerPageContent() {
             onClick={() => void syncMembersCacheFromCaspio()}
             disabled={isSyncingMembersCache}
             className="w-full sm:w-auto"
+            title="Pull only Kaiser members changed since the last sync (fast)"
           >
             <RefreshCw className={`mr-2 h-4 w-4 ${isSyncingMembersCache ? 'animate-spin' : ''}`} />
             {isSyncingMembersCache ? 'Syncing...' : 'Sync from Caspio'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void syncMembersCacheFromCaspio({ full: true })}
+            disabled={isSyncingMembersCache}
+            className="w-full sm:w-auto text-muted-foreground"
+            title="Rebuild the entire Kaiser members cache from Caspio (slow — use if cache looks wrong)"
+          >
+            Full rebuild
           </Button>
           <Button variant="outline" asChild className="w-full sm:w-auto">
             <Link href="/admin/kaiser-tracker/rcfe-weekly-confirm">

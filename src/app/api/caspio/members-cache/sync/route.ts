@@ -1120,9 +1120,9 @@ export async function POST(req: NextRequest) {
           sw_search_keys: buildSwSearchKeys(baseDoc),
         };
 
-        if (calaimMco) {
-          caspioCalAIMMcoByClientId2.set(clientId2, String(calaimMco).trim());
-        }
+        // Do NOT enqueue every member for application MCO propagation here — a full/scoped
+        // Kaiser sync would walk ~2k Client_ID2 → application lookups and take minutes.
+        // MCO deltas are recorded only when the cache doc actually changes (below).
 
         prepared.push({ clientId2, docRef, newDoc });
         batch.set(docRef, newDoc, { merge: true });
@@ -1187,6 +1187,11 @@ export async function POST(req: NextRequest) {
           const newCalAIMStatus = cleanComparable(p.newDoc?.CalAIM_Status);
           if (newCalAIMStatus && oldCalAIMStatus !== newCalAIMStatus) {
             caspioCalAIMStatusChanges.set(p.clientId2, newCalAIMStatus);
+          }
+          const oldCalAIMMco = cleanComparable(oldData?.CalAIM_MCO);
+          const newCalAIMMco = cleanComparable(p.newDoc?.CalAIM_MCO);
+          if (newCalAIMMco && oldCalAIMMco !== newCalAIMMco) {
+            caspioCalAIMMcoByClientId2.set(p.clientId2, newCalAIMMco);
           }
 
           const pickPrimaryKey = () => {

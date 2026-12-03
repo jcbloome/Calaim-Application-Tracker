@@ -18,8 +18,12 @@ const MEMBER_SELECT_FIELDS = [
   'Client_ID2',
   'Senior_First',
   'Senior_Last',
+  'Birth_Date',
   'MCP_CIN',
   'MRN',
+  'Member_MRN',
+  'MediCal_Number',
+  'Medical_Number',
   'CalAIM_MCO',
   'CalAIM_Status',
   'Kaiser_Status',
@@ -347,16 +351,27 @@ function buildMemberRow(raw: Record<string, unknown>) {
   const first = normalizeText(raw?.Senior_First);
   const last = normalizeText(raw?.Senior_Last);
   const memberName = [first, last].filter(Boolean).join(' ').trim() || 'Member';
+  const memberDob = parseDateLoose(raw?.Birth_Date);
   const kaiserH2022RequestedDate = pickKaiserH2022RequestedDate(raw as Record<string, unknown>);
   const kaiserH2022Requested = hasKaiserH2022RequestedSignal(raw as Record<string, unknown>);
+  // Kaiser MRN usually lives in MCP_CIN; Medi-Cal CIN may be in MediCal_Number.
+  const mrn =
+    plan === 'kaiser'
+      ? normalizeText(raw?.MRN || raw?.Member_MRN || raw?.MCP_CIN)
+      : normalizeText(raw?.MRN || raw?.Member_MRN);
+  const mcpCin =
+    plan === 'kaiser'
+      ? normalizeText(raw?.MediCal_Number || raw?.Medical_Number || raw?.MCP_CIN)
+      : normalizeText(raw?.MCP_CIN || raw?.MRN);
 
   return {
     clientId2: normalizeText(raw?.Client_ID2 || raw?.client_ID2),
     memberFirst: first,
     memberLast: last,
     memberName,
-    mcpCin: normalizeText(raw?.MCP_CIN || raw?.MRN),
-    mrn: normalizeText(raw?.MRN),
+    memberDob,
+    mcpCin,
+    mrn,
     mco,
     plan,
     calaimStatus: normalizeText(raw?.CalAIM_Status),
