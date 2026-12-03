@@ -55,7 +55,7 @@
 
 - **Kaiser RCFE · no H2022 lookup:** Download Excel (name, DOB, MRN, H2022 already requested) with sized columns; **Refresh Caspio list** at top; DOB from Birth_Date; clearer H2022 already requested column. Files: `h2022-claim-checker/page.tsx`, `h2022-status/route.ts`, `handoff.md`.
 
-- **Kaiser Tracker Sync faster:** Default **Sync from Caspio** is incremental (changed rows only). **Full rebuild** remains for empty/broken cache. Sync no longer propagates CalAIM_MCO to every application on a full Kaiser pull (only MCO deltas). Post-sync cache reload is non-blocking. Files: `kaiser-tracker/page.tsx`, `members-cache/sync/route.ts`, `handoff.md`.
+- **Kaiser Tracker Sync faster:** Default **Sync from Caspio** is incremental (changed rows only). **Full rebuild** remains for empty/broken cache. Sync no longer propagates CalAIM_MCO to every application on a full Kaiser pull (only MCO deltas). Post-sync cache reload is non-blocking. Files: `kaiser-tracker/page.tsx`, `members-cache/sync/route.ts`, `handoff.md`. Commit `e1618873`.
 
 - **Bulk email — no duplicate sends for shared contacts:** Kaiser inactive RCFE notices now merge selected facilities by unique admin email before send (`mergeKaiserInactiveGroupsByEmail`). One contact spanning multiple RCFEs gets a single combined notice (members deduped by Client_ID2; body lists all facilities). RCFE Bulk Email also normalizes + Set-dedupes recipients on the client and API. Files: `src/lib/kaiser-inactive-rcfe-notice.ts`, `src/app/api/admin/batch-eligibility/kaiser-inactive-notify/route.ts`, `src/app/admin/tools/batch-eligibility-log/page.tsx`, `src/app/admin/rcfe-bulk-email/page.tsx`, `src/app/api/rcfe-bulk-email/route.ts`, `handoff.md`.
 
