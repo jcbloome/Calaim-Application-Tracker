@@ -720,7 +720,8 @@ async function readStatusCache(adminDb: any, cacheId: H2022CacheId) {
   const chunksSnap = await chunksRefOrder(metaRef);
   const rows: unknown[] = [];
   chunksSnap.forEach((d: { data: () => Record<string, unknown> }) => {
-    const part = Array.isArray(d.data()?.rows) ? d.data().rows : [];
+    const data = d.data() || {};
+    const part = Array.isArray(data.rows) ? (data.rows as unknown[]) : [];
     rows.push(...part);
   });
   const toIso = (value: unknown): string | null => {
