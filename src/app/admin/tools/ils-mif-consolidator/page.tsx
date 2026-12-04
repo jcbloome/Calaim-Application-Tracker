@@ -1611,6 +1611,57 @@ export default function IlsMifConsolidatorPage() {
     return masterRows;
   };
 
+  const isCaspioTokenError = (error: unknown) => {
+    const message = String((error as { message?: string })?.message || error || '').toLowerCase();
+    return (
+      message.includes('failed to get caspio token') ||
+      message.includes('invalid_client') ||
+      message.includes('/oauth/token')
+    );
+  };
+
+  const isFirebaseCredentialError = (error: unknown) => {
+    const message = String((error as { message?: string })?.message || error || '').toLowerCase();
+    return (
+      message.includes('could not load the default credentials') ||
+      message.includes('default firebase app does not exist')
+    );
+  };
+
+  const fetchKaiserMembersForConsolidator = async (
+    retryAction: string,
+    options?: { clientId2?: string }
+  ) => {
+    try {
+      return await fetchKaiserMembers({
+        source: 'caspio',
+        refresh: true,
+        requireNonEmpty: true,
+        ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
+        retryAction,
+      });
+    } catch (error) {
+      if (!isCaspioTokenError(error)) throw error;
+      toast({
+        variant: 'destructive',
+        title: 'Live Caspio auth failed — using saved cache',
+        description:
+          'Caspio token request failed (invalid client). Re-check continues with cached Kaiser members so you can keep working.',
+      });
+      try {
+        return await fetchKaiserMembers({
+          source: 'cache',
+          requireNonEmpty: true,
+          ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
+          retryAction,
+        });
+      } catch (cacheError) {
+        // Keep the original Caspio auth error as the primary cause if both live + cache fail.
+        throw error instanceof Error ? error : cacheError;
+      }
+    }
+  };
+
   const checkCaspio = async (rowsOverride?: IlsMifMasterRow[]) => {
     const workingRows = rowsOverride && rowsOverride.length ? rowsOverride : rows;
     if (!workingRows.length) {
@@ -1624,10 +1675,9 @@ export default function IlsMifConsolidatorPage() {
     setIsMatching(true);
     try {
       // Primary match: Kaiser Caspio only (ILS Kaiser intake workflow).
-      const { members: kaiserMembers } = await fetchKaiserMembers({
-        requireNonEmpty: true,
-        retryAction: 'click Re-check Caspio again',
-      });
+      const { members: kaiserMembers } = await fetchKaiserMembersForConsolidator(
+        'click Re-check Caspio again'
+      );
       // Secondary: full members cache to flag rows already in Caspio under Health Net / other MCO.
       let allMembers: any[] = [];
       let otherPlanScanNote = '';
@@ -1762,6 +1812,15 @@ export default function IlsMifConsolidatorPage() {
       });
       return annotated;
     } catch (error: any) {
+      if (isCaspioTokenError(error) || isFirebaseCredentialError(error)) {
+        toast({
+          title: 'Caspio check skipped',
+          description:
+            'Could not refresh Caspio right now (credentials unavailable). Kept current on-screen statuses so you can still save the master.',
+          className: 'bg-amber-100 text-amber-950 border-amber-200',
+        });
+        return filterIlsMifNonDuplicateRows(dedupeIlsMifMasterRows(workingRows));
+      }
       toast({
         variant: 'destructive',
         title: 'Caspio check failed',
@@ -1849,6 +1908,8 @@ export default function IlsMifConsolidatorPage() {
             'Remember to set the status in Caspio.',
           className: 'bg-green-100 text-green-900 border-green-200',
         });
+        // After a push, immediately re-pull this row from Caspio so local status/match state is current.
+        await refreshMemberRowFromCaspio(row);
       } else {
         toast({
           variant: 'destructive',
@@ -1884,12 +1945,10 @@ export default function IlsMifConsolidatorPage() {
       const liveClientId2 = String(
         liveRow.caspioMatchedClientId2 || liveRow.clientId2 || ''
       ).trim();
-      const { members: kaiserMembers } = await fetchKaiserMembers({
-        requireNonEmpty: true,
-        refresh: true,
-        ...(liveClientId2 ? { clientId2: liveClientId2 } : {}),
-        retryAction: 'click Refresh Caspio on this row again',
-      });
+      const { members: kaiserMembers } = await fetchKaiserMembersForConsolidator(
+        'click Re-check Caspio on this row again',
+        liveClientId2 ? { clientId2: liveClientId2 } : undefined
+      );
       let allMembers: any[] = [];
       try {
         const allRes = await fetch(API_PATHS.allMembers, { cache: 'no-store', headers: await firebaseAuthHeaders() });
@@ -1907,6 +1966,48 @@ export default function IlsMifConsolidatorPage() {
       const kaiserAnnotated = annotateIlsMifRowsWithCaspioMembers([liveRow], kaiserMembers);
       const annotated = annotateIlsMifRowsWithOtherPlanMembers(kaiserAnnotated, allMembers);
       let refreshed = forDisplay(annotated[0] || liveRow);
+      const aliasSet = new Set(ilsMifIdentityAliasKeys(liveRow));
+      let richerProvenance: IlsMifMasterRow | null = null;
+      // First, try to recover MIF provenance from rows already loaded in memory.
+      for (const candidate of rows) {
+        if (candidate.rowId === rowId) continue;
+        const hasCandidateProvenance =
+          ilsMifRowHasMifSourceData(candidate) ||
+          Boolean(String(candidate.authorizationNumberT2038 || '').trim());
+        if (!hasCandidateProvenance) continue;
+        if (!ilsMifIdentityAliasKeys(candidate).some((alias) => aliasSet.has(alias))) continue;
+        richerProvenance = richerProvenance
+          ? recoverIlsMifRowProvenance(richerProvenance, candidate)
+          : candidate;
+      }
+      // If needed, fall back to persisted master rows so old uploads can restore MIF date/source.
+      if (!richerProvenance && firestore) {
+        try {
+          const masterSnap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+          masterSnap.forEach((docSnap) => {
+            if (docSnap.id === '_meta') return;
+            const data = docSnap.data() as IlsMifMasterRow;
+            if (!isIlsMifPersistedMasterRow(data)) return;
+            const candidate = withResolvedIlsMifMasterRowDate({
+              ...data,
+              rowId: data.rowId || docSnap.id,
+            });
+            const hasCandidateProvenance =
+              ilsMifRowHasMifSourceData(candidate) ||
+              Boolean(String(candidate.authorizationNumberT2038 || '').trim());
+            if (!hasCandidateProvenance) return;
+            if (!ilsMifIdentityAliasKeys(candidate).some((alias) => aliasSet.has(alias))) return;
+            richerProvenance = richerProvenance
+              ? recoverIlsMifRowProvenance(richerProvenance, candidate)
+              : candidate;
+          });
+        } catch (provenanceError) {
+          console.warn('Single-row Caspio refresh provenance lookup failed:', provenanceError);
+        }
+      }
+      if (richerProvenance) {
+        refreshed = recoverIlsMifRowProvenance(refreshed, richerProvenance);
+      }
       // Keep staff-marked Kaiser Inactive across single-row refresh.
       if (liveRow.markKaiserInactive) {
         refreshed = { ...refreshed, markKaiserInactive: true };
@@ -1915,6 +2016,17 @@ export default function IlsMifConsolidatorPage() {
       refreshed = {
         ...refreshed,
         sourceFileName: liveRow.sourceFileName,
+        sourceSheetName: liveRow.sourceSheetName || refreshed.sourceSheetName,
+        mifDateKey: liveRow.mifDateKey || refreshed.mifDateKey,
+        mifDateLabel: liveRow.mifDateLabel || refreshed.mifDateLabel,
+        mifSourceHeaders:
+          liveRow.mifSourceHeaders?.length
+            ? liveRow.mifSourceHeaders
+            : refreshed.mifSourceHeaders,
+        mifOriginalColumns: mergeMifOriginalColumnsPreferNonEmpty(
+          refreshed.mifOriginalColumns,
+          liveRow.mifOriginalColumns
+        ),
         extraAdminNotes: liveRow.extraAdminNotes,
         // Prefer Caspio-filled CIN when the live row was blank; keep staff-entered CIN otherwise.
         memberMediCalNum:
@@ -1927,6 +2039,7 @@ export default function IlsMifConsolidatorPage() {
           authorizationEndT2038: liveRow.authorizationEndT2038,
         }),
       };
+      refreshed = withResolvedIlsMifMasterRowDate(hydrateIlsMifRowFromOriginalColumns(refreshed));
       const cinFilledFromCaspio =
         !String(liveRow.memberMediCalNum || '').trim() &&
         Boolean(String(refreshed.memberMediCalNum || '').trim());
@@ -2014,6 +2127,15 @@ export default function IlsMifConsolidatorPage() {
           : 'bg-green-100 text-green-900 border-green-200',
       });
     } catch (error: any) {
+      if (isCaspioTokenError(error) || isFirebaseCredentialError(error)) {
+        toast({
+          title: 'Row Caspio refresh skipped',
+          description:
+            'Could not refresh this row from Caspio right now (credentials unavailable). Existing row values were kept.',
+          className: 'bg-amber-100 text-amber-950 border-amber-200',
+        });
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Row Caspio refresh failed',
@@ -3242,7 +3364,7 @@ export default function IlsMifConsolidatorPage() {
       toast({
         title: loadFullMaster ? 'Full master list loaded + Caspio refreshed' : 'Consolidation run loaded + Caspio refreshed',
         description:
-          (masterUpdatedLabel ? `Master last updated: ${masterUpdatedLabel}. ` : '') +
+          (masterUpdatedLabel ? `Master last saved: ${masterUpdatedLabel}. ` : '') +
           (lastMifUploadedSummary ? `Last MIF uploaded: ${lastMifUploadedSummary}. ` : '') +
           `${uniqueLoaded} unique members from Firestore` +
           (loadFullMaster ? ' (shared master)' : ` · run ${preferredRunId}`) +

@@ -14,6 +14,9 @@ interface AuthGuardProps {
 }
 
 export function AuthGuard({ children, require2FA = false, loginPath }: AuthGuardProps) {
+  const disable2FA =
+    String(process.env.NEXT_PUBLIC_DISABLE_2FA || '').trim().toLowerCase() === 'true' ||
+    String(process.env.NEXT_PUBLIC_DISABLE_2FA || '').trim() === '1';
   const [is2FAVerified, setIs2FAVerified] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
   const [isRedirecting, setIsRedirecting] = useState(false);
@@ -26,7 +29,7 @@ export function AuthGuard({ children, require2FA = false, loginPath }: AuthGuard
 
   const refresh2FAStatus = useCallback(
     async (opts?: { showSpinner?: boolean }) => {
-      if (!require2FA) {
+      if (!require2FA || disable2FA) {
         setIs2FAVerified(true);
         setIsChecking(false);
         return;
@@ -54,7 +57,7 @@ export function AuthGuard({ children, require2FA = false, loginPath }: AuthGuard
         setIsChecking(false);
       }
     },
-    [effectiveUser, require2FA]
+    [disable2FA, effectiveUser, require2FA]
   );
 
   useEffect(() => {
@@ -69,13 +72,13 @@ export function AuthGuard({ children, require2FA = false, loginPath }: AuthGuard
 
   // Re-validate when returning to the tab so an expired Firestore 2FA session cannot linger in React state.
   useEffect(() => {
-    if (!require2FA || !effectiveUser) return;
+    if (!require2FA || disable2FA || !effectiveUser) return;
     const onFocus = () => {
       void refresh2FAStatus({ showSpinner: false });
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [require2FA, effectiveUser, refresh2FAStatus]);
+  }, [require2FA, disable2FA, effectiveUser, refresh2FAStatus]);
 
   useEffect(() => {
     if (authStillSettling || isChecking) return;
@@ -127,7 +130,7 @@ export function AuthGuard({ children, require2FA = false, loginPath }: AuthGuard
     );
   }
 
-  if (require2FA && !is2FAVerified) {
+  if (require2FA && !disable2FA && !is2FAVerified) {
     return (
       <div className="flex items-center justify-center min-h-screen p-4">
         <TwoFactorAuth

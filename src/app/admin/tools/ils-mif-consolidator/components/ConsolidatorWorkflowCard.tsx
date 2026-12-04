@@ -341,10 +341,10 @@ export function ConsolidatorWorkflowCard({
           <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 space-y-1">
             {masterListUpdatedLabel ? (
               <div>
-                <span className="font-semibold">Master list last updated:</span>{' '}
+                <span className="font-semibold">Master list last saved:</span>{' '}
                 <span className="font-mono tabular-nums">{masterListUpdatedLabel}</span>
                 <span className="ml-2 text-xs text-emerald-800">
-                  (saved master in Firestore)
+                  (timestamp of the latest saved consolidation run)
                 </span>
               </div>
             ) : null}
@@ -413,7 +413,7 @@ export function ConsolidatorWorkflowCard({
             {lastMatchedLabel ? <span>Last Caspio check: {lastMatchedLabel}</span> : null}
             {masterListCreatedAtIso ? (
               <span>
-                Master list last updated:{' '}
+                Master list last saved:{' '}
                 <span className="font-medium text-slate-800">{masterListUpdatedLabel}</span>
               </span>
             ) : null}

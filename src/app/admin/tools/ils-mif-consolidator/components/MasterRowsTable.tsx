@@ -169,7 +169,7 @@ export function MasterRowsTable({
                             isParsing ||
                             refreshingCaspioRowId === row.rowId
                           }
-                          title="Re-check this member in Caspio (refresh status / match)"
+                          title="Pull this member from Caspio again (status/match only; does not push MIF auth)"
                           onClick={() => void refreshMemberRowFromCaspio(row)}
                         >
                           {refreshingCaspioRowId === row.rowId ? (
@@ -177,7 +177,7 @@ export function MasterRowsTable({
                           ) : (
                             <RefreshCw className="mr-1 h-3.5 w-3.5" />
                           )}
-                          Refresh Caspio
+                          Re-check Caspio
                         </Button>
                         {canPushAuthToCaspio(row) ? (
                           <Button
@@ -610,7 +610,7 @@ export function MasterRowsTable({
                           isParsing ||
                           refreshingCaspioRowId === row.rowId
                         }
-                        title="Re-match this member against Caspio after you update auth or Caspio info (keeps your edited fields)"
+                        title="Pull this member from Caspio again after updates (keeps your edited MIF/auth fields)"
                         onClick={() => void refreshMemberRowFromCaspio(row)}
                       >
                         {refreshingCaspioRowId === row.rowId ? (
@@ -618,7 +618,7 @@ export function MasterRowsTable({
                         ) : (
                           <RefreshCw className="mr-1 h-3.5 w-3.5" />
                         )}
-                        Caspio
+                        Re-check Caspio
                       </Button>
                       <Button
                         type="button"

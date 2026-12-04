@@ -33,6 +33,12 @@ function extractBearerToken(request: NextRequest): string {
   return tokenMatch?.[1] ? String(tokenMatch[1]).trim() : '';
 }
 
+function isTwoFactorTemporarilyDisabled(): boolean {
+  const disable2FA = String(process.env.DISABLE_2FA || '').trim().toLowerCase();
+  const publicDisable2FA = String(process.env.NEXT_PUBLIC_DISABLE_2FA || '').trim().toLowerCase();
+  return disable2FA === '1' || disable2FA === 'true' || publicDisable2FA === '1' || publicDisable2FA === 'true';
+}
+
 function toDate(value: any): Date | null {
   if (!value) return null;
   if (typeof value?.toDate === 'function') return value.toDate();
@@ -142,7 +148,7 @@ async function requireAdminApiAuthFromToken(
     return { ok: false, status: 403, error: 'Super Admin privileges required' };
   }
 
-  if (requireTwoFactor) {
+  if (requireTwoFactor && !isTwoFactorTemporarilyDisabled()) {
     const has2FA = await hasActiveTwoFactorSession(adminDb, uid, email);
     if (!has2FA) {
       return { ok: false, status: 403, error: 'Active two-factor authentication is required' };
