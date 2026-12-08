@@ -311,6 +311,7 @@ export function AdminActions({ application }: { application: Application }) {
 
       setIsSavingAdminProcessing(true);
       try {
+        const isOnHold = String(adminProcessingStatus).trim().toLowerCase() === 'on hold';
         await saveToApplicationDocs({
           adminProcessingStatus,
           adminProcessingReason: adminProcessingReason.trim(),
@@ -324,11 +325,19 @@ export function AdminActions({ application }: { application: Application }) {
             updatedByUid: adminUser?.uid || null,
             updatedAtIso: new Date().toISOString(),
           }),
+          remindersOnHold: isOnHold,
+          remindersOnHoldAt: isOnHold ? new Date().toISOString() : null,
+          remindersOnHoldBy: isOnHold
+            ? adminUser?.displayName || adminUser?.email || 'Admin'
+            : null,
+          remindersOnHoldReason: isOnHold ? adminProcessingReason.trim() : null,
           lastUpdated: serverTimestamp(),
         });
         toast({
           title: 'Internal status saved',
-          description: `Internal status set to "${adminProcessingStatus}".`,
+          description: isOnHold
+            ? `Internal status set to "On Hold". Repeated email reminders are paused.`
+            : `Internal status set to "${adminProcessingStatus}".`,
           className: 'bg-green-100 text-green-900',
         });
       } catch (error: any) {
@@ -449,6 +458,17 @@ export function AdminActions({ application }: { application: Application }) {
                       <p className="mt-1 text-xs text-blue-800 break-words">
                         {String((application as any)?.adminProcessingReason || 'No reason on file.')}
                       </p>
+                      {String((application as any)?.adminProcessingStatus || '')
+                        .trim()
+                        .toLowerCase() === 'on hold' || (application as any)?.remindersOnHold === true ? (
+                        <p className="mt-2 text-xs font-medium text-violet-800">
+                          Repeated email reminders are paused while this application is on hold.
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-blue-800">
+                          Set status to <strong>On Hold</strong> to stop repeated reminder emails.
+                        </p>
+                      )}
                     </div>
                     {adminProcessingHistory.length > 0 ? (
                       <div className="rounded-md border bg-muted/30 p-3">

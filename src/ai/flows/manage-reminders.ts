@@ -48,6 +48,10 @@ export async function sendReminderEmails(applications: Application[]): Promise<S
             if ((app as any)?.emailRemindersEnabled !== true) {
                 continue;
             }
+            const { isApplicationRemindersOnHold } = await import('@/lib/application-reminders-hold');
+            if (isApplicationRemindersOnHold(app)) {
+                continue;
+            }
             // Find pending forms or uploads
             const incompleteItems = app.forms
                 ?.filter((item: FormStatus) => {

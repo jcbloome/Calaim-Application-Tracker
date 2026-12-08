@@ -2,7 +2,8 @@
 
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { CheckCircle2, XCircle, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
+import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,23 @@ export function ApplicationProgressSummaryCard({
   processTrackerProgress,
   processTrackerStatuses,
 }: ApplicationProgressSummaryCardProps) {
+  const remindersOnHold = isApplicationRemindersOnHold(application);
+  const setRemindersOnHold = async (onHold: boolean) => {
+    await updateReminderSettings(
+      onHold
+        ? {
+            remindersOnHold: true,
+            remindersOnHoldReason: 'Application placed on hold to pause repeated email reminders.',
+            adminProcessingStatus: 'On Hold',
+            adminProcessingReason: 'Application placed on hold to pause repeated email reminders.',
+          }
+        : {
+            remindersOnHold: false,
+            adminProcessingStatus: 'In Process',
+            adminProcessingReason: 'Reminders resumed — application taken off hold.',
+          }
+    );
+  };
   return (
     <Card className="border-dashed">
     <CardContent className="space-y-4 pt-4">
@@ -357,38 +375,73 @@ export function ApplicationProgressSummaryCard({
           <div
             className={cn(
               'flex items-center gap-2 text-base font-semibold',
-              (application as any)?.emailRemindersEnabled === true ? 'text-green-700' : 'text-amber-700'
+              remindersOnHold
+                ? 'text-violet-700'
+                : (application as any)?.emailRemindersEnabled === true
+                  ? 'text-green-700'
+                  : 'text-amber-700'
             )}
           >
-            {(application as any)?.emailRemindersEnabled === true ? (
+            {remindersOnHold ? (
+              <PauseCircle className="h-5 w-5" />
+            ) : (application as any)?.emailRemindersEnabled === true ? (
               <CheckCircle2 className="h-5 w-5" />
             ) : (
               <XCircle className="h-5 w-5" />
             )}
             <span>
-              Email reminders: {(application as any)?.emailRemindersEnabled === true
-                ? `On (${getFrequencyLabel(documentReminderFrequencyDays)}) • Next: ${getNextReminderLabel(documentReminderNextAtMs)}`
-                : 'Off'}
+              {remindersOnHold
+                ? 'Email reminders: On Hold (auto emails paused)'
+                : (application as any)?.emailRemindersEnabled === true
+                  ? `Email reminders: On (${getFrequencyLabel(documentReminderFrequencyDays)}) • Next: ${getNextReminderLabel(documentReminderNextAtMs)}`
+                  : 'Email reminders: Off'}
             </span>
           </div>
           <div
             className={cn(
               'flex items-center gap-2 text-base font-semibold',
-              (application as any)?.statusRemindersEnabled === true ? 'text-green-700' : 'text-amber-700'
+              remindersOnHold
+                ? 'text-violet-700'
+                : (application as any)?.statusRemindersEnabled === true
+                  ? 'text-green-700'
+                  : 'text-amber-700'
             )}
           >
-            {(application as any)?.statusRemindersEnabled === true ? (
+            {remindersOnHold ? (
+              <PauseCircle className="h-5 w-5" />
+            ) : (application as any)?.statusRemindersEnabled === true ? (
               <CheckCircle2 className="h-5 w-5" />
             ) : (
               <XCircle className="h-5 w-5" />
             )}
             <span>
-              Status updates: {(application as any)?.statusRemindersEnabled === true
-                ? `On (${getFrequencyLabel(statusReminderFrequencyDays)}) • Next: ${getNextReminderLabel(statusReminderNextAtMs)}`
-                : 'Off'}
+              {remindersOnHold
+                ? 'Status updates: On Hold (auto emails paused)'
+                : (application as any)?.statusRemindersEnabled === true
+                  ? `Status updates: On (${getFrequencyLabel(statusReminderFrequencyDays)}) • Next: ${getNextReminderLabel(statusReminderNextAtMs)}`
+                  : 'Status updates: Off'}
             </span>
           </div>
-          <div className="pl-7">
+          <div className="pl-7 flex flex-wrap gap-2">
+            <Button
+              variant={remindersOnHold ? 'default' : 'outline'}
+              size="sm"
+              className={cn(
+                'w-full sm:w-auto',
+                remindersOnHold ? 'bg-violet-700 hover:bg-violet-800' : 'border-violet-300 text-violet-900'
+              )}
+              disabled={isUpdatingReminderControls}
+              onClick={() => void setRemindersOnHold(!remindersOnHold)}
+            >
+              {isUpdatingReminderControls ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : remindersOnHold ? (
+                <PlayCircle className="h-4 w-4 mr-2" />
+              ) : (
+                <PauseCircle className="h-4 w-4 mr-2" />
+              )}
+              {remindersOnHold ? 'Resume reminders (take off hold)' : 'Place application on hold'}
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -398,6 +451,11 @@ export function ApplicationProgressSummaryCard({
               Open reminder preview tools
             </Button>
           </div>
+          {remindersOnHold ? (
+            <div className="pl-7 text-xs text-violet-800">
+              Repeated document and status reminder emails are paused while this application is on hold.
+            </div>
+          ) : null}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 pl-7 rounded-lg border bg-muted/10 p-3">
             <div className="space-y-2">
               <Label className="text-xs font-medium text-muted-foreground">Status updates frequency</Label>

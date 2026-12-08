@@ -6,6 +6,7 @@ import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-ut
 import { resolveAppPathUrl } from '@/lib/app-urls';
 import { collectPrimaryContactCcEmails } from '@/lib/portal-access';
 import { buildMemberActionLogEntry, MEMBER_ACTION_KEYS } from '@/lib/member-action-log';
+import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
 
 let adminDb: any;
 try {
@@ -227,6 +228,13 @@ export async function POST(request: NextRequest) {
       });
     }
     const forms = Array.isArray(appData?.forms) ? appData.forms : [];
+    if (isApplicationRemindersOnHold(appData) && !Boolean(previewOnly) && !Boolean(testOnly)) {
+      return NextResponse.json({
+        success: true,
+        skippedOnHold: true,
+        message: 'Application is on hold — status reminder emails are paused.',
+      });
+    }
     const statusRemindersEnabled = Boolean(appData?.statusRemindersEnabled);
     if (!statusRemindersEnabled && !Boolean(previewOnly) && !Boolean(testOnly)) {
       return NextResponse.json({ success: true, skippedDisabled: true });

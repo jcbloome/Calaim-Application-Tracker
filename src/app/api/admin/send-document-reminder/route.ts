@@ -5,6 +5,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendReminderEmail } from '@/app/actions/send-email';
 import { resolveAppBaseUrl } from '@/lib/app-urls';
 import { collectPrimaryContactCcEmails } from '@/lib/portal-access';
+import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
 
 let adminDb: any;
 try {
@@ -97,6 +98,13 @@ export async function POST(request: NextRequest) {
     }
     
     const appData = appDoc.data();
+    if (!previewOnly && isApplicationRemindersOnHold(appData)) {
+      return NextResponse.json({
+        success: true,
+        skippedOnHold: true,
+        message: 'Application is on hold — document reminders are paused. Resume hold to send reminders.',
+      });
+    }
     if (!previewOnly && appData?.emailRemindersEnabled !== true) {
       return NextResponse.json({
         success: true,

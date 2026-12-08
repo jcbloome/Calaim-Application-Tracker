@@ -7,9 +7,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Mail, Loader2, Eye, Bell } from 'lucide-react';
+import { Mail, Loader2, Eye, Bell, PauseCircle } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
 import {
   Select,
   SelectTrigger,
@@ -112,6 +113,7 @@ export function ReminderSettingsDialog({
   isSendingFamilyStatusNow,
   familyStatusHistory,
 }: ReminderSettingsDialogProps) {
+  const remindersOnHold = isApplicationRemindersOnHold(application);
   return (
     <Dialog open={isReminderDialogOpen} onOpenChange={setIsReminderDialogOpen}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-auto">
@@ -122,6 +124,46 @@ export function ReminderSettingsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 p-3 border rounded-lg bg-violet-50 border-violet-200">
+            <div className="flex items-start gap-2">
+              <PauseCircle className="h-4 w-4 text-violet-700 mt-0.5" />
+              <div>
+                <Label htmlFor="reminders-on-hold" className="text-sm font-medium text-violet-950">
+                  Place application on hold
+                </Label>
+                <p className="text-xs text-violet-800">
+                  Stops repeated document and status reminder emails until you resume.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isUpdatingReminderControls && <Loader2 className="h-4 w-4 animate-spin" />}
+              <Switch
+                id="reminders-on-hold"
+                checked={remindersOnHold}
+                onCheckedChange={(enabled) =>
+                  updateReminderSettings(
+                    enabled
+                      ? {
+                          remindersOnHold: true,
+                          remindersOnHoldReason:
+                            'Application placed on hold to pause repeated email reminders.',
+                          adminProcessingStatus: 'On Hold',
+                          adminProcessingReason:
+                            'Application placed on hold to pause repeated email reminders.',
+                        }
+                      : {
+                          remindersOnHold: false,
+                          adminProcessingStatus: 'In Process',
+                          adminProcessingReason: 'Reminders resumed — application taken off hold.',
+                        }
+                  )
+                }
+                disabled={isUpdatingReminderControls}
+              />
+            </div>
+          </div>
+
           <div ref={emailReminderSectionRef} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30">
             <div className="flex items-center space-x-2">
               <Mail className="h-4 w-4 text-muted-foreground" />

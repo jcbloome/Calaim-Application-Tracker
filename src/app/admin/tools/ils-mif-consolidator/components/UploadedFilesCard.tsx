@@ -83,7 +83,7 @@ export function UploadedFilesCard({
             Each uploaded MIF is saved with its members. Expand a row to see names and MRNs. Same-date uploads report
             how many members are new before merge.
             {masterListCreatedAtIso
-              ? ` Master list last updated ${new Date(masterListCreatedAtIso).toLocaleString()}.`
+              ? ` Master last saved ${new Date(masterListCreatedAtIso).toLocaleString()}.`
               : ''}
           </CardDescription>
         ) : null}

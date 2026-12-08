@@ -52,8 +52,14 @@ export const sendDocumentReminders = onSchedule({
       // Check if application has missing required documents and reminders are enabled
       const missingDocs = getMissingRequiredDocuments(application);
       const emailRemindersEnabled = application.emailRemindersEnabled === true;
+      const remindersOnHold =
+        application.remindersOnHold === true ||
+        String(application.adminProcessingStatus || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[_-]+/g, ' ') === 'on hold';
       
-      if (missingDocs.length > 0 && emailRemindersEnabled) {
+      if (missingDocs.length > 0 && emailRemindersEnabled && !remindersOnHold) {
         const frequencyDays = Math.max(1, Number(application.documentReminderFrequencyDays) || defaultFrequencyDays);
         const frequencyAgo = new Date(now.getTime() - (frequencyDays * 24 * 60 * 60 * 1000));
         const lastSubmitted = application.lastUpdated?.toDate() || application.createdAt?.toDate();

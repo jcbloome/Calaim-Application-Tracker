@@ -17,6 +17,8 @@
 
 ## Changes 2026-11-25
 
+- **ILS MIF consolidator — “last updated” vs Load Latest:** The green **Master last saved** stamp is `_meta.updatedAt` from upload / Save master now / Re-check Caspio (which auto-saves). **Load Latest** rechecks Caspio and does **not** bump that stamp — so Nov 30 stayed visible after later Load Latest clicks. UI now labels it **Master last saved**, shows a separate **Last Caspio check** (persisted as `_meta.lastCaspioCheckAtIso`), and notes that the date in a MIF filename is Kaiser’s generated date, not upload time. Robust Firestore Timestamp→ISO parsing. Files: `ils-mif-consolidator/page.tsx`, `ConsolidatorWorkflowCard.tsx`, `UploadedFilesCard.tsx`, `handoff.md`.
+
 - **Commit `87b0be39`:** Currently Health Net on MIF compare + member file cards; MCP_CIN resolve; SDS/ours-only Excel polish.
 
 - **ISP Workflow — Sync from Caspio felt like a no-op:** Ported Cover Sheet sync UX — immediate “Syncing…” toast, timeout, 503/504 hint, success before live preview, Sync not blocked by Load. Files: `src/app/admin/tools/isp-workflow/page.tsx`, `handoff.md`.
@@ -66,6 +68,8 @@
 - **H2022 Status — Pull first, then choose work view:** Pull H2022 Dates stays at top. After pull, two chooser cards open either **H2022 / T2038 Authorization Dates** (search/filters + per-member refresh) or **Lookup Kaiser RCFE with no H2022 dates** (with refresh). Files: `h2022-claim-checker/page.tsx`, `handoff.md`. Commit `e83e6885`.
 
 - **H2022 Status — Firestore cache + no clipped columns:** Auth dates and RCFE no-H2022 lists save to `h2022_status_cache` (chunked) with last Caspio pull + stored timestamps. Page auto-loads cache; Caspio refresh is on demand. Per-member refresh patches cache. RCFE/auth tables use horizontal scroll so the last column is not cut off. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`. Commit `e83e6885`.
+
+- **Application On Hold pauses reminder emails:** Pathway summary + Reminder settings dialog can place an application on hold (`remindersOnHold` + `adminProcessingStatus: On Hold`). Auto document/status/CS reminder crons and send APIs skip on-hold apps; AdminActions On Hold also sets the pause. Resume restores In Process. Files: `application-reminders-hold.ts`, `update-notification-settings/route.ts`, `cron/reminders`, `manage-reminders.ts`, `send-document-reminder`, `send-family-status-reminder`, `send-cs-reminder`, `document-reminders.ts`, `cs-summary-reminders.ts`, `ApplicationProgressSummaryCard.tsx`, `ReminderSettingsDialog.tsx`, `AdminActions.tsx`, `definitions.ts`, `handoff.md`.
 
 - **Bulk email — no duplicate sends for shared contacts:** Kaiser inactive RCFE notices now merge selected facilities by unique admin email before send (`mergeKaiserInactiveGroupsByEmail`). One contact spanning multiple RCFEs gets a single combined notice (members deduped by Client_ID2; body lists all facilities). RCFE Bulk Email also normalizes + Set-dedupes recipients on the client and API. Files: `src/lib/kaiser-inactive-rcfe-notice.ts`, `src/app/api/admin/batch-eligibility/kaiser-inactive-notify/route.ts`, `src/app/admin/tools/batch-eligibility-log/page.tsx`, `src/app/admin/rcfe-bulk-email/page.tsx`, `src/app/api/rcfe-bulk-email/route.ts`, `handoff.md`.
 

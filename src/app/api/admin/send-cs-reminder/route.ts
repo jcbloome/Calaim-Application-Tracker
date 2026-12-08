@@ -79,6 +79,14 @@ export async function POST(request: NextRequest) {
     }
 
     const appData = appDoc.data();
+    const { isApplicationRemindersOnHold } = await import('@/lib/application-reminders-hold');
+    if (reminderType === 'email' && isApplicationRemindersOnHold(appData)) {
+      return NextResponse.json({
+        success: true,
+        skippedOnHold: true,
+        message: 'Application is on hold — CS summary email reminders are paused.',
+      });
+    }
     if (reminderType === 'email' && appData?.emailRemindersEnabled !== true) {
       return NextResponse.json({
         success: true,

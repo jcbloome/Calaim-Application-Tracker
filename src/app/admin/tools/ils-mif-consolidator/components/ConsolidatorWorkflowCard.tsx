@@ -66,6 +66,8 @@ export interface ConsolidatorWorkflowCardProps {
   masterListCreatedAtIso: string;
   lastMifUploadedAtIso: string;
   masterListUpdatedLabel: string;
+  lastCaspioCheckAtIso?: string;
+  lastCaspioCheckLabel?: string;
   lastMifUploadedSummary: string;
   lastMifUploadedFileName: string;
   lastMifUploadedLabel: string;
@@ -129,6 +131,8 @@ export function ConsolidatorWorkflowCard({
   masterListCreatedAtIso,
   lastMifUploadedAtIso,
   masterListUpdatedLabel,
+  lastCaspioCheckAtIso = '',
+  lastCaspioCheckLabel = '',
   lastMifUploadedSummary,
   lastMifUploadedFileName,
   lastMifUploadedLabel,
@@ -337,14 +341,23 @@ export function ConsolidatorWorkflowCard({
           </Button>
         </div>
 
-        {masterListCreatedAtIso || lastMifUploadedAtIso ? (
+        {masterListCreatedAtIso || lastMifUploadedAtIso || lastCaspioCheckAtIso ? (
           <div className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 space-y-1">
             {masterListUpdatedLabel ? (
               <div>
-                <span className="font-semibold">Master list last saved:</span>{' '}
+                <span className="font-semibold">Master last saved:</span>{' '}
                 <span className="font-mono tabular-nums">{masterListUpdatedLabel}</span>
                 <span className="ml-2 text-xs text-emerald-800">
-                  (timestamp of the latest saved consolidation run)
+                  (upload / Save master now / Re-check Caspio — not Load Latest alone)
+                </span>
+              </div>
+            ) : null}
+            {lastCaspioCheckLabel ? (
+              <div>
+                <span className="font-semibold">Last Caspio check:</span>{' '}
+                <span className="font-mono tabular-nums">{lastCaspioCheckLabel}</span>
+                <span className="ml-2 text-xs text-emerald-800">
+                  (Load Latest / Re-check)
                 </span>
               </div>
             ) : null}
@@ -363,14 +376,14 @@ export function ConsolidatorWorkflowCard({
               </div>
             ) : null}
             <div className="text-xs text-emerald-800">
-              Load Latest Master List refreshes from Firestore and re-checks Kaiser Caspio for status changes.
+              Load Latest refreshes Caspio status without changing the master save time. Upload MIFs or Save master now to bump that stamp. The date in a MIF filename is Kaiser&apos;s generated date, not when you uploaded it.
             </div>
           </div>
         ) : (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            Master list last-updated time is not available yet. Use{' '}
-            <span className="font-medium">Load Latest Master List</span> after a save, or upload/re-check Caspio to
-            create the master timestamp.
+            Master last-saved time is not available yet. Upload MIFs or use{' '}
+            <span className="font-medium">Save master now</span> /{' '}
+            <span className="font-medium">Re-check Caspio</span> to create it.
           </div>
         )}
 
@@ -413,8 +426,14 @@ export function ConsolidatorWorkflowCard({
             {lastMatchedLabel ? <span>Last Caspio check: {lastMatchedLabel}</span> : null}
             {masterListCreatedAtIso ? (
               <span>
-                Master list last saved:{' '}
+                Master last saved:{' '}
                 <span className="font-medium text-slate-800">{masterListUpdatedLabel}</span>
+              </span>
+            ) : null}
+            {lastCaspioCheckLabel && !lastMatchedLabel ? (
+              <span>
+                Last Caspio check:{' '}
+                <span className="font-medium text-slate-800">{lastCaspioCheckLabel}</span>
               </span>
             ) : null}
             {lastMifUploadedSummary ? (

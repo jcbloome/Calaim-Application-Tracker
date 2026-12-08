@@ -163,6 +163,57 @@ import { DeclinedMemberEmailDialog } from './components/DeclinedMemberEmailDialo
 import { NorthernBatchEmailDialog } from './components/NorthernBatchEmailDialog';
 import { AuthDetailDialog } from './components/AuthDetailDialog';
 
+/** Parse Firestore Timestamp / ISO / Date into an ISO string (avoids String(Timestamp) → "[object Object]"). */
+function firestoreValueToIso(value: unknown): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if (!s || s === '[object Object]') return '';
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
+  }
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value.toISOString() : '';
+  }
+  if (typeof value === 'object') {
+    const v = value as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof v.toDate === 'function') {
+      try {
+        const d = v.toDate();
+        if (d && Number.isFinite(d.getTime())) return d.toISOString();
+      } catch {
+        /* ignore */
+      }
+    }
+    const seconds = Number(v._seconds ?? v.seconds ?? 0);
+    if (Number.isFinite(seconds) && seconds > 0) return new Date(seconds * 1000).toISOString();
+  }
+  return '';
+}
+
+function pickLatestIso(...values: unknown[]): string {
+  let best = '';
+  let bestMs = 0;
+  for (const value of values) {
+    const iso = firestoreValueToIso(value);
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < bestMs) continue;
+    bestMs = ms;
+    best = iso;
+  }
+  return best;
+}
+
+function formatIsoLocal(iso: string): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
 export default function IlsMifConsolidatorPage() {
   const { toast } = useToast();
   const firestore = useFirestore();
@@ -209,6 +260,8 @@ export default function IlsMifConsolidatorPage() {
   const [viewedNorthernBatch, setViewedNorthernBatch] = useState<NorthernDeclineBatchRecord | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<IlsMifUploadedFileRecord[]>([]);
   const [masterListCreatedAtIso, setMasterListCreatedAtIso] = useState('');
+  /** Last time Load Latest / Re-check finished a Caspio scan (may be newer than master save). */
+  const [lastCaspioCheckAtIso, setLastCaspioCheckAtIso] = useState('');
   /** Net-new unique members added to the session master from uploads this session. */
   const [sessionNetNewFromUploads, setSessionNetNewFromUploads] = useState(0);
   const [lastUploadStats, setLastUploadStats] = useState<{
@@ -1527,8 +1580,9 @@ export default function IlsMifConsolidatorPage() {
 
       const metaData = metaSnap.exists() ? metaSnap.data() || {} : {};
       setMasterListCreatedAtIso(
-        String(metaData.updatedAt || metaData.latestRunAtIso || nextRuns[0]?.createdAtIso || '')
+        pickLatestIso(metaData.updatedAt, metaData.updatedAtServer, metaData.latestRunAtIso, nextRuns[0]?.createdAtIso)
       );
+      setLastCaspioCheckAtIso(firestoreValueToIso(metaData.lastCaspioCheckAtIso));
     } catch (error) {
       console.warn('Failed to load consolidator history:', error);
     }
@@ -1574,14 +1628,14 @@ export default function IlsMifConsolidatorPage() {
         : '';
     return `${name} · ${lastMifUploadedLabel}${members}`;
   }, [lastMifUploadedFileName, lastMifUploadedLabel, lastMifUploadedRowCount]);
-  const masterListUpdatedLabel = useMemo(() => {
-    if (!masterListCreatedAtIso) return '';
-    try {
-      return new Date(masterListCreatedAtIso).toLocaleString();
-    } catch {
-      return masterListCreatedAtIso;
-    }
-  }, [masterListCreatedAtIso]);
+  const masterListUpdatedLabel = useMemo(
+    () => formatIsoLocal(masterListCreatedAtIso),
+    [masterListCreatedAtIso]
+  );
+  const lastCaspioCheckLabel = useMemo(
+    () => formatIsoLocal(lastCaspioCheckAtIso),
+    [lastCaspioCheckAtIso]
+  );
   const rawMembersAcrossUploadedMifs = useMemo(
     () => uploadedFiles.reduce((sum, file) => sum + (Number(file.rowCount) || 0), 0),
     [uploadedFiles]
@@ -3000,8 +3054,11 @@ export default function IlsMifConsolidatorPage() {
       (Array.isArray(metaData.sourceFiles) ? metaData.sourceFiles : []).forEach((name: string) => {
         if (name) files.add(String(name));
       });
-      if (metaData.updatedAt || metaData.latestRunAtIso) {
-        setMasterListCreatedAtIso(String(metaData.updatedAt || metaData.latestRunAtIso || ''));
+      {
+        const savedIso = pickLatestIso(metaData.updatedAt, metaData.updatedAtServer, metaData.latestRunAtIso);
+        if (savedIso) setMasterListCreatedAtIso(savedIso);
+        const caspioIso = firestoreValueToIso(metaData.lastCaspioCheckAtIso);
+        if (caspioIso) setLastCaspioCheckAtIso(caspioIso);
       }
 
       try {
@@ -3139,7 +3196,10 @@ export default function IlsMifConsolidatorPage() {
           (Array.isArray(runData.sourceFiles) ? runData.sourceFiles : []).forEach((name: string) => {
             if (name) files.add(String(name));
           });
-          if (runData.createdAtIso) setMasterListCreatedAtIso(String(runData.createdAtIso));
+          {
+            const runCreatedIso = firestoreValueToIso(runData.createdAtIso);
+            if (runCreatedIso) setMasterListCreatedAtIso(runCreatedIso);
+          }
         }
         memberSnap.forEach((docSnap) => {
           const data = docSnap.data() as IlsMifMasterRow;
@@ -3316,15 +3376,23 @@ export default function IlsMifConsolidatorPage() {
       setSourceFiles(sortMifFileNamesByGeneratedDate(Array.from(files), 'desc'));
       setActiveRunId(preferredRunId || '');
       setHasCheckedCaspio(true);
+      const caspioCheckedAtIso = new Date().toISOString();
+      setLastCaspioCheckAtIso(caspioCheckedAtIso);
+      const caspioCheckedLabel = formatIsoLocal(caspioCheckedAtIso);
       setLastMatchedLabel(
         orphanNetAdded > 0
-          ? `Merged ${orphanNetAdded} from unsaved upload(s) + Caspio status scan`
+          ? `Merged ${orphanNetAdded} from unsaved upload(s) + Caspio status scan · ${caspioCheckedLabel}`
           : loadFullMaster
-            ? 'Full shared master list + Caspio status scan'
+            ? `Full shared master list + Caspio status scan · ${caspioCheckedLabel}`
             : preferredRunId
-              ? `From saved run ${preferredRunId} + Caspio status scan`
-              : 'From saved master list + Caspio status scan'
+              ? `From saved run ${preferredRunId} + Caspio status scan · ${caspioCheckedLabel}`
+              : `From saved master list + Caspio status scan · ${caspioCheckedLabel}`
       );
+      void setDoc(
+        doc(firestore, ILS_MIF_MASTER_COLLECTION, '_meta'),
+        { lastCaspioCheckAtIso: caspioCheckedAtIso },
+        { merge: true }
+      ).catch((err) => console.warn('Failed to persist lastCaspioCheckAtIso:', err));
       setFilter(statusUpdateCount > 0 ? 'status-updates' : 'new');
       setNorthernOnly(false);
       setMasterPage(0);
@@ -3347,24 +3415,19 @@ export default function IlsMifConsolidatorPage() {
       const sourceMissing = finalRows.filter(
         (r) => r.mergeStatus !== 'duplicate_in_batch' && !String(r.sourceFileName || '').trim()
       ).length;
-      const masterUpdatedAtIso = String(
-        metaData.updatedAt || metaData.latestRunAtIso || masterListCreatedAtIso || ''
-      ).trim();
+      // Load Latest rechecks Caspio but does NOT rewrite the master save stamp.
+      const masterUpdatedAtIso =
+        pickLatestIso(metaData.updatedAt, metaData.updatedAtServer, metaData.latestRunAtIso) ||
+        masterListCreatedAtIso;
       if (masterUpdatedAtIso) {
         setMasterListCreatedAtIso(masterUpdatedAtIso);
       }
-      const masterUpdatedLabel = (() => {
-        if (!masterUpdatedAtIso) return '';
-        try {
-          return new Date(masterUpdatedAtIso).toLocaleString();
-        } catch {
-          return masterUpdatedAtIso;
-        }
-      })();
+      const masterUpdatedLabel = formatIsoLocal(masterUpdatedAtIso);
       toast({
         title: loadFullMaster ? 'Full master list loaded + Caspio refreshed' : 'Consolidation run loaded + Caspio refreshed',
         description:
           (masterUpdatedLabel ? `Master last saved: ${masterUpdatedLabel}. ` : '') +
+          (caspioCheckedLabel ? `Caspio checked: ${caspioCheckedLabel}. ` : '') +
           (lastMifUploadedSummary ? `Last MIF uploaded: ${lastMifUploadedSummary}. ` : '') +
           `${uniqueLoaded} unique members from Firestore` +
           (loadFullMaster ? ' (shared master)' : ` · run ${preferredRunId}`) +
@@ -4081,6 +4144,7 @@ export default function IlsMifConsolidatorPage() {
     setSelected({});
     setActiveRunId('');
     setMasterListCreatedAtIso('');
+    setLastCaspioCheckAtIso('');
     setQueryText('');
     setFilter('all');
     setHasCheckedCaspio(false);
@@ -5006,6 +5070,8 @@ export default function IlsMifConsolidatorPage() {
         masterListCreatedAtIso={masterListCreatedAtIso}
         lastMifUploadedAtIso={lastMifUploadedAtIso}
         masterListUpdatedLabel={masterListUpdatedLabel}
+        lastCaspioCheckAtIso={lastCaspioCheckAtIso}
+        lastCaspioCheckLabel={lastCaspioCheckLabel}
         lastMifUploadedSummary={lastMifUploadedSummary}
         lastMifUploadedFileName={lastMifUploadedFileName}
         lastMifUploadedLabel={lastMifUploadedLabel}

@@ -61,9 +61,15 @@ export const sendCsSummaryReminders = onSchedule({
       
       const application = doc.data();
       const remindersEnabled = application.emailRemindersEnabled === true;
+      const remindersOnHold =
+        application.remindersOnHold === true ||
+        String(application.adminProcessingStatus || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[_-]+/g, ' ') === 'on hold';
       const completedSummary = hasCompletedCsSummary(application);
       
-      if (!remindersEnabled || completedSummary || !application.referrerEmail) {
+      if (!remindersEnabled || remindersOnHold || completedSummary || !application.referrerEmail) {
         continue;
       }
       
@@ -150,10 +156,16 @@ export const triggerCsSummaryReminders = onCall({
       
       const application = doc.data();
       const remindersEnabled = application.emailRemindersEnabled === true;
+      const remindersOnHold =
+        application.remindersOnHold === true ||
+        String(application.adminProcessingStatus || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[_-]+/g, ' ') === 'on hold';
       const completedSummary = hasCompletedCsSummary(application);
       const reminderCount = Number(application.csSummaryReminderCount || 0);
       
-      if (!remindersEnabled || completedSummary || reminderCount >= 2 || !application.referrerEmail) {
+      if (!remindersEnabled || remindersOnHold || completedSummary || reminderCount >= 2 || !application.referrerEmail) {
         continue;
       }
       

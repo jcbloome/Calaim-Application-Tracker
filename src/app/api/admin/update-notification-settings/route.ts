@@ -29,6 +29,10 @@ export async function POST(request: NextRequest) {
       emailRemindersEnabled,
       emailRemindersEnabledAt,
       statusRemindersEnabled,
+      remindersOnHold,
+      remindersOnHoldReason,
+      adminProcessingStatus,
+      adminProcessingReason,
       reviewNotificationSent,
       documentReminderFrequencyDays,
       statusReminderFrequencyDays,
@@ -70,6 +74,73 @@ export async function POST(request: NextRequest) {
     }
     if (statusRemindersEnabled !== undefined) {
       updateData.statusRemindersEnabled = Boolean(statusRemindersEnabled);
+    }
+    if (remindersOnHold !== undefined) {
+      const onHold = Boolean(remindersOnHold);
+      updateData.remindersOnHold = onHold;
+      if (onHold) {
+        updateData.remindersOnHoldAt = new Date().toISOString();
+        updateData.remindersOnHoldBy = String(authz.email || authz.uid || 'Admin').trim() || 'Admin';
+        updateData.remindersOnHoldReason =
+          String(remindersOnHoldReason || '').trim() ||
+          'Application placed on hold to pause repeated email reminders.';
+        // Keep internal processing status aligned unless caller already set it.
+        if (adminProcessingStatus === undefined) {
+          updateData.adminProcessingStatus = 'On Hold';
+          updateData.adminProcessingReason =
+            String(adminProcessingReason || remindersOnHoldReason || '').trim() ||
+            'Application placed on hold to pause repeated email reminders.';
+          updateData.adminProcessingUpdatedAt = FieldValue.serverTimestamp();
+          updateData.adminProcessingUpdatedBy =
+            String(authz.email || authz.uid || 'Admin').trim() || 'Admin';
+          updateData.adminProcessingUpdatedByUid = authz.uid || null;
+          updateData.adminProcessingHistory = FieldValue.arrayUnion({
+            status: 'On Hold',
+            reason: updateData.adminProcessingReason,
+            updatedBy: updateData.adminProcessingUpdatedBy,
+            updatedByUid: authz.uid || null,
+            updatedAtIso: new Date().toISOString(),
+          });
+        }
+      } else {
+        updateData.remindersOnHoldAt = null;
+        updateData.remindersOnHoldBy = null;
+        updateData.remindersOnHoldReason = null;
+      }
+    }
+    if (adminProcessingStatus !== undefined) {
+      const nextStatus = String(adminProcessingStatus || '').trim();
+      if (nextStatus) {
+        updateData.adminProcessingStatus = nextStatus;
+        const reason =
+          String(adminProcessingReason || remindersOnHoldReason || '').trim() ||
+          (nextStatus.toLowerCase() === 'on hold'
+            ? 'Application placed on hold to pause repeated email reminders.'
+            : 'Internal processing status updated.');
+        updateData.adminProcessingReason = reason;
+        updateData.adminProcessingUpdatedAt = FieldValue.serverTimestamp();
+        updateData.adminProcessingUpdatedBy =
+          String(authz.email || authz.uid || 'Admin').trim() || 'Admin';
+        updateData.adminProcessingUpdatedByUid = authz.uid || null;
+        updateData.adminProcessingHistory = FieldValue.arrayUnion({
+          status: nextStatus,
+          reason,
+          updatedBy: updateData.adminProcessingUpdatedBy,
+          updatedByUid: authz.uid || null,
+          updatedAtIso: new Date().toISOString(),
+        });
+        if (nextStatus.toLowerCase() === 'on hold') {
+          updateData.remindersOnHold = true;
+          updateData.remindersOnHoldAt = new Date().toISOString();
+          updateData.remindersOnHoldBy = updateData.adminProcessingUpdatedBy;
+          updateData.remindersOnHoldReason = reason;
+        } else if (remindersOnHold === undefined) {
+          updateData.remindersOnHold = false;
+          updateData.remindersOnHoldAt = null;
+          updateData.remindersOnHoldBy = null;
+          updateData.remindersOnHoldReason = null;
+        }
+      }
     }
     if (reviewNotificationSent !== undefined) {
       updateData.reviewNotificationSent = Boolean(reviewNotificationSent);

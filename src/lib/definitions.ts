@@ -181,6 +181,11 @@ export type Application = {
   rcfeAdminEmail?: string | null;
   // Notification settings
   emailRemindersEnabled?: boolean;
+  /** When true (or adminProcessingStatus is On Hold), auto reminder emails are skipped. */
+  remindersOnHold?: boolean;
+  remindersOnHoldAt?: Timestamp | FieldValue | string | null;
+  remindersOnHoldBy?: string | null;
+  remindersOnHoldReason?: string | null;
   reviewNotificationSent?: boolean;
   emailRemindersEnabledAt?: Timestamp | FieldValue;
   reviewNotificationSentAt?: Timestamp | FieldValue;

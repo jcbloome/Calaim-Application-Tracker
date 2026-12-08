@@ -5,6 +5,7 @@ import * as admin from 'firebase-admin';
 import { Application } from '@/lib/definitions';
 import { FormValues } from '@/app/forms/cs-summary-form/schema';
 import { buildMemberActionLogEntry, MEMBER_ACTION_KEYS } from '@/lib/member-action-log';
+import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
 
 // DO NOT MOVE THIS IMPORT. It must be the first line to initialize Firebase Admin.
 import '@/ai/firebase';
@@ -62,6 +63,7 @@ export async function GET(request: Request) {
 
     const appsToRemind = allApplications.filter(({ data }) =>
       !isAdminDevelopingAsUser(data) &&
+      !isApplicationRemindersOnHold(data) &&
       data.emailRemindersEnabled === true &&
       (data.status === 'In Progress' || data.status === 'Requires Revision') &&
       data.forms?.some(form => form.status === 'Pending') &&
