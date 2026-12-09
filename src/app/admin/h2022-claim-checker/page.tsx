@@ -72,7 +72,7 @@ type MemberH2022Row = {
   kaiserUserAssignment?: string;
   /** Caspio Kaiser_H2022_Status */
   kaiserH2022Status?: string;
-  /** Caspio Kaiser_H2022_Established (text and/or date) */
+  /** Caspio H2022_Status (formerly Kaiser_H2022_Established; text and/or date) */
   kaiserH2022Established?: string;
   kaiserH2022EstablishedDate?: string | null;
   county?: string;
@@ -190,7 +190,7 @@ const h2022EstablishedLabel = (row: MemberH2022Row) => {
   return raw || '(blank)';
 };
 
-/** Color classes for RCFE lookup “H2022 Status” (Caspio Kaiser_H2022_Established). */
+/** Color classes for RCFE lookup “H2022 Status” (Caspio H2022_Status). */
 const h2022EstablishedBadgeClass = (label: string) => {
   const raw = String(label || '')
     .trim()
@@ -1457,7 +1457,7 @@ export default function H2022ClaimCheckerPage() {
                           onChange={(e) => setRcfeLookupH2022EstablishedFilter(e.target.value)}
                           className="mt-1 block h-8 w-full max-w-[180px] rounded-md border bg-background px-2 text-xs"
                           aria-label="Filter RCFE lookup by H2022 Status"
-                          title="Caspio Kaiser_H2022_Established"
+                          title="Caspio H2022_Status"
                         >
                           <option value="all">All H2022 statuses</option>
                           {rcfeLookupH2022EstablishedOptions.map((opt) => (

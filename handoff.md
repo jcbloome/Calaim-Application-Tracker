@@ -17,7 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **H2022 Status — RCFE lookup Kaiser_H2022_Established:** Lookup Kaiser RCFE with no H2022 dates pulls `Kaiser_H2022_Established` from `CalAIM_tbl_Members`, labeled **H2022 Status** with color badges (replaces `Kaiser_H2022_Status`). H2022 Start/End sit right after Kaiser_User_Assignment. Excludes CalAIM Status **Not interested** and **Authorized on hold**. Caspio refresh resets Assignment/H2022 Status filters (avoids empty list from a sticky Case Closed pick). Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
+- **H2022 Status — RCFE lookup H2022_Status:** Lookup Kaiser RCFE with no H2022 dates pulls Caspio `H2022_Status` (renamed from `Kaiser_H2022_Established`; old key still accepted for cache) as the **H2022 Status** column with color badges. H2022 Start/End sit right after Kaiser_User_Assignment. Excludes CalAIM Status **Not interested** and **Authorized on hold**. Caspio refresh resets Assignment/H2022 Status filters. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **ILS MIF consolidator — “last updated” vs Load Latest:** The green **Master last saved** stamp is `_meta.updatedAt` from upload / Save master now / Re-check Caspio (which auto-saves). **Load Latest** rechecks Caspio and does **not** bump that stamp — so Nov 30 stayed visible after later Load Latest clicks. UI now labels it **Master last saved**, shows a separate **Last Caspio check** (persisted as `_meta.lastCaspioCheckAtIso`), and notes that the date in a MIF filename is Kaiser’s generated date, not upload time. Robust Firestore Timestamp→ISO parsing. Files: `ils-mif-consolidator/page.tsx`, `ConsolidatorWorkflowCard.tsx`, `UploadedFilesCard.tsx`, `handoff.md`.
 
