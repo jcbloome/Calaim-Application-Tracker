@@ -152,8 +152,25 @@ const hasRealRcfe = (row: MemberH2022Row) => {
   return Boolean(name) && !isPlaceholderRcfeName(name);
 };
 
+/** CalAIM statuses that should never appear on Kaiser RCFE with no H2022 dates. */
+const isRcfeLookupExcludedCalaimStatus = (status: unknown) => {
+  const raw = String(status || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!raw) return false;
+  if (raw.includes('not interested')) return true;
+  // "Authorized on hold" only — plain "Authorized" stays eligible.
+  if (raw.includes('authorized') && raw.includes('on hold')) return true;
+  return false;
+};
+
 const isRcfeMissingH2022 = (row: MemberH2022Row) =>
-  row.plan === 'kaiser' && hasRealRcfe(row) && Boolean(row.missingH2022Dates);
+  row.plan === 'kaiser' &&
+  hasRealRcfe(row) &&
+  Boolean(row.missingH2022Dates) &&
+  !isRcfeLookupExcludedCalaimStatus(row.calaimStatus);
 
 const assignmentLabel = (row: MemberH2022Row) => {
   const raw = String(row.kaiserUserAssignment || '').trim();
@@ -171,6 +188,55 @@ const h2022EstablishedLabel = (row: MemberH2022Row) => {
   if (date) return formatDate(date);
   const raw = String(row.kaiserH2022Established || '').trim();
   return raw || '(blank)';
+};
+
+/** Color classes for RCFE lookup “H2022 Status” (Caspio Kaiser_H2022_Established). */
+const h2022EstablishedBadgeClass = (label: string) => {
+  const raw = String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!raw || raw === '(blank)') {
+    return 'border-slate-200 bg-slate-50 text-slate-500 font-normal';
+  }
+  // Date-looking values (mm/dd/yyyy from formatDate)
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(label || '').trim())) {
+    return 'border-emerald-300 bg-emerald-50 text-emerald-900';
+  }
+  if (
+    raw.includes('not interested') ||
+    raw.includes('denied') ||
+    raw.includes('cancel') ||
+    raw.includes('closed') ||
+    raw === 'no'
+  ) {
+    return 'border-rose-300 bg-rose-50 text-rose-900';
+  }
+  if (
+    raw.includes('on hold') ||
+    raw.includes('pending') ||
+    raw.includes('requested') ||
+    raw.includes('sent') ||
+    raw.includes('wait')
+  ) {
+    return 'border-amber-300 bg-amber-50 text-amber-950';
+  }
+  if (
+    raw.includes('establish') ||
+    raw.includes('authorized') ||
+    raw.includes('active') ||
+    raw.includes('complete') ||
+    raw.includes('received') ||
+    raw === 'yes' ||
+    raw === 'h2022'
+  ) {
+    return 'border-emerald-300 bg-emerald-50 text-emerald-900';
+  }
+  if (raw.includes('cover sheet') || raw.includes('rcfe')) {
+    return 'border-sky-300 bg-sky-50 text-sky-950';
+  }
+  return 'border-violet-300 bg-violet-50 text-violet-950';
 };
 
 const computeSummary = (list: MemberH2022Row[]) => {
@@ -364,6 +430,8 @@ export default function H2022ClaimCheckerPage() {
 
   const displayedRcfeLookupRows = useMemo(() => {
     const filtered = rcfeLookupRows.filter((row) => {
+      // Drop Not interested / Authorized on hold even if still in an older Firestore cache.
+      if (!isRcfeMissingH2022(row)) return false;
       if (!matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)) return false;
       if (rcfeLookupAssignmentFilter !== 'all' && assignmentLabel(row) !== rcfeLookupAssignmentFilter) {
         return false;
@@ -663,7 +731,9 @@ export default function H2022ClaimCheckerPage() {
           if (authRows.length) setActiveView((prev) => prev || 'auth_dates');
         }
 
-        const rcfeRows = Array.isArray(data.rcfeMissing?.rows) ? data.rcfeMissing!.rows! : [];
+        const rcfeRows = (Array.isArray(data.rcfeMissing?.rows) ? data.rcfeMissing!.rows! : []).filter(
+          (row) => isRcfeMissingH2022(row)
+        );
         if (data.rcfeMissing?.hasCache) {
           setRcfeLookupRows(rcfeRows);
           setRcfeLookupPulledAt(data.rcfeMissing.pulledAt || data.rcfeMissing.storedAt || null);
@@ -825,10 +895,7 @@ export default function H2022ClaimCheckerPage() {
       }
 
       const nextRow = data.row;
-      const stillMissingH2022 = Boolean(nextRow.missingH2022Dates);
-      const stillHasRcfe =
-        Boolean(String(nextRow.rcfeName || '').trim()) && !isPlaceholderRcfeName(nextRow.rcfeName);
-      const keepOnLookup = nextRow.plan === 'kaiser' && stillHasRcfe && stillMissingH2022;
+      const keepOnLookup = isRcfeMissingH2022(nextRow);
 
       setRcfeLookupRows((prev) => {
         if (!keepOnLookup) {
@@ -897,16 +964,18 @@ export default function H2022ClaimCheckerPage() {
         throw new Error(data?.error || `Lookup failed (HTTP ${res.status})`);
       }
 
-      const nextRows = Array.isArray(data.rows) ? data.rows : [];
+      const nextRows = (Array.isArray(data.rows) ? data.rows : []).filter((row) =>
+        isRcfeMissingH2022(row)
+      );
       setRcfeLookupRows(nextRows);
       setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
       setRcfeStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
       setActiveView('rcfe_lookup');
-      if (!isRefresh) {
-        setRcfeLookupKaiserStatusFilter('default');
-        setRcfeLookupAssignmentFilter('all');
-        setRcfeLookupH2022EstablishedFilter('all');
-      }
+      // Always reset column filters on pull/refresh so a prior Assignment (e.g. Case Closed)
+      // or H2022 Status pick cannot zero the list after exclusions change.
+      setRcfeLookupKaiserStatusFilter('default');
+      setRcfeLookupAssignmentFilter('all');
+      setRcfeLookupH2022EstablishedFilter('all');
 
       const suppressedCount = nextRows.filter((row) =>
         isRcfeLookupDefaultSuppressedStatus(row.kaiserStatus)
@@ -945,7 +1014,7 @@ export default function H2022ClaimCheckerPage() {
       'Kaiser_User_Assignment',
       'H2022 Start',
       'H2022 End',
-      'Kaiser_H2022_Established',
+      'H2022 Status',
       'H2022 already requested',
       'H2022 requested date',
       'RCFE name',
@@ -1372,7 +1441,7 @@ export default function H2022ClaimCheckerPage() {
                           )}
                           onClick={() => toggleRcfeLookupSort('h2022_established')}
                         >
-                          <span>Kaiser_H2022_Established</span>
+                          <span>H2022 Status</span>
                           {rcfeLookupSortBy === 'h2022_established' ? (
                             rcfeLookupSortDirection === 'asc' ? (
                               <ArrowUp className="h-3.5 w-3.5 shrink-0" />
@@ -1387,9 +1456,10 @@ export default function H2022ClaimCheckerPage() {
                           value={rcfeLookupH2022EstablishedFilter}
                           onChange={(e) => setRcfeLookupH2022EstablishedFilter(e.target.value)}
                           className="mt-1 block h-8 w-full max-w-[180px] rounded-md border bg-background px-2 text-xs"
-                          aria-label="Filter RCFE lookup by Kaiser_H2022_Established"
+                          aria-label="Filter RCFE lookup by H2022 Status"
+                          title="Caspio Kaiser_H2022_Established"
                         >
-                          <option value="all">All Established</option>
+                          <option value="all">All H2022 statuses</option>
                           {rcfeLookupH2022EstablishedOptions.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {opt.value} ({opt.count})
@@ -1464,14 +1534,22 @@ export default function H2022ClaimCheckerPage() {
                             )}
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
-                            <span
-                              className={cn(
-                                'text-sm font-mono tabular-nums',
-                                h2022Established === '(blank)' && 'font-sans text-muted-foreground'
-                              )}
-                            >
-                              {h2022Established === '(blank)' ? '—' : h2022Established}
-                            </span>
+                            {h2022Established === '(blank)' ? (
+                              <span className="text-sm text-muted-foreground">—</span>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  'max-w-[220px] truncate font-semibold',
+                                  /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(h2022Established) &&
+                                    'font-mono tabular-nums',
+                                  h2022EstablishedBadgeClass(h2022Established)
+                                )}
+                                title={h2022Established}
+                              >
+                                {h2022Established}
+                              </Badge>
+                            )}
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
                             {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
@@ -1525,8 +1603,34 @@ export default function H2022ClaimCheckerPage() {
               </div>
             </div>
           ) : rcfeLookupRows.length > 0 ? (
-            <div className="text-sm text-muted-foreground py-4 text-center border rounded-md">
-              No members match the Kaiser Status filter. Try All statuses or Non-active only.
+            <div className="space-y-3 rounded-md border py-4 text-center text-sm text-muted-foreground px-3">
+              <div>
+                No members match the current filters
+                {rcfeLookupAssignmentFilter !== 'all'
+                  ? ` (Kaiser_User_Assignment = ${rcfeLookupAssignmentFilter})`
+                  : ''}
+                {rcfeLookupH2022EstablishedFilter !== 'all'
+                  ? ` (H2022 Status = ${rcfeLookupH2022EstablishedFilter})`
+                  : ''}
+                {rcfeLookupKaiserStatusFilter === 'default'
+                  ? ' with Default Kaiser Status hiding Non-active / T2038 Received doc collection'
+                  : rcfeLookupKaiserStatusFilter !== 'all'
+                    ? ` (Kaiser Status = ${rcfeLookupKaiserStatusFilter})`
+                    : ''}
+                . {rcfeLookupRows.length.toLocaleString()} member(s) are loaded.
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRcfeLookupKaiserStatusFilter('default');
+                  setRcfeLookupAssignmentFilter('all');
+                  setRcfeLookupH2022EstablishedFilter('all');
+                }}
+              >
+                Clear column filters
+              </Button>
             </div>
           ) : rcfeLookupPulledAt ? (
             <div className="text-sm text-muted-foreground py-4 text-center border rounded-md">

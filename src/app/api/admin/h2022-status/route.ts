@@ -507,10 +507,25 @@ function hasRealRcfeName(rcfeName: unknown) {
   return Boolean(name) && !isPlaceholderRcfeName(name);
 }
 
+/** CalAIM statuses that should never appear on Kaiser RCFE with no H2022 dates. */
+function isRcfeLookupExcludedCalaimStatus(status: unknown) {
+  const raw = normalizeText(status)
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!raw) return false;
+  if (raw.includes('not interested')) return true;
+  // "Authorized on hold" only — plain "Authorized" stays eligible.
+  if (raw.includes('authorized') && raw.includes('on hold')) return true;
+  return false;
+}
+
 function isRcfeMissingH2022Row(row: {
   rcfeName?: string | null;
   missingH2022Dates?: boolean;
+  calaimStatus?: string | null;
 }) {
+  if (isRcfeLookupExcludedCalaimStatus(row.calaimStatus)) return false;
   return hasRealRcfeName(row.rcfeName) && Boolean(row.missingH2022Dates);
 }
 
