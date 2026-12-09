@@ -1429,7 +1429,29 @@ export default function H2022ClaimCheckerPage() {
                       <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
                       <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
                       <RcfeLookupSortableHead label="CalAIM Status" sortKey="calaim_status" />
-                      <RcfeLookupSortableHead label="Kaiser Status" sortKey="kaiser_status" />
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[160px]">
+                        <button
+                          type="button"
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium hover:text-foreground',
+                            rcfeLookupSortBy === 'kaiser_status' || rcfeLookupSortBy === 'h2022_requested'
+                              ? 'text-foreground'
+                              : 'text-muted-foreground'
+                          )}
+                          onClick={() => toggleRcfeLookupSort('kaiser_status')}
+                        >
+                          <span>Kaiser Status</span>
+                          {rcfeLookupSortBy === 'kaiser_status' ? (
+                            rcfeLookupSortDirection === 'asc' ? (
+                              <ArrowUp className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                      </TableHead>
                       <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
                         <button
                           type="button"
@@ -1467,7 +1489,6 @@ export default function H2022ClaimCheckerPage() {
                           ))}
                         </select>
                       </TableHead>
-                      <RcfeLookupSortableHead label="H2022 already requested" sortKey="h2022_requested" />
                       <RcfeLookupSortableHead label="T2038 End" sortKey="t2038_end" />
                       <TableHead className="w-12 pr-4 px-1" title="Refresh member from Caspio">
                         <span className="sr-only">Refresh</span>
@@ -1532,6 +1553,18 @@ export default function H2022ClaimCheckerPage() {
                             ) : (
                               <span className="text-sm">{row.kaiserStatus || '—'}</span>
                             )}
+                            {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
+                              <div className="mt-1 text-xs text-sky-800">
+                                <span className="font-medium">H2022 requested</span>
+                                <div className="font-mono tabular-nums">
+                                  {row.kaiserH2022RequestedDate
+                                    ? formatDate(row.kaiserH2022RequestedDate)
+                                    : 'Yes'}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-1 text-xs text-muted-foreground">H2022 not requested</div>
+                            )}
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
                             {h2022Established === '(blank)' ? (
@@ -1549,25 +1582,6 @@ export default function H2022ClaimCheckerPage() {
                               >
                                 {h2022Established}
                               </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell className="align-top whitespace-nowrap">
-                            {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
-                              <>
-                                <Badge
-                                  variant="outline"
-                                  className="border-sky-300 bg-sky-50 text-sky-950 font-semibold"
-                                >
-                                  Yes
-                                </Badge>
-                                <div className="mt-0.5 text-sm font-mono tabular-nums text-sky-800">
-                                  {row.kaiserH2022RequestedDate
-                                    ? formatDate(row.kaiserH2022RequestedDate)
-                                    : 'Requested'}
-                                </div>
-                              </>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">No</span>
                             )}
                           </TableCell>
                           <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
