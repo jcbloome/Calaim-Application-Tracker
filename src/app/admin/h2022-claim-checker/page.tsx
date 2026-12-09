@@ -943,6 +943,8 @@ export default function H2022ClaimCheckerPage() {
       'DOB',
       'MRN',
       'Kaiser_User_Assignment',
+      'H2022 Start',
+      'H2022 End',
       'Kaiser_H2022_Established',
       'H2022 already requested',
       'H2022 requested date',
@@ -960,6 +962,8 @@ export default function H2022ClaimCheckerPage() {
         row.memberDob ? formatDate(row.memberDob) : '',
         String(row.mrn || row.mcpCin || '').trim(),
         assignmentLabel(row),
+        row.h2022StartDate ? formatDate(row.h2022StartDate) : '',
+        row.h2022EndDate ? formatDate(row.h2022EndDate) : '',
         established === '(blank)' ? '' : established,
         requested ? 'Yes' : 'No',
         row.kaiserH2022RequestedDate ? formatDate(row.kaiserH2022RequestedDate) : '',
@@ -1353,6 +1357,8 @@ export default function H2022ClaimCheckerPage() {
                           ))}
                         </select>
                       </TableHead>
+                      <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
+                      <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
                       <RcfeLookupSortableHead label="CalAIM Status" sortKey="calaim_status" />
                       <RcfeLookupSortableHead label="Kaiser Status" sortKey="kaiser_status" />
                       <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
@@ -1392,8 +1398,6 @@ export default function H2022ClaimCheckerPage() {
                         </select>
                       </TableHead>
                       <RcfeLookupSortableHead label="H2022 already requested" sortKey="h2022_requested" />
-                      <RcfeLookupSortableHead label="H2022 Start" sortKey="h2022_start" />
-                      <RcfeLookupSortableHead label="H2022 End" sortKey="h2022_end" />
                       <RcfeLookupSortableHead label="T2038 End" sortKey="t2038_end" />
                       <TableHead className="w-12 pr-4 px-1" title="Refresh member from Caspio">
                         <span className="sr-only">Refresh</span>
@@ -1443,6 +1447,12 @@ export default function H2022ClaimCheckerPage() {
                               {assigned}
                             </span>
                           </TableCell>
+                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
+                            {formatDate(row.h2022StartDate)}
+                          </TableCell>
+                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
+                            {formatDate(row.h2022EndDate)}
+                          </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
                             {row.calaimStatus || '—'}
                           </TableCell>
@@ -1481,12 +1491,6 @@ export default function H2022ClaimCheckerPage() {
                             ) : (
                               <span className="text-xs text-muted-foreground">No</span>
                             )}
-                          </TableCell>
-                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
-                            {formatDate(row.h2022StartDate)}
-                          </TableCell>
-                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
-                            {formatDate(row.h2022EndDate)}
                           </TableCell>
                           <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
                             {formatDate(row.t2038EndDate)}
