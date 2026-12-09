@@ -30,6 +30,7 @@ const MEMBER_SELECT_FIELDS = [
   'Kaiser_Status',
   'Kaiser_User_Assignment',
   'Kaiser_H2022_Status',
+  'Kaiser_H2022_Established',
   'Member_County',
   'RCFE_Name',
   'Authorization_Start_Date_H2022',
@@ -384,6 +385,12 @@ function buildMemberRow(raw: Record<string, unknown>) {
       raw?.Kaiser_User_Assignment || raw?.Staff_Assigned || raw?.kaiser_user_assignment
     ),
     kaiserH2022Status: normalizeText(raw?.Kaiser_H2022_Status || raw?.kaiser_h2022_status),
+    kaiserH2022Established: normalizeText(
+      raw?.Kaiser_H2022_Established || raw?.kaiser_h2022_established
+    ),
+    kaiserH2022EstablishedDate: parseDateLoose(
+      raw?.Kaiser_H2022_Established || raw?.kaiser_h2022_established
+    ),
     county: normalizeText(raw?.Member_County),
     rcfeName: normalizeText(raw?.RCFE_Name),
     authorizationStartH2022: authStart,

@@ -47,7 +47,7 @@ type RcfeLookupSortKey =
   | 'calaim_status'
   | 'kaiser_status'
   | 'assignment'
-  | 'h2022_status'
+  | 'h2022_established'
   | 'h2022_requested'
   | 'rcfe'
   | 'h2022_start'
@@ -72,6 +72,9 @@ type MemberH2022Row = {
   kaiserUserAssignment?: string;
   /** Caspio Kaiser_H2022_Status */
   kaiserH2022Status?: string;
+  /** Caspio Kaiser_H2022_Established (text and/or date) */
+  kaiserH2022Established?: string;
+  kaiserH2022EstablishedDate?: string | null;
   county?: string;
   rcfeName?: string;
   authorizationStartH2022?: string | null;
@@ -163,6 +166,13 @@ const h2022StatusLabel = (row: MemberH2022Row) => {
   return raw || '(blank)';
 };
 
+const h2022EstablishedLabel = (row: MemberH2022Row) => {
+  const date = String(row.kaiserH2022EstablishedDate || '').trim();
+  if (date) return formatDate(date);
+  const raw = String(row.kaiserH2022Established || '').trim();
+  return raw || '(blank)';
+};
+
 const computeSummary = (list: MemberH2022Row[]) => {
   const missingDates = list.filter((r) => r.missingH2022Dates).length;
   return {
@@ -224,7 +234,8 @@ export default function H2022ClaimCheckerPage() {
   /** `default` = hide Non-active + T2038 Received doc collection; `all` = every status; else exact Kaiser_Status. */
   const [rcfeLookupKaiserStatusFilter, setRcfeLookupKaiserStatusFilter] = useState<string>('default');
   const [rcfeLookupAssignmentFilter, setRcfeLookupAssignmentFilter] = useState<string>('all');
-  const [rcfeLookupH2022StatusFilter, setRcfeLookupH2022StatusFilter] = useState<string>('all');
+  const [rcfeLookupH2022EstablishedFilter, setRcfeLookupH2022EstablishedFilter] =
+    useState<string>('all');
   const [rcfeRefreshingClientId, setRcfeRefreshingClientId] = useState<string | null>(null);
   const tableTopScrollRef = useRef<HTMLDivElement | null>(null);
   const tableBodyScrollRef = useRef<HTMLDivElement | null>(null);
@@ -331,8 +342,23 @@ export default function H2022ClaimCheckerPage() {
   };
 
   const h2022StatusOptions = useMemo(() => h2022StatusOptionsFrom(rows), [rows]);
-  const rcfeLookupH2022StatusOptions = useMemo(
-    () => h2022StatusOptionsFrom(rcfeLookupRows),
+  const h2022EstablishedOptionsFrom = (list: MemberH2022Row[]) => {
+    const counts = new Map<string, number>();
+    for (const row of list) {
+      const label = h2022EstablishedLabel(row);
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === '(blank)') return 1;
+        if (b.value === '(blank)') return -1;
+        return a.value.localeCompare(b.value);
+      });
+  };
+
+  const rcfeLookupH2022EstablishedOptions = useMemo(
+    () => h2022EstablishedOptionsFrom(rcfeLookupRows),
     [rcfeLookupRows]
   );
 
@@ -343,8 +369,8 @@ export default function H2022ClaimCheckerPage() {
         return false;
       }
       if (
-        rcfeLookupH2022StatusFilter !== 'all' &&
-        h2022StatusLabel(row) !== rcfeLookupH2022StatusFilter
+        rcfeLookupH2022EstablishedFilter !== 'all' &&
+        h2022EstablishedLabel(row) !== rcfeLookupH2022EstablishedFilter
       ) {
         return false;
       }
@@ -360,8 +386,10 @@ export default function H2022ClaimCheckerPage() {
         cmp = String(a.kaiserStatus || '').localeCompare(String(b.kaiserStatus || ''));
       } else if (rcfeLookupSortBy === 'assignment') {
         cmp = assignmentLabel(a).localeCompare(assignmentLabel(b));
-      } else if (rcfeLookupSortBy === 'h2022_status') {
-        cmp = h2022StatusLabel(a).localeCompare(h2022StatusLabel(b));
+      } else if (rcfeLookupSortBy === 'h2022_established') {
+        cmp =
+          dateSortMs(a.kaiserH2022EstablishedDate) - dateSortMs(b.kaiserH2022EstablishedDate) ||
+          h2022EstablishedLabel(a).localeCompare(h2022EstablishedLabel(b));
       } else if (rcfeLookupSortBy === 'h2022_requested') {
         cmp =
           dateSortMs(a.kaiserH2022RequestedDate) - dateSortMs(b.kaiserH2022RequestedDate) ||
@@ -385,7 +413,7 @@ export default function H2022ClaimCheckerPage() {
     rcfeLookupRows,
     rcfeLookupKaiserStatusFilter,
     rcfeLookupAssignmentFilter,
-    rcfeLookupH2022StatusFilter,
+    rcfeLookupH2022EstablishedFilter,
     rcfeLookupSortBy,
     rcfeLookupSortDirection,
   ]);
@@ -877,7 +905,7 @@ export default function H2022ClaimCheckerPage() {
       if (!isRefresh) {
         setRcfeLookupKaiserStatusFilter('default');
         setRcfeLookupAssignmentFilter('all');
-        setRcfeLookupH2022StatusFilter('all');
+        setRcfeLookupH2022EstablishedFilter('all');
       }
 
       const suppressedCount = nextRows.filter((row) =>
@@ -915,7 +943,7 @@ export default function H2022ClaimCheckerPage() {
       'DOB',
       'MRN',
       'Kaiser_User_Assignment',
-      'Kaiser_H2022_Status',
+      'Kaiser_H2022_Established',
       'H2022 already requested',
       'H2022 requested date',
       'RCFE name',
@@ -925,13 +953,14 @@ export default function H2022ClaimCheckerPage() {
     ];
     const data = rowsToExport.map((row) => {
       const requested = Boolean(row.kaiserH2022RequestedDate || row.kaiserH2022Requested);
+      const established = h2022EstablishedLabel(row);
       return [
         row.memberLast || '',
         row.memberFirst || '',
         row.memberDob ? formatDate(row.memberDob) : '',
         String(row.mrn || row.mcpCin || '').trim(),
         assignmentLabel(row),
-        row.kaiserH2022Status || '',
+        established === '(blank)' ? '' : established,
         requested ? 'Yes' : 'No',
         row.kaiserH2022RequestedDate ? formatDate(row.kaiserH2022RequestedDate) : '',
         row.rcfeName || '',
@@ -1326,19 +1355,19 @@ export default function H2022ClaimCheckerPage() {
                       </TableHead>
                       <RcfeLookupSortableHead label="CalAIM Status" sortKey="calaim_status" />
                       <RcfeLookupSortableHead label="Kaiser Status" sortKey="kaiser_status" />
-                      <TableHead className="whitespace-nowrap align-bottom min-w-[140px]">
+                      <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
                         <button
                           type="button"
                           className={cn(
                             'inline-flex items-center gap-1 font-medium hover:text-foreground',
-                            rcfeLookupSortBy === 'h2022_status'
+                            rcfeLookupSortBy === 'h2022_established'
                               ? 'text-foreground'
                               : 'text-muted-foreground'
                           )}
-                          onClick={() => toggleRcfeLookupSort('h2022_status')}
+                          onClick={() => toggleRcfeLookupSort('h2022_established')}
                         >
-                          <span>Kaiser_H2022_Status</span>
-                          {rcfeLookupSortBy === 'h2022_status' ? (
+                          <span>Kaiser_H2022_Established</span>
+                          {rcfeLookupSortBy === 'h2022_established' ? (
                             rcfeLookupSortDirection === 'asc' ? (
                               <ArrowUp className="h-3.5 w-3.5 shrink-0" />
                             ) : (
@@ -1349,13 +1378,13 @@ export default function H2022ClaimCheckerPage() {
                           )}
                         </button>
                         <select
-                          value={rcfeLookupH2022StatusFilter}
-                          onChange={(e) => setRcfeLookupH2022StatusFilter(e.target.value)}
+                          value={rcfeLookupH2022EstablishedFilter}
+                          onChange={(e) => setRcfeLookupH2022EstablishedFilter(e.target.value)}
                           className="mt-1 block h-8 w-full max-w-[180px] rounded-md border bg-background px-2 text-xs"
-                          aria-label="Filter RCFE lookup by Kaiser_H2022_Status"
+                          aria-label="Filter RCFE lookup by Kaiser_H2022_Established"
                         >
-                          <option value="all">All H2022 statuses</option>
-                          {rcfeLookupH2022StatusOptions.map((opt) => (
+                          <option value="all">All Established</option>
+                          {rcfeLookupH2022EstablishedOptions.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {opt.value} ({opt.count})
                             </option>
@@ -1379,7 +1408,7 @@ export default function H2022ClaimCheckerPage() {
                       const clientId2 = String(row.clientId2 || '').trim();
                       const isRefreshing = rcfeRefreshingClientId === clientId2;
                       const assigned = assignmentLabel(row);
-                      const h2022Status = h2022StatusLabel(row);
+                      const h2022Established = h2022EstablishedLabel(row);
                       return (
                         <TableRow
                           key={`rcfe-missing-${rowKey}`}
@@ -1427,11 +1456,11 @@ export default function H2022ClaimCheckerPage() {
                           <TableCell className="align-top whitespace-nowrap">
                             <span
                               className={cn(
-                                'text-sm',
-                                h2022Status === '(blank)' && 'text-muted-foreground'
+                                'text-sm font-mono tabular-nums',
+                                h2022Established === '(blank)' && 'font-sans text-muted-foreground'
                               )}
                             >
-                              {h2022Status === '(blank)' ? '—' : h2022Status}
+                              {h2022Established === '(blank)' ? '—' : h2022Established}
                             </span>
                           </TableCell>
                           <TableCell className="align-top whitespace-nowrap">
