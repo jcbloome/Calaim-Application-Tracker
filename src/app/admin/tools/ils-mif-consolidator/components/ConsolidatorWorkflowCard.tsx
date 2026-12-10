@@ -39,6 +39,8 @@ import {
 import { type RefObject, type Dispatch, type SetStateAction, type JSX } from 'react';
 
 export interface ConsolidatorWorkflowCardProps {
+  /** Super admins only: upload MIFs / save / re-check that rewrites the shared master. */
+  canManageMifMaster?: boolean;
   fileInputRef: RefObject<HTMLInputElement>;
   handleUploadFiles: (fileList: FileList | null) => Promise<void>;
   isParsing: boolean;
@@ -104,6 +106,7 @@ export interface ConsolidatorWorkflowCardProps {
 }
 
 export function ConsolidatorWorkflowCard({
+  canManageMifMaster = false,
   fileInputRef,
   handleUploadFiles,
   isParsing,
@@ -175,9 +178,9 @@ export function ConsolidatorWorkflowCard({
           ILS MIF Consolidator
         </CardTitle>
         <CardDescription>
-          Upload MIFs to grow the shared master list (deduped). Same-day or same-filename files are compared by
-          member (MRN/CIN/name). After Caspio check, new members are saved to the master automatically. Then send
-          remaining new members to Create Application anytime.
+          {canManageMifMaster
+            ? 'Upload MIFs to grow the shared master list (deduped). Same-day or same-filename files are compared by member (MRN/CIN/name). After Caspio check, new members are saved to the master automatically. Staff can Load Latest and still Re-check / Update Caspio one member at a time on the table.'
+            : 'Staff can Load Latest Master List (shared Firestore cache) and Re-check or Update Caspio member-by-member on the table. Only super admins can upload MIFs, run global Re-check Caspio, or Save master.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -230,8 +233,16 @@ export function ConsolidatorWorkflowCard({
           <Button
             variant="outline"
             size="sm"
-            disabled={isParsing || isMatching || isSaving}
-            onClick={() => fileInputRef.current?.click()}
+            disabled={!canManageMifMaster || isParsing || isMatching || isSaving}
+            title={
+              canManageMifMaster
+                ? undefined
+                : 'Super admin only — use Load Latest Master List for the shared cache'
+            }
+            onClick={() => {
+              if (!canManageMifMaster) return;
+              fileInputRef.current?.click();
+            }}
           >
             {isParsing || isMatching || isSaving ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -244,7 +255,9 @@ export function ConsolidatorWorkflowCard({
                 ? 'Checking Caspio…'
                 : isSaving
                   ? 'Saving master…'
-                  : '1) Upload MIFs → Consolidate + Check Caspio'}
+                  : canManageMifMaster
+                    ? '1) Upload MIFs → Consolidate + Check Caspio'
+                    : '1) Upload MIFs (super admin)'}
           </Button>
           <Button
             variant="outline"
@@ -376,7 +389,11 @@ export function ConsolidatorWorkflowCard({
               </div>
             ) : null}
             <div className="text-xs text-emerald-800">
-              Load Latest refreshes Caspio status without changing the master save time. Upload MIFs or Save master now to bump that stamp. The date in a MIF filename is Kaiser&apos;s generated date, not when you uploaded it.
+              Load Latest opens the shared Firestore cache for all staff and rechecks Caspio status for viewing.
+              {canManageMifMaster
+                ? ' Upload MIFs or Save master now to bump the master save stamp.'
+                : ' Only super admins can upload MIFs or rewrite the saved master.'}{' '}
+              The date in a MIF filename is Kaiser&apos;s generated date, not when you uploaded it.
             </div>
           </div>
         ) : (
@@ -595,7 +612,14 @@ export function ConsolidatorWorkflowCard({
           <Button
             size="default"
             className="h-10 px-5 font-semibold"
-            disabled={isMatching || isSaving || isParsing || !rows.length}
+            disabled={
+              !canManageMifMaster || isMatching || isSaving || isParsing || !rows.length
+            }
+            title={
+              canManageMifMaster
+                ? 'Re-check all loaded members against Caspio and save the shared master'
+                : 'Super admin only — use Re-check Caspio on each member row instead'
+            }
             onClick={() => void recheckCaspioAndSaveMaster()}
           >
             {isMatching || isSaving ? (
@@ -603,13 +627,27 @@ export function ConsolidatorWorkflowCard({
             ) : (
               <RefreshCw className="mr-2 h-4 w-4" />
             )}
-            {isMatching ? 'Checking Caspio…' : isSaving ? 'Saving master…' : 'Re-check Caspio'}
+            {isMatching
+              ? 'Checking Caspio…'
+              : isSaving
+                ? 'Saving master…'
+                : canManageMifMaster
+                  ? 'Re-check Caspio (all)'
+                  : 'Re-check all (super admin)'}
           </Button>
           <Button
             size="default"
             variant="outline"
             className="h-10 px-4 font-semibold"
-            disabled={isSaving || isParsing || isMatching || !rows.length || !hasCheckedCaspio}
+            disabled={
+              !canManageMifMaster ||
+              isSaving ||
+              isParsing ||
+              isMatching ||
+              !rows.length ||
+              !hasCheckedCaspio
+            }
+            title={canManageMifMaster ? undefined : 'Super admin only'}
             onClick={() =>
               void saveMasterListAndRun({ quiet: false, skipPartialConfirm: true })
             }
@@ -619,18 +657,24 @@ export function ConsolidatorWorkflowCard({
             ) : (
               <History className="mr-2 h-4 w-4" />
             )}
-            Save master now
+            {canManageMifMaster ? 'Save master now' : 'Save master (super admin)'}
           </Button>
           <div className="min-w-0 flex-1 text-right space-y-0.5">
             <div className="text-sm font-semibold text-slate-900">
-              {hasCheckedCaspio ? 'Kaiser Caspio status for summary cards' : 'Re-check Caspio required'}
+              {hasCheckedCaspio
+                ? 'Kaiser Caspio status for summary cards'
+                : canManageMifMaster
+                  ? 'Re-check Caspio required'
+                  : 'Load Latest or re-check members on the table'}
             </div>
             <div className="text-xs text-muted-foreground">
-              {hasCheckedCaspio
-                ? lastMatchedLabel
-                  ? `${lastMatchedLabel}. Re-check auto-saves the master. Not in Caspio = same members Create Application loads (no skeleton yet).`
-                  : 'Re-check refreshes Caspio status and auto-saves the master. Not in Caspio = same members Create Application loads (no skeleton yet).'
-                : 'Not in Caspio / Already in Caspio / Northern counts stay blank until you re-check (Kaiser only). Upload or Re-check auto-saves the master.'}
+              {canManageMifMaster
+                ? hasCheckedCaspio
+                  ? lastMatchedLabel
+                    ? `${lastMatchedLabel}. Global Re-check auto-saves the master. Not in Caspio = same members Create Application loads (no skeleton yet).`
+                    : 'Global Re-check refreshes Caspio status and auto-saves the master. Not in Caspio = same members Create Application loads (no skeleton yet).'
+                  : 'Not in Caspio / Already in Caspio / Northern counts stay blank until you re-check (Kaiser only). Upload or global Re-check auto-saves the master.'
+                : 'Global Re-check / Save master are super admin only. Use Re-check Caspio or Update Caspio on each member row — those stay available for staff and patch that member in the shared cache.'}
             </div>
           </div>
         </div>

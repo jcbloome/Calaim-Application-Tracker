@@ -22,6 +22,7 @@ import { type Dispatch, type SetStateAction } from 'react';
 import { type ConsolidationRunSummary } from './consolidator-types';
 
 export interface ConsolidationRunsCardProps {
+  canManageMifMaster?: boolean;
   setConsolidationRunsSectionExpanded: Dispatch<SetStateAction<boolean>>;
   consolidationRunsSectionExpanded: boolean;
   runs: ConsolidationRunSummary[];
@@ -42,6 +43,7 @@ export interface ConsolidationRunsCardProps {
 }
 
 export function ConsolidationRunsCard({
+  canManageMifMaster = false,
   setConsolidationRunsSectionExpanded,
   consolidationRunsSectionExpanded,
   runs,
@@ -142,23 +144,25 @@ export function ConsolidationRunsCard({
                         >
                           Open Run
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isLoadingSaved || isRestoringRemoved || Boolean(deletingRunId)}
-                          onClick={() => {
-                            setExpandedRunId(run.id);
-                            void restoreRemovedAndStartOver(run.id);
-                          }}
-                          title="Restore Northern CA / RCFE removals for this run and reload from scratch"
-                        >
-                          {isRestoringRemoved && restoringRunId === run.id ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : (
-                            <RefreshCw className="mr-2 h-4 w-4" />
-                          )}
-                          Start over
-                        </Button>
+                        {canManageMifMaster ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isLoadingSaved || isRestoringRemoved || Boolean(deletingRunId)}
+                            onClick={() => {
+                              setExpandedRunId(run.id);
+                              void restoreRemovedAndStartOver(run.id);
+                            }}
+                            title="Restore Northern CA / RCFE removals for this run and reload from scratch"
+                          >
+                            {isRestoringRemoved && restoringRunId === run.id ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <RefreshCw className="mr-2 h-4 w-4" />
+                            )}
+                            Start over
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           disabled={Boolean(deletingRunId)}
@@ -168,20 +172,22 @@ export function ConsolidationRunsCard({
                         </Button>
                       </>
                     ) : null}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-rose-700"
-                      disabled={deletingRunId === run.id || Boolean(deletingRunId)}
-                      onClick={() => void deleteConsolidationRun(run)}
-                    >
-                      {deletingRunId === run.id ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="mr-2 h-4 w-4" />
-                      )}
-                      Delete
-                    </Button>
+                    {canManageMifMaster ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-rose-700"
+                        disabled={deletingRunId === run.id || Boolean(deletingRunId)}
+                        onClick={() => void deleteConsolidationRun(run)}
+                      >
+                        {deletingRunId === run.id ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="mr-2 h-4 w-4" />
+                        )}
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
                 {isExpanded ? (

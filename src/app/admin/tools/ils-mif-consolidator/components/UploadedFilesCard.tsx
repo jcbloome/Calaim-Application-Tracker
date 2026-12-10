@@ -21,6 +21,7 @@ import {
 import React, { type Dispatch, type SetStateAction } from 'react';
 
 export interface UploadedFilesCardProps {
+  canManageMifMaster?: boolean;
   setUploadedFilesSectionExpanded: Dispatch<SetStateAction<boolean>>;
   uploadedFilesSectionExpanded: boolean;
   uploadedFiles: IlsMifUploadedFileRecord[];
@@ -38,6 +39,7 @@ export interface UploadedFilesCardProps {
 }
 
 export function UploadedFilesCard({
+  canManageMifMaster = false,
   setUploadedFilesSectionExpanded,
   uploadedFilesSectionExpanded,
   uploadedFiles,
@@ -90,23 +92,25 @@ export function UploadedFilesCard({
       </CardHeader>
       {uploadedFilesSectionExpanded ? (
       <CardContent className="space-y-2">
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 text-rose-700"
-            disabled={!uploadedFiles.length || deletingUploadId === '__all__'}
-            onClick={() => void clearAllUploadedFileRecords()}
-          >
-            {deletingUploadId === '__all__' ? (
-              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="mr-2 h-3.5 w-3.5" />
-            )}
-            Clear All Upload History
-          </Button>
-        </div>
+        {canManageMifMaster ? (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 text-rose-700"
+              disabled={!uploadedFiles.length || deletingUploadId === '__all__'}
+              onClick={() => void clearAllUploadedFileRecords()}
+            >
+              {deletingUploadId === '__all__' ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+              )}
+              Clear All Upload History
+            </Button>
+          </div>
+        ) : null}
         <div className="max-h-[420px] overflow-auto rounded border">
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 bg-slate-50 text-left">
@@ -175,19 +179,21 @@ export function UploadedFilesCard({
                               )}
                               {isExpanded ? 'Hide members' : 'View members'}
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 px-2 text-rose-700"
-                              disabled={deletingUploadId === file.id}
-                              onClick={() => void deleteUploadedFileRecord(file)}
-                            >
-                              {deletingUploadId === file.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
+                            {canManageMifMaster ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-rose-700"
+                                disabled={deletingUploadId === file.id}
+                                onClick={() => void deleteUploadedFileRecord(file)}
+                              >
+                                {deletingUploadId === file.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>

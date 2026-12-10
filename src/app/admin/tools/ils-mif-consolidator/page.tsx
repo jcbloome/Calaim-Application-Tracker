@@ -27,6 +27,7 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore';
 import { useFirestore, useUser } from '@/firebase';
+import { useAdmin } from '@/hooks/use-admin';
 import { commitWriteBatchThrottled, writeBatch } from '@/lib/firestore-batch-throttle';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -218,6 +219,9 @@ export default function IlsMifConsolidatorPage() {
   const { toast } = useToast();
   const firestore = useFirestore();
   const { user } = useUser();
+  const { isSuperAdmin } = useAdmin();
+  /** Only super admins may upload MIFs or rewrite the shared Firestore master. Staff can Load Latest. */
+  const canManageMifMaster = Boolean(isSuperAdmin);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const masterListAnchorRef = useRef<HTMLDivElement>(null);
 
@@ -1244,6 +1248,7 @@ export default function IlsMifConsolidatorPage() {
   };
 
   const restoreRemovedAndStartOver = async (runId?: string) => {
+    if (!assertCanManageMifMaster('restore removals / start over on the shared master')) return;
     if (!firestore) {
       toast({ variant: 'destructive', title: 'Firestore unavailable' });
       return;
@@ -2298,7 +2303,18 @@ export default function IlsMifConsolidatorPage() {
     }
   };
 
+  const assertCanManageMifMaster = (actionLabel = 'change the shared MIF master') => {
+    if (canManageMifMaster) return true;
+    toast({
+      variant: 'destructive',
+      title: 'Super admin only',
+      description: `Only super admins can ${actionLabel}. Use Load Latest Master List to open the shared cache.`,
+    });
+    return false;
+  };
+
   const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!assertCanManageMifMaster('upload MIFs')) return;
     const files = Array.from(fileList || []).filter((file) =>
       /\.(xlsx|xls|csv)$/i.test(file.name)
     );
@@ -2530,6 +2546,7 @@ export default function IlsMifConsolidatorPage() {
     sourceFilesOverride?: string[];
     companionSheetsOverride?: IlsMifCompanionSheet[];
   }) => {
+    if (!assertCanManageMifMaster('save or rewrite the shared MIF master')) return '';
     if (!firestore) {
       toast({ variant: 'destructive', title: 'Firestore unavailable' });
       return '';
@@ -3018,6 +3035,7 @@ export default function IlsMifConsolidatorPage() {
 
   /** Re-check Kaiser Caspio and auto-save master + dated consolidation run. */
   const recheckCaspioAndSaveMaster = async () => {
+    if (!assertCanManageMifMaster('re-check Caspio and save the shared master')) return;
     const annotated = await checkCaspio();
     if (!annotated?.length) return;
     await saveMasterListAndRun({
@@ -4160,6 +4178,7 @@ export default function IlsMifConsolidatorPage() {
   };
 
   const deleteConsolidationRun = async (run: ConsolidationRunSummary) => {
+    if (!assertCanManageMifMaster('delete consolidation runs')) return;
     if (!firestore) {
       toast({ variant: 'destructive', title: 'Firestore unavailable' });
       return;
@@ -4279,6 +4298,7 @@ export default function IlsMifConsolidatorPage() {
   };
 
   const deleteUploadedFileRecord = async (file: IlsMifUploadedFileRecord) => {
+    if (!assertCanManageMifMaster('delete upload history')) return;
     if (!firestore) {
       toast({ variant: 'destructive', title: 'Firestore unavailable' });
       return;
@@ -4341,6 +4361,7 @@ export default function IlsMifConsolidatorPage() {
   };
 
   const clearAllUploadedFileRecords = async () => {
+    if (!assertCanManageMifMaster('clear upload history')) return;
     if (!firestore) {
       toast({ variant: 'destructive', title: 'Firestore unavailable' });
       return;
@@ -5043,6 +5064,7 @@ export default function IlsMifConsolidatorPage() {
   return (
     <div className="space-y-6 w-full min-w-0">
       <ConsolidatorWorkflowCard
+        canManageMifMaster={canManageMifMaster}
         fileInputRef={fileInputRef}
         handleUploadFiles={handleUploadFiles}
         isParsing={isParsing}
@@ -5164,6 +5186,7 @@ export default function IlsMifConsolidatorPage() {
       ) : null}
 
       <UploadedFilesCard
+        canManageMifMaster={canManageMifMaster}
         setUploadedFilesSectionExpanded={setUploadedFilesSectionExpanded}
         uploadedFilesSectionExpanded={uploadedFilesSectionExpanded}
         uploadedFiles={uploadedFiles}
@@ -5181,6 +5204,7 @@ export default function IlsMifConsolidatorPage() {
       />
 
       <ConsolidationRunsCard
+        canManageMifMaster={canManageMifMaster}
         setConsolidationRunsSectionExpanded={setConsolidationRunsSectionExpanded}
         consolidationRunsSectionExpanded={consolidationRunsSectionExpanded}
         runs={runs}
