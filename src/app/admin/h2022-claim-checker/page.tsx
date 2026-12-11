@@ -1461,8 +1461,9 @@ export default function H2022ClaimCheckerPage() {
             <span className="font-medium text-foreground">T2038 received, Need First Contact</span>,{' '}
             <span className="font-medium text-foreground">T2038 received, Unreachable</span>, and{' '}
             <span className="font-medium text-foreground">R&amp;B Requested</span>. List is cached in Firestore;
-            use <span className="font-medium text-foreground">Refresh Caspio list</span> only when you need a
-            fresh pull. Default Kaiser Status filter also hides{' '}
+            use <span className="font-medium text-foreground">Refresh Caspio list</span> for a full pull, or the
+            sticky <span className="font-medium text-foreground">Caspio</span> refresh icon on each row to update
+            one member. Default Kaiser Status filter also hides{' '}
             <span className="font-medium text-foreground">T2038 Received, doc collection</span>.
           </CardDescription>
         </CardHeader>
@@ -1590,8 +1591,8 @@ export default function H2022ClaimCheckerPage() {
           {displayedRcfeLookupRows.length > 0 ? (
             <div className="space-y-2 min-w-0">
               <div className="text-xs text-muted-foreground">
-                {displayedRcfeLookupRows.length} shown · scroll horizontally if needed · click column headers to
-                sort
+                {displayedRcfeLookupRows.length} shown · use the Caspio icon on each row to refresh that member ·
+                scroll horizontally if needed · click column headers to sort
                 {rcfeLookupSortBy
                   ? ` · ${rcfeLookupSortBy.replace(/_/g, ' ')} ${rcfeLookupSortDirection}`
                   : ''}
@@ -1600,6 +1601,12 @@ export default function H2022ClaimCheckerPage() {
                 <table className="w-max min-w-full caption-bottom text-sm">
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="sticky left-0 z-20 w-14 bg-background border-r px-1 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]">
+                        <span className="sr-only">Refresh from Caspio</span>
+                        <span className="block text-[10px] font-medium text-muted-foreground leading-tight">
+                          Caspio
+                        </span>
+                      </TableHead>
                       <RcfeLookupSortableHead label="Member / RCFE" sortKey="member" />
                       <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
                         <button
@@ -1701,9 +1708,6 @@ export default function H2022ClaimCheckerPage() {
                         </select>
                       </TableHead>
                       <RcfeLookupSortableHead label="T2038 End" sortKey="t2038_end" />
-                      <TableHead className="w-12 pr-4 px-1" title="Refresh member from Caspio">
-                        <span className="sr-only">Refresh</span>
-                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1717,6 +1721,11 @@ export default function H2022ClaimCheckerPage() {
                       const h2022Established = h2022EstablishedLabel(row);
                       const activeIncompleteGaps = activeH2022IncompleteGaps(row);
                       const activeIncomplete = activeIncompleteGaps.length > 0;
+                      const rowTint = activeIncomplete
+                        ? 'bg-orange-50'
+                        : onHold
+                          ? 'bg-violet-50'
+                          : 'bg-background';
                       return (
                         <TableRow
                           key={`rcfe-missing-${rowKey}`}
@@ -1725,6 +1734,33 @@ export default function H2022ClaimCheckerPage() {
                             onHold && !activeIncomplete && 'bg-violet-50/50'
                           )}
                         >
+                          <TableCell
+                            className={cn(
+                              'sticky left-0 z-10 align-top border-r px-1 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]',
+                              rowTint
+                            )}
+                          >
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="h-8 w-8 text-teal-800 border-teal-300 hover:bg-teal-50 hover:text-teal-950"
+                              disabled={
+                                !clientId2 ||
+                                Boolean(rcfeRefreshingClientId) ||
+                                rcfeLookupLoading
+                              }
+                              title="Refresh this member only from Caspio"
+                              aria-label={`Refresh ${row.memberName || clientId2} from Caspio`}
+                              onClick={() => void refreshRcfeLookupMemberFromCaspio(row)}
+                            >
+                              {isRefreshing ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <RefreshCw className="h-4 w-4" />
+                              )}
+                            </Button>
+                          </TableCell>
                           <TableCell className="align-top">
                             <div className="text-sm font-medium whitespace-nowrap">{row.memberName}</div>
                             <div className="text-xs text-muted-foreground whitespace-nowrap">
@@ -1811,30 +1847,8 @@ export default function H2022ClaimCheckerPage() {
                               </div>
                             ) : null}
                           </TableCell>
-                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
+                          <TableCell className="align-top font-mono tabular-nums whitespace-nowrap pr-4">
                             {formatDate(row.t2038EndDate)}
-                          </TableCell>
-                          <TableCell className="align-top px-1 pr-4">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-slate-600 hover:text-sky-700"
-                              disabled={
-                                !clientId2 ||
-                                Boolean(rcfeRefreshingClientId) ||
-                                rcfeLookupLoading
-                              }
-                              title="Refresh this member only from Caspio"
-                              aria-label="Refresh from Caspio"
-                              onClick={() => void refreshRcfeLookupMemberFromCaspio(row)}
-                            >
-                              {isRefreshing ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <RefreshCw className="h-4 w-4" />
-                              )}
-                            </Button>
                           </TableCell>
                         </TableRow>
                       );
