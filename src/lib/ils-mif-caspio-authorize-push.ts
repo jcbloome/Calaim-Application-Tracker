@@ -674,6 +674,9 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
             ? `Authorization dates: ${pushedAuthStart || '—'} – ${pushedAuthEnd || '—'}`
             : '',
           resolvedAssignment ? `Kaiser_User_Assignment: ${resolvedAssignment}` : '',
+          calaimStatusUpdated
+            ? 'Notified alberto@carehomefinders.com to begin submitting claims.'
+            : '',
           clean(member.sourceFileName) ? `Source MIF: ${clean(member.sourceFileName)}` : '',
         ].filter(Boolean);
         const noteResult = await appendCaspioClientNote({

@@ -2013,7 +2013,7 @@ export default function IlsMifConsolidatorPage() {
           ? ` CalAIM_Status → Authorized.`
           : '';
         const kaiserBit = hit.kaiserStatusUpdated
-          ? ` Kaiser_Status → T2038 Received, doc collection${
+          ? ` Kaiser_Status → T2038 received, doc collection${
               hit.kaiserT2038ReceivedDate ? ` (${hit.kaiserT2038ReceivedDate})` : ''
             }.`
           : '';
@@ -2024,13 +2024,23 @@ export default function IlsMifConsolidatorPage() {
               ? ` Member note failed: ${hit.noteError || 'unknown error'}.`
               : '';
         const notifyBit = hit.calaimStatusUpdated
-          ? notify?.emailed
-            ? ` Emailed ${notify.email || kaiserUserAssignment}.`
-            : notify?.error
-              ? ` Email not sent: ${notify.error}.`
-              : kaiserUserAssignment
-                ? ` Assigned to ${kaiserUserAssignment}.`
-                : ''
+          ? [
+              notify?.emailed
+                ? `Emailed ${notify.email || kaiserUserAssignment}.`
+                : notify?.error
+                  ? `Staff email not sent: ${notify.error}.`
+                  : kaiserUserAssignment
+                    ? `Assigned to ${kaiserUserAssignment}.`
+                    : '',
+              notify?.claimsEmailed
+                ? `Claims notice sent to ${notify.claimsEmail || 'alberto@carehomefinders.com'}.`
+                : notify?.claimsEmailError
+                  ? `Claims notice failed: ${notify.claimsEmailError}.`
+                  : '',
+            ]
+              .filter(Boolean)
+              .map((part) => ` ${part}`)
+              .join('')
           : '';
         setRows((prev) =>
           prev.map((r) =>
@@ -5356,6 +5366,8 @@ export default function IlsMifConsolidatorPage() {
         toggleMifDateSort={toggleMifDateSort}
       />
 
+      <CaspioUpdateLog user={user} refreshKey={caspioLogRefreshKey} />
+
       {filter === 'declined' ? (
         <Card ref={masterListAnchorRef} id="mif-master-list">
           <CardHeader className="pb-2">
@@ -5777,8 +5789,6 @@ export default function IlsMifConsolidatorPage() {
         </Card>
       ) : null}
 
-      <CaspioUpdateLog user={user} refreshKey={caspioLogRefreshKey} />
-
       <Card>
         <CardHeader className="pb-2">
           <button
@@ -5969,8 +5979,8 @@ export default function IlsMifConsolidatorPage() {
             </DialogTitle>
             <DialogDescription>
               Push MIF auth # / dates, set CalAIM_Status Pending → Authorized, set Kaiser_Status to
-              T2038 Received, doc collection (with today&apos;s Kaiser_T2038_Received date), and
-              email assigned staff.
+              T2038 received, doc collection (with today&apos;s Kaiser_T2038_Received date), email
+              assigned staff, and notify alberto@carehomefinders.com to begin submitting claims.
             </DialogDescription>
           </DialogHeader>
           {authPushDialogRow ? (

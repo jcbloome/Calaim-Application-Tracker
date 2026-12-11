@@ -258,7 +258,7 @@ export async function markIlsMifMemberT2038ReceivedFromMifPush(
   if (!dedupeKey) return { dedupeKey: '' };
 
   const atIso = new Date().toISOString();
-  const kaiserStatus = String(params.kaiserStatus || 'T2038 Received, doc collection').trim();
+  const kaiserStatus = String(params.kaiserStatus || 'T2038 received, doc collection').trim();
   const previousKaiserStatus = String(params.previousKaiserStatus || '').trim();
   const patch: Record<string, unknown> = {
     ...identity,

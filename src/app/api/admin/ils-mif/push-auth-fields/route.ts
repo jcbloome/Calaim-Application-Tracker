@@ -16,6 +16,9 @@ export const maxDuration = 120;
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
+/** Always notified on Pending→Authorized so claims submission can start. */
+const CLAIMS_NOTIFY_EMAIL = 'alberto@carehomefinders.com';
+
 const normalizeNameKey = (value: unknown) =>
   clean(value)
     .toLowerCase()
@@ -225,6 +228,89 @@ async function notifyAssignedStaff(params: {
   };
 }
 
+async function notifyClaimsSubmitter(params: {
+  actorEmail: string;
+  actorName: string;
+  memberName: string;
+  clientId2: string;
+  assignmentName: string;
+  authNumber: string;
+  authStart: string;
+  authEnd: string;
+}): Promise<{ emailed: boolean; email: string; error?: string }> {
+  const memberHref = params.clientId2
+    ? `/admin/members/${encodeURIComponent(params.clientId2)}`
+    : '/admin/tools/ils-mif-consolidator';
+  const authLine = [
+    params.authNumber ? `Auth #${params.authNumber}` : '',
+    params.authStart || params.authEnd ? `(${params.authStart || '—'} – ${params.authEnd || '—'})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const subject = `Begin submitting claims: ${params.memberName}`;
+  const message = [
+    `${params.memberName} was set to CalAIM Authorized from the ILS MIF consolidator.`,
+    authLine ? authLine : '',
+    params.assignmentName ? `Kaiser_User_Assignment: ${params.assignmentName}` : '',
+    'Please begin submitting claims for this member.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const resendKey = clean(process.env.RESEND_API_KEY);
+  if (!resendKey) {
+    return {
+      emailed: false,
+      email: CLAIMS_NOTIFY_EMAIL,
+      error: 'Resend API key is not configured',
+    };
+  }
+
+  try {
+    const resend = new Resend(resendKey);
+    const from =
+      clean(process.env.EMAIL_FROM) || 'Connections CalAIM <noreply@carehomefinders.com>';
+    const baseUrl = clean(process.env.NEXT_PUBLIC_BASE_URL) || 'https://calaimtracker.com';
+    const link = `${baseUrl.replace(/\/$/, '')}${memberHref}`;
+    const { error } = await resend.emails.send({
+      from,
+      to: [CLAIMS_NOTIFY_EMAIL],
+      subject,
+      text: [
+        'Hi Alberto,',
+        '',
+        message,
+        '',
+        `Updated by: ${params.actorName || params.actorEmail || 'staff'}`,
+        `Open member: ${link}`,
+        '',
+        '— CalAIM Application Tracker · ILS MIF Consolidator',
+      ].join('\n'),
+      html: `
+        <p>Hi Alberto,</p>
+        <p>${message}</p>
+        <p><strong>Updated by:</strong> ${params.actorName || params.actorEmail || 'staff'}</p>
+        <p><a href="${link}">Open member record</a></p>
+        <p style="color:#64748b;font-size:12px;">CalAIM Application Tracker · ILS MIF Consolidator</p>
+      `,
+    });
+    if (error) {
+      return {
+        emailed: false,
+        email: CLAIMS_NOTIFY_EMAIL,
+        error: error.message || 'Resend send failed',
+      };
+    }
+    return { emailed: true, email: CLAIMS_NOTIFY_EMAIL };
+  } catch (error: any) {
+    return {
+      emailed: false,
+      email: CLAIMS_NOTIFY_EMAIL,
+      error: String(error?.message || 'Failed to send claims notification email'),
+    };
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authz = await requireAdminApiAuth(request, { requireTwoFactor: true });
@@ -290,14 +376,38 @@ export async function POST(request: NextRequest) {
       notifiedInApp: boolean;
       email?: string;
       error?: string;
+      claimsEmailed?: boolean;
+      claimsEmail?: string;
+      claimsEmailError?: string;
     }> = [];
 
     for (const entry of outcome.authorized) {
       const ctx = memberContext(entry.rowId);
       const assignmentName = clean(entry.kaiserUserAssignment);
-      if (!entry.calaimStatusUpdated || !assignmentName) continue;
-      const notify = await notifyAssignedStaff({
-        adminDb: authz.adminDb as any,
+      if (!entry.calaimStatusUpdated) continue;
+
+      let notify: {
+        emailed: boolean;
+        notifiedInApp: boolean;
+        email?: string;
+        error?: string;
+      } = { emailed: false, notifiedInApp: false };
+      if (assignmentName) {
+        notify = await notifyAssignedStaff({
+          adminDb: authz.adminDb as any,
+          actorEmail: staff.staffEmail,
+          actorName: staff.staffName,
+          memberName: entry.memberName,
+          clientId2: entry.clientId2 || ctx.clientId2,
+          assignmentName,
+          authNumber: entry.authorizationNumberT2038,
+          authStart: entry.authorizationStartT2038,
+          authEnd: entry.authorizationEndT2038,
+          calaimStatusUpdated: Boolean(entry.calaimStatusUpdated),
+        });
+      }
+
+      const claimsNotify = await notifyClaimsSubmitter({
         actorEmail: staff.staffEmail,
         actorName: staff.staffName,
         memberName: entry.memberName,
@@ -306,13 +416,16 @@ export async function POST(request: NextRequest) {
         authNumber: entry.authorizationNumberT2038,
         authStart: entry.authorizationStartT2038,
         authEnd: entry.authorizationEndT2038,
-        calaimStatusUpdated: Boolean(entry.calaimStatusUpdated),
       });
+
       notifications.push({
         rowId: entry.rowId,
         memberName: entry.memberName,
         assignmentName,
         ...notify,
+        claimsEmailed: claimsNotify.emailed,
+        claimsEmail: claimsNotify.email,
+        ...(claimsNotify.error ? { claimsEmailError: claimsNotify.error } : {}),
       });
     }
 
@@ -325,7 +438,7 @@ export async function POST(request: NextRequest) {
             ? ` · CalAIM_Status ${entry.previousCalAimStatus || 'Pending'} → Authorized`
             : '';
           const kaiserBit = entry.kaiserStatusUpdated
-            ? ` · Kaiser_Status → T2038 Received, doc collection (${entry.kaiserT2038ReceivedDate || ''})`
+            ? ` · Kaiser_Status → T2038 received, doc collection (${entry.kaiserT2038ReceivedDate || ''})`
             : '';
           return {
             source: 'ils_mif_audit_log',
@@ -359,6 +472,9 @@ export async function POST(request: NextRequest) {
               staffEmailSent: Boolean(notify?.emailed),
               staffInAppNotified: Boolean(notify?.notifiedInApp),
               staffNotifyError: notify?.error || '',
+              claimsEmailNotified: notify?.claimsEmail || CLAIMS_NOTIFY_EMAIL,
+              claimsEmailSent: Boolean(notify?.claimsEmailed),
+              claimsEmailError: notify?.claimsEmailError || '',
               caspioPkId: entry.caspioPkId || '',
               ...(entry.noteError ? { warning: entry.noteError } : {}),
             },

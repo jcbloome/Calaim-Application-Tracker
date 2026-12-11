@@ -2135,7 +2135,8 @@ export function resolveIlsMifMergeStatusForCaspioMatch(
   return isIlsMifCaspioAuthorizedStatus(row.caspioCalAIMStatus) ? 'already_in_caspio' : 'unique';
 }
 
-export const ILS_MIF_TARGET_T2038_RECEIVED_STATUS = 'T2038 Received, doc collection';
+/** Exact Caspio Kaiser_Status list value (lowercase "received"). */
+export const ILS_MIF_TARGET_T2038_RECEIVED_STATUS = 'T2038 received, doc collection';
 
 export function normalizeIlsMifKaiserStatusKey(value: unknown): string {
   return String(value || '')
