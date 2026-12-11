@@ -527,13 +527,20 @@ function isRcfeLookupExcludedCalaimStatus(status: unknown) {
   return false;
 }
 
+/**
+ * Kaiser Authorized/H2022 members missing H2022 dates:
+ * - with a real RCFE_Name, or
+ * - with blank/placeholder RCFE (facility not registered yet).
+ */
 function isRcfeMissingH2022Row(row: {
   rcfeName?: string | null;
   missingH2022Dates?: boolean;
   calaimStatus?: string | null;
 }) {
+  if (!Boolean(row.missingH2022Dates)) return false;
+  if (!isKaiserH2022EligibleStatus(row.calaimStatus)) return false;
   if (isRcfeLookupExcludedCalaimStatus(row.calaimStatus)) return false;
-  return hasRealRcfeName(row.rcfeName) && Boolean(row.missingH2022Dates);
+  return true;
 }
 
 function summarizeRows(
@@ -571,29 +578,39 @@ function summarizeRows(
   };
 }
 
-/** Kaiser-only: real RCFE_Name but no H2022 authorization dates (any CalAIM status). */
+/**
+ * Kaiser-only: Authorized / H2022 with missing H2022 dates.
+ * Includes members with a real RCFE_Name and members with blank/placeholder RCFE
+ * (facility not registered yet).
+ */
 async function pullRcfeMissingH2022FromCaspio() {
   const credentials = getCaspioCredentialsFromEnv();
   const token = await getCaspioToken(credentials);
   const table = 'CalAIM_tbl_Members';
-  const where = "CalAIM_MCO='Kaiser' AND RCFE_Name<>''";
+  const whereClauses = [
+    "CalAIM_MCO='Kaiser' AND RCFE_Name<>''",
+    "CalAIM_MCO='Kaiser' AND CalAIM_Status='Authorized'",
+    "CalAIM_MCO='Kaiser' AND CalAIM_Status='H2022'",
+  ];
   const allRows: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
-  try {
-    const rows = await fetchCaspioRecords(credentials, token, table, where, 1000);
-    for (const row of rows || []) {
-      const key =
-        normalizeText((row as any)?.Client_ID2) ||
-        normalizeText((row as any)?.MCP_CIN) ||
-        normalizeText((row as any)?.MRN) ||
-        JSON.stringify(row);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      allRows.push(row as Record<string, unknown>);
+  for (const where of whereClauses) {
+    try {
+      const rows = await fetchCaspioRecords(credentials, token, table, where, 1000);
+      for (const row of rows || []) {
+        const key =
+          normalizeText((row as any)?.Client_ID2) ||
+          normalizeText((row as any)?.MCP_CIN) ||
+          normalizeText((row as any)?.MRN) ||
+          JSON.stringify(row);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        allRows.push(row as Record<string, unknown>);
+      }
+    } catch (error) {
+      console.warn(`[h2022-status] RCFE missing-H2022 pull failed for where=${where}:`, error);
     }
-  } catch (error) {
-    console.warn(`[h2022-status] RCFE missing-H2022 pull failed for where=${where}:`, error);
   }
 
   return allRows
