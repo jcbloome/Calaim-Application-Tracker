@@ -527,20 +527,45 @@ function isRcfeLookupExcludedCalaimStatus(status: unknown) {
   return false;
 }
 
+const normalizeKaiserStatusToken = (status: unknown) =>
+  normalizeText(status)
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+
 /**
- * Kaiser Authorized/H2022 members missing H2022 dates:
- * - with a real RCFE_Name, or
- * - with blank/placeholder RCFE (facility not registered yet).
+ * Kaiser_Status values that should never appear on the RCFE / no-H2022 lookup
+ * (early outreach or R&B stage — not facility H2022 date work).
+ */
+function isRcfeLookupExcludedKaiserStatus(status: unknown) {
+  const raw = normalizeKaiserStatusToken(status);
+  if (!raw) return false;
+  if (raw.includes('t2038') && raw.includes('received') && raw.includes('first contact')) return true;
+  if (raw.includes('t2038') && raw.includes('received') && raw.includes('unreachable')) return true;
+  if (raw.includes('requested') && (raw.includes('r and b') || /\brb\b/.test(raw))) {
+    return !raw.includes('needed') && !raw.includes('signed');
+  }
+  return false;
+}
+
+/**
+ * Kaiser Authorized/H2022 members who still need RCFE / H2022 date work:
+ * - missing H2022 start or end (with or without RCFE_Name), or
+ * - blank/placeholder RCFE (facility not registered yet) even when dates exist.
  */
 function isRcfeMissingH2022Row(row: {
   rcfeName?: string | null;
   missingH2022Dates?: boolean;
   calaimStatus?: string | null;
+  kaiserStatus?: string | null;
 }) {
-  if (!Boolean(row.missingH2022Dates)) return false;
   if (!isKaiserH2022EligibleStatus(row.calaimStatus)) return false;
   if (isRcfeLookupExcludedCalaimStatus(row.calaimStatus)) return false;
-  return true;
+  if (isRcfeLookupExcludedKaiserStatus(row.kaiserStatus)) return false;
+  const missingDates = Boolean(row.missingH2022Dates);
+  const noRcfeYet = !hasRealRcfeName(row.rcfeName);
+  return missingDates || noRcfeYet;
 }
 
 function summarizeRows(
@@ -579,38 +604,31 @@ function summarizeRows(
 }
 
 /**
- * Kaiser-only: Authorized / H2022 with missing H2022 dates.
- * Includes members with a real RCFE_Name and members with blank/placeholder RCFE
- * (facility not registered yet).
+ * Kaiser-only: Authorized / H2022 who are missing H2022 dates and/or have no real RCFE_Name.
+ * One MCO+status query (same as auth-dates pull) so blank-RCFE members like Burma Taylor are included.
  */
 async function pullRcfeMissingH2022FromCaspio() {
   const credentials = getCaspioCredentialsFromEnv();
   const token = await getCaspioToken(credentials);
   const table = 'CalAIM_tbl_Members';
-  const whereClauses = [
-    "CalAIM_MCO='Kaiser' AND RCFE_Name<>''",
-    "CalAIM_MCO='Kaiser' AND CalAIM_Status='Authorized'",
-    "CalAIM_MCO='Kaiser' AND CalAIM_Status='H2022'",
-  ];
+  const where = "CalAIM_MCO='Kaiser' AND (CalAIM_Status='Authorized' OR CalAIM_Status='H2022')";
   const allRows: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
-  for (const where of whereClauses) {
-    try {
-      const rows = await fetchCaspioRecords(credentials, token, table, where, 1000);
-      for (const row of rows || []) {
-        const key =
-          normalizeText((row as any)?.Client_ID2) ||
-          normalizeText((row as any)?.MCP_CIN) ||
-          normalizeText((row as any)?.MRN) ||
-          JSON.stringify(row);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        allRows.push(row as Record<string, unknown>);
-      }
-    } catch (error) {
-      console.warn(`[h2022-status] RCFE missing-H2022 pull failed for where=${where}:`, error);
+  try {
+    const rows = await fetchCaspioRecords(credentials, token, table, where, 1000);
+    for (const row of rows || []) {
+      const key =
+        normalizeText((row as any)?.Client_ID2) ||
+        normalizeText((row as any)?.MCP_CIN) ||
+        normalizeText((row as any)?.MRN) ||
+        JSON.stringify(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      allRows.push(row as Record<string, unknown>);
     }
+  } catch (error) {
+    console.warn(`[h2022-status] RCFE missing-H2022 pull failed for where=${where}:`, error);
   }
 
   return allRows
