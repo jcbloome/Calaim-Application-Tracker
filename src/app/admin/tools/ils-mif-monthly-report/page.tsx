@@ -115,7 +115,7 @@ function mergeUploadedMifWithConsolidatorMaster(
       caspioMatchedClientId2: String(
         hit.caspioMatchedClientId2 || hit.clientId2 || row.caspioMatchedClientId2 || ''
       ).trim(),
-      caspioMatchedBy: String(hit.caspioMatchedBy || row.caspioMatchedBy || 'consolidator_master'),
+      caspioMatchedBy: (hit.caspioMatchedBy || row.caspioMatchedBy || '') as IlsMifMasterRow['caspioMatchedBy'],
       caspioCalAIMStatus: String(hit.caspioCalAIMStatus || row.caspioCalAIMStatus || ''),
       caspioKaiserStatus: String(hit.caspioKaiserStatus || row.caspioKaiserStatus || ''),
       caspioKaiserUserAssignment: String(

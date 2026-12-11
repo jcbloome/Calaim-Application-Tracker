@@ -24,7 +24,7 @@ export interface MemberDocumentsQuickActionsProps {
   MemberFilesDialog: ({ triggerLabel, triggerClassName, triggerVariant, }: { triggerLabel: string; triggerClassName?: string | undefined; triggerVariant?: "link" | "default" | "destructive" | "outline" | "secondary" | "ghost" | undefined; }) => JSX.Element;
   isKaiserAuthReceivedIntake: boolean;
   application: Application;
-  effectiveCaspioCalAIMStatus: "" | "Pending" | "Authorized";
+  effectiveCaspioCalAIMStatus: string;
   setDocumentPreview: Dispatch<SetStateAction<{ url: string; title: string; } | null>>;
   setServiceDeliverySourceKind: Dispatch<SetStateAction<"mif" | "single_auth">>;
   resolveDefaultServiceDeliverySourceKind: () => "mif" | "single_auth";
