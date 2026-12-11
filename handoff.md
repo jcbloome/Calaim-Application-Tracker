@@ -17,7 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **H2022 RCFE lookup — per-member Caspio refresh visible:** Sticky leftmost **Caspio** refresh column on Kaiser no-H2022 / no-RCFE lookup (was easy to miss at the far right). Row refresh still updates/removes that member from the cached list. Files: `h2022-claim-checker/page.tsx`, `handoff.md`.
+- **Commit `c47bc187` — H2022 RCFE lookup per-member Caspio refresh visible:** Sticky leftmost **Caspio** refresh column on Kaiser no-H2022 / no-RCFE lookup (was easy to miss at the far right). Row refresh still updates/removes that member from the cached list. Files: `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **Commit `0f394bf1` — RCFE Bulk Email manual recipients + log:** Gmail recipient list supports **Add to list & log** (comma/space emails + optional note). Manual adds stay when Caspio list is rebuilt; removable chips; Firestore log `rcfe_bulk_email_additional_logs` + send audit when bulk includes manual emails. Files: `rcfe-bulk-email/page.tsx`, `rcfe-bulk-email/route.ts`, `rcfe-bulk-email/additional-log/route.ts`, `handoff.md`.
 
