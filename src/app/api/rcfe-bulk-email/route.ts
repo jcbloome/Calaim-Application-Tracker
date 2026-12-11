@@ -15,6 +15,9 @@ interface BulkEmailPayload {
   subject: string;
   message: string;
   recipients: string[];
+  /** Manually added emails included in this send (for audit log). */
+  additionalRecipients?: string[];
+  listMode?: string;
   isTest?: boolean;
 }
 
@@ -65,6 +68,15 @@ export async function POST(request: NextRequest) {
       </div>
     `;
 
+    const additionalRecipients = [
+      ...new Set(
+        (Array.isArray(body.additionalRecipients) ? body.additionalRecipients : [])
+          .map((e) => String(e || '').trim().toLowerCase())
+          .filter((e) => e.includes('@'))
+      ),
+    ].filter((email) => recipients.includes(email));
+    const listMode = String(body.listMode || '').trim();
+
     const chunks = chunkArray(recipients, 50);
     const results: Array<{ to: string[]; id?: string; error?: string }> = [];
 
@@ -83,9 +95,32 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Audit trail when a send included manually added addresses.
+    if (!body.isTest && additionalRecipients.length) {
+      try {
+        const createdAtIso = new Date().toISOString();
+        await authz.adminDb.collection('rcfe_bulk_email_send_logs').add({
+          subject,
+          listMode,
+          recipientCount: recipients.length,
+          additionalRecipients,
+          additionalCount: additionalRecipients.length,
+          sentByEmail: String(authz.email || '').trim(),
+          sentByUid: String(authz.uid || '').trim(),
+          createdAtIso,
+          createdAt: createdAtIso,
+          batches: results.length,
+          hadErrors: results.some((r) => Boolean(r.error)),
+        });
+      } catch (logError) {
+        console.warn('[rcfe-bulk-email] send log write failed:', logError);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       sent: recipients.length,
+      additionalCount: additionalRecipients.length,
       batches: results
     });
   } catch (error: any) {

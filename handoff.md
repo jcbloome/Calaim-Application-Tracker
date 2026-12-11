@@ -17,6 +17,8 @@
 
 ## Changes 2026-11-25
 
+- **RCFE Bulk Email — add manual recipients + log:** Gmail recipient list supports **Add to list & log** (comma/space emails + optional note). Manual adds stay when Caspio list is rebuilt; removable chips; Firestore log `rcfe_bulk_email_additional_logs` + send audit when bulk includes manual emails. Files: `rcfe-bulk-email/page.tsx`, `rcfe-bulk-email/route.ts`, `rcfe-bulk-email/additional-log/route.ts`, `handoff.md`.
+
 - **Commit `827369a5` — flag Active H2022 incomplete (missing dates/RCFE):** Flags when H2022 is Active/established — text **Active** on `H2022_Status` or `Kaiser_H2022_Status`, or a legacy established **date** in `H2022_Status` — and any of start date / end date / `RCFE_Name` is missing. Active-incomplete filter skips Default Kaiser Status hide so Non-active rows are not buried. Files: `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **Commit `5f5ec1a3` — Batch Eligibility Log Not eligible CalAIM filter (Kaiser):** Not eligible list has **CalAIM Status** filter: Authorized / H2022 / Pending (default for Kaiser) vs All. Separate CSV downloads for **Authorized/H2022/Pending** and **all statuses**. RCFE owner-email grouping follows the on-screen filter. Files: `batch-eligibility-log/page.tsx`, `handoff.md`.

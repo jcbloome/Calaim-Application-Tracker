@@ -1,18 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '@/hooks/use-admin';
 import { useRouter } from 'next/navigation';
+import { format } from 'date-fns';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Mail, Send, TestTube2, Copy, Check } from 'lucide-react';
+import { Loader2, Mail, Send, TestTube2, Copy, Check, Plus, X } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { normalizeRcfeNameForAssignment } from '@/lib/rcfe-utils';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { splitEmailList } from '@/lib/rcfe-bulk-email-fields';
+
+type AdditionalEmailLogEntry = {
+  id: string;
+  emails: string[];
+  note: string;
+  listMode: string;
+  addedByEmail: string;
+  createdAtIso: string;
+};
 
 interface RcfeRegistration {
   [key: string]: any;
@@ -155,7 +165,15 @@ export default function RcfeBulkEmailPage() {
   const [registrations, setRegistrations] = useState<RcfeRegistration[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasLoadedRegistrations, setHasLoadedRegistrations] = useState(false);
-  const [recipients, setRecipients] = useState<string[]>([]);
+  /** Emails from Caspio/registration build (before manual adds). */
+  const [baseRecipients, setBaseRecipients] = useState<string[]>([]);
+  /** Manually added emails for this send (session). */
+  const [additionalRecipients, setAdditionalRecipients] = useState<string[]>([]);
+  const [additionalEmailDraft, setAdditionalEmailDraft] = useState('');
+  const [additionalNoteDraft, setAdditionalNoteDraft] = useState('');
+  const [isAddingEmails, setIsAddingEmails] = useState(false);
+  const [additionalLog, setAdditionalLog] = useState<AdditionalEmailLogEntry[]>([]);
+  const [isLoadingAdditionalLog, setIsLoadingAdditionalLog] = useState(false);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [testEmail, setTestEmail] = useState('');
@@ -169,6 +187,13 @@ export default function RcfeBulkEmailPage() {
   );
   const [isLivePullingMembers, setIsLivePullingMembers] = useState(false);
 
+  const recipients = useMemo(() => {
+    const merged = [...baseRecipients, ...additionalRecipients]
+      .map((email) => normalizeEmail(email))
+      .filter(Boolean);
+    return Array.from(new Set(merged));
+  }, [baseRecipients, additionalRecipients]);
+
   const recipientListText = recipients.join(', ');
   const recipientListLabel =
     recipientListMode === 'health_net'
@@ -181,13 +206,39 @@ export default function RcfeBulkEmailPage() {
         }`
       : recipientListMode === 'all'
         ? 'All registered RCFEs'
-        : '';
+        : additionalRecipients.length && !baseRecipients.length
+          ? 'Manual recipients only'
+          : '';
+
+  const loadAdditionalLog = useCallback(async () => {
+    setIsLoadingAdditionalLog(true);
+    try {
+      const res = await fetch('/api/rcfe-bulk-email/additional-log?limit=40', {
+        headers: await firebaseAuthHeaders(),
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Could not load additional email log (HTTP ${res.status})`);
+      }
+      setAdditionalLog(Array.isArray(data.entries) ? data.entries : []);
+    } catch (error: unknown) {
+      console.warn('[rcfe-bulk-email] additional log load failed:', error);
+    } finally {
+      setIsLoadingAdditionalLog(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isAdminLoading && !isSuperAdmin) {
       router.push('/admin');
     }
   }, [isSuperAdmin, isAdminLoading, router]);
+
+  useEffect(() => {
+    if (isAdminLoading || !isSuperAdmin) return;
+    void loadAdditionalLog();
+  }, [isAdminLoading, isSuperAdmin, loadAdditionalLog]);
 
   const fetchRegistrations = async (): Promise<RcfeRegistration[]> => {
     const response = await fetch('/api/rcfe-registrations', { headers: await firebaseAuthHeaders() });
@@ -268,10 +319,14 @@ export default function RcfeBulkEmailPage() {
     const unique = Array.from(
       new Set(emails.map((e) => normalizeEmail(e)).filter(Boolean))
     );
-    setRecipients(unique);
+    setBaseRecipients(unique);
+    // Keep manually added emails across Caspio rebuilds.
     setRecipientListMode(mode);
     setCopiedRecipients(false);
-    if (unique.length === 0) {
+    const totalUnique = Array.from(
+      new Set([...unique, ...additionalRecipients].map((e) => normalizeEmail(e)).filter(Boolean))
+    ).length;
+    if (unique.length === 0 && additionalRecipients.length === 0) {
       toast({
         title: 'No Recipients',
         description,
@@ -281,8 +336,75 @@ export default function RcfeBulkEmailPage() {
     }
     toast({
       title: 'Recipient list ready',
-      description: `${unique.length} unique emails — ${description}`,
+      description: `${unique.length} from Caspio${
+        additionalRecipients.length
+          ? ` + ${additionalRecipients.length} manual (${totalUnique} unique total)`
+          : ''
+      } — ${description}`,
     });
+  };
+
+  const handleAddAdditionalEmails = async () => {
+    const parsed = splitEmailList(additionalEmailDraft);
+    if (!parsed.length) {
+      toast({
+        title: 'No valid emails',
+        description: 'Enter one or more emails (comma or space separated).',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const existing = new Set(recipients);
+    const toAdd = parsed.filter((email) => !existing.has(email));
+    if (!toAdd.length) {
+      toast({
+        title: 'Already on the list',
+        description: 'Those emails are already in the recipient list.',
+      });
+      setAdditionalEmailDraft('');
+      return;
+    }
+
+    try {
+      setIsAddingEmails(true);
+      const res = await fetch('/api/rcfe-bulk-email/additional-log', {
+        method: 'POST',
+        headers: { ...(await firebaseAuthHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emails: toAdd,
+          note: additionalNoteDraft.trim(),
+          listMode: recipientListMode || 'manual',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Could not log additional emails (HTTP ${res.status})`);
+      }
+
+      setAdditionalRecipients((prev) => Array.from(new Set([...prev, ...toAdd])));
+      setAdditionalEmailDraft('');
+      setAdditionalNoteDraft('');
+      if (data.entry) {
+        setAdditionalLog((prev) => [data.entry as AdditionalEmailLogEntry, ...prev].slice(0, 40));
+      } else {
+        void loadAdditionalLog();
+      }
+      toast({
+        title: 'Emails added',
+        description: `Added ${toAdd.length} email${toAdd.length === 1 ? '' : 's'} to the recipient list (logged).`,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unable to add emails.';
+      toast({ title: 'Add failed', description: message, variant: 'destructive' });
+    } finally {
+      setIsAddingEmails(false);
+    }
+  };
+
+  const removeAdditionalEmail = (email: string) => {
+    const target = normalizeEmail(email);
+    setAdditionalRecipients((prev) => prev.filter((item) => item !== target));
   };
 
   const buildRecipients = async () => {
@@ -480,7 +602,9 @@ export default function RcfeBulkEmailPage() {
         body: JSON.stringify({
           subject,
           message,
-          recipients
+          recipients,
+          additionalRecipients,
+          listMode: recipientListMode || 'manual',
         })
       });
 
@@ -491,7 +615,11 @@ export default function RcfeBulkEmailPage() {
 
       toast({
         title: 'Bulk Email Sent',
-        description: `Sent to ${data.sent} RCFE contacts.`
+        description: `Sent to ${data.sent} contacts${
+          additionalRecipients.length
+            ? ` (${additionalRecipients.length} manually added)`
+            : ''
+        }.`,
       });
     } catch (error: any) {
       toast({
@@ -570,10 +698,13 @@ export default function RcfeBulkEmailPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant="secondary">
-              {recipients.length} RCFE recipients selected
+              {recipients.length} recipients selected
               {recipientListLabel ? ` · ${recipientListLabel}` : ''}
+              {additionalRecipients.length
+                ? ` · ${additionalRecipients.length} manual`
+                : ''}
             </Badge>
-                        <Button onClick={handleSendBulk} disabled={isSendingBulk} className="ml-auto">
+            <Button onClick={handleSendBulk} disabled={isSendingBulk} className="ml-auto">
               {isSendingBulk ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
               Send Bulk Email
             </Button>
@@ -581,39 +712,164 @@ export default function RcfeBulkEmailPage() {
         </CardContent>
       </Card>
 
-      {recipients.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Gmail recipient list</CardTitle>
-            <CardDescription>
-              Comma-separated emails for paste into Gmail To or Bcc ({recipients.length} unique
-              {recipientListLabel ? ` · ${recipientListLabel}` : ''}).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Textarea
-              readOnly
-              value={recipientListText}
-              rows={Math.min(12, Math.max(4, Math.ceil(recipients.length / 8)))}
-              className="font-mono text-sm"
-              onFocus={(e) => e.target.select()}
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="outline" onClick={copyRecipientList}>
-                {copiedRecipients ? (
-                  <Check className="mr-2 h-4 w-4" />
-                ) : (
-                  <Copy className="mr-2 h-4 w-4" />
-                )}
-                {copiedRecipients ? 'Copied' : 'Copy all emails'}
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Tip: use Bcc in Gmail so recipients cannot see each other&apos;s addresses.
-              </span>
+      <Card>
+        <CardHeader>
+          <CardTitle>Gmail recipient list</CardTitle>
+          <CardDescription>
+            Comma-separated emails for paste into Gmail To or Bcc
+            {recipients.length
+              ? ` (${recipients.length} unique${
+                  recipientListLabel ? ` · ${recipientListLabel}` : ''
+                }${
+                  additionalRecipients.length
+                    ? ` · ${additionalRecipients.length} manually added`
+                    : ''
+                })`
+              : ' — load Health Net / all recipients, or add emails below'}.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {recipients.length > 0 ? (
+            <>
+              <Textarea
+                readOnly
+                value={recipientListText}
+                rows={Math.min(12, Math.max(4, Math.ceil(recipients.length / 8)))}
+                className="font-mono text-sm"
+                onFocus={(e) => e.target.select()}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="outline" onClick={copyRecipientList}>
+                  {copiedRecipients ? (
+                    <Check className="mr-2 h-4 w-4" />
+                  ) : (
+                    <Copy className="mr-2 h-4 w-4" />
+                  )}
+                  {copiedRecipients ? 'Copied' : 'Copy all emails'}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  Tip: use Bcc in Gmail so recipients cannot see each other&apos;s addresses.
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+              No recipients yet. Load a Caspio list above, or add emails manually below.
             </div>
-          </CardContent>
-        </Card>
-      )}
+          )}
+
+          <div className="space-y-3 rounded-md border bg-slate-50/60 p-3">
+            <div className="text-sm font-medium">Add emails to this send</div>
+            <Textarea
+              value={additionalEmailDraft}
+              onChange={(e) => setAdditionalEmailDraft(e.target.value)}
+              placeholder="name@example.com, another@facility.org"
+              rows={3}
+              className="font-mono text-sm bg-white"
+            />
+            <Input
+              value={additionalNoteDraft}
+              onChange={(e) => setAdditionalNoteDraft(e.target.value)}
+              placeholder="Optional note for the log (why these were added)"
+              className="bg-white"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => void handleAddAdditionalEmails()}
+                disabled={isAddingEmails || !additionalEmailDraft.trim()}
+              >
+                {isAddingEmails ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="mr-2 h-4 w-4" />
+                )}
+                Add to list &amp; log
+              </Button>
+              {additionalRecipients.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAdditionalRecipients([])}
+                >
+                  Clear manual adds ({additionalRecipients.length})
+                </Button>
+              ) : null}
+            </div>
+            {additionalRecipients.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {additionalRecipients.map((email) => (
+                  <Badge
+                    key={email}
+                    variant="outline"
+                    className="gap-1 border-sky-300 bg-sky-50 text-sky-950 pr-1"
+                  >
+                    <span className="font-mono text-xs">{email}</span>
+                    <button
+                      type="button"
+                      className="rounded p-0.5 hover:bg-sky-100"
+                      aria-label={`Remove ${email}`}
+                      onClick={() => removeAdditionalEmail(email)}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="text-sm font-medium">Additional email log</div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isLoadingAdditionalLog}
+                onClick={() => void loadAdditionalLog()}
+              >
+                {isLoadingAdditionalLog ? (
+                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                Refresh log
+              </Button>
+            </div>
+            {additionalLog.length === 0 ? (
+              <div className="text-xs text-muted-foreground">
+                No manually added emails logged yet.
+              </div>
+            ) : (
+              <div className="max-h-56 overflow-y-auto rounded-md border divide-y text-sm">
+                {additionalLog.map((entry) => (
+                  <div key={entry.id} className="px-3 py-2 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span>
+                        {entry.createdAtIso
+                          ? format(new Date(entry.createdAtIso), 'MMM d, yyyy h:mm a')
+                          : '—'}
+                      </span>
+                      {entry.addedByEmail ? <span>· {entry.addedByEmail}</span> : null}
+                      {entry.listMode ? (
+                        <Badge variant="outline" className="h-5 text-[10px]">
+                          {entry.listMode}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="font-mono text-xs break-all">
+                      {entry.emails.join(', ')}
+                    </div>
+                    {entry.note ? (
+                      <div className="text-xs text-muted-foreground">{entry.note}</div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
