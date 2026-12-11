@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-20  
 **Branch:** `main`  
-**HEAD:** `4f6f47f2` (MIF Update Caspio authorize + staff assign/email/T2038 Received)  
+**HEAD:** `099be7dd` (Fix MIF authorize push to use Kaiser_T2038_Received)  
 **Dev server:** `npm run dev` → typically `http://localhost:3000`  
 **Deeper reference:** `ARCHITECTURE.md`, `RUNBOOK.md`, `PROJECT_LOG.md`
 
