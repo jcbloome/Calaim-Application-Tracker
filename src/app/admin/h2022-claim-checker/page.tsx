@@ -251,12 +251,64 @@ const matchesMemberSearchQuery = (row: MemberH2022Row, query: string) => {
   return textHit || digitsHit;
 };
 
-const h2022EstablishedLabel = (row: MemberH2022Row) => {
-  const date = String(row.kaiserH2022EstablishedDate || '').trim();
-  if (date) return formatDate(date);
-  const raw = String(row.kaiserH2022Established || '').trim();
-  return raw || '(blank)';
+const looksLikeDateValue = (value: unknown) => {
+  const raw = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(raw) || /^\d{1,2}[/-]\d{1,2}[/-]\d{4}/.test(raw);
 };
+
+const h2022EstablishedLabel = (row: MemberH2022Row) => {
+  const raw = String(row.kaiserH2022Established || '').trim();
+  if (!raw) return '(blank)';
+  // Only format as a date when the Caspio value itself looks like a date
+  // (legacy Kaiser_H2022_Established). Keep text statuses like Active / Requested.
+  if (looksLikeDateValue(raw)) {
+    const date = String(row.kaiserH2022EstablishedDate || '').trim();
+    return date ? formatDate(date) : formatDate(raw.slice(0, 10));
+  }
+  return raw;
+};
+
+const normalizeStatusToken = (value: unknown) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+
+/**
+ * H2022 is treated as Active/established when:
+ * - H2022_Status (or Kaiser_H2022_Status) text is Active (not Inactive), or
+ * - H2022_Status holds an established date (legacy Kaiser_H2022_Established).
+ */
+const isActiveH2022Status = (row: MemberH2022Row) => {
+  const candidates = [row.kaiserH2022Established, row.kaiserH2022Status];
+  for (const value of candidates) {
+    const raw = normalizeStatusToken(value);
+    if (!raw) continue;
+    if (raw.includes('inactive') || raw.includes('non active')) continue;
+    if (raw === 'active' || /(^|\s)active(\s|$)/.test(raw)) return true;
+  }
+  const establishedRaw = String(row.kaiserH2022Established || '').trim();
+  if (row.kaiserH2022EstablishedDate && looksLikeDateValue(establishedRaw)) return true;
+  return false;
+};
+
+/** Gaps when H2022 is Active/established but start, end, or RCFE_Name is missing. */
+const activeH2022IncompleteGaps = (row: MemberH2022Row): string[] => {
+  if (!isActiveH2022Status(row)) return [];
+  const gaps: string[] = [];
+  if (!String(row.authorizationStartH2022 || row.h2022StartDate || '').trim()) {
+    gaps.push('Authorization_Start_Date_H2022');
+  }
+  if (!String(row.authorizationEndH2022 || row.h2022EndDate || '').trim()) {
+    gaps.push('Authorization_End_Date_H2022');
+  }
+  if (!hasRealRcfe(row)) gaps.push('RCFE_Name');
+  return gaps;
+};
+
+const isActiveH2022Incomplete = (row: MemberH2022Row) =>
+  activeH2022IncompleteGaps(row).length > 0;
 
 /** Color classes for RCFE lookup “H2022 Status” (Caspio H2022_Status). */
 const h2022EstablishedBadgeClass = (label: string) => {
@@ -314,6 +366,7 @@ const computeSummary = (list: MemberH2022Row[]) => {
     withDates: list.length - missingDates,
     missingDates,
     rcfeMissingH2022: list.filter((r) => isRcfeMissingH2022(r)).length,
+    activeH2022Incomplete: list.filter((r) => r.plan === 'kaiser' && isActiveH2022Incomplete(r)).length,
     endingSoonKaiser: list.filter(
       (r) => r.plan === 'kaiser' && r.h2022EndWarning && (r.h2022DaysUntilEnd ?? -1) >= 0
     ).length,
@@ -337,6 +390,7 @@ export default function H2022ClaimCheckerPage() {
     withDates: number;
     missingDates: number;
     rcfeMissingH2022?: number;
+    activeH2022Incomplete?: number;
     endingSoonKaiser: number;
     ended: number;
     kaiserH2022Requested: number;
@@ -348,8 +402,10 @@ export default function H2022ClaimCheckerPage() {
   /** After pull/cache: choose Authorization Dates search or RCFE no-H2022 lookup. */
   const [activeView, setActiveView] = useState<WorkView | null>(null);
   const [endFilter, setEndFilter] = useState<
-    'all' | 'ending_soon' | 'ended' | 'missing' | 'rcfe_missing'
+    'all' | 'ending_soon' | 'ended' | 'missing' | 'rcfe_missing' | 'active_incomplete'
   >('all');
+  /** RCFE lookup: show only H2022_Status Active missing start/end/RCFE. */
+  const [rcfeLookupActiveIncompleteOnly, setRcfeLookupActiveIncompleteOnly] = useState(false);
   const [requestedFilter, setRequestedFilter] = useState<'all' | 'requested' | 'not_requested'>('all');
   const [onHoldFilter, setOnHoldFilter] = useState<KaiserStatusFilter>('hide_nonactive');
   /** Column filter for Kaiser_User_Assignment (`all` | exact name | `Unassigned`). */
@@ -518,7 +574,20 @@ export default function H2022ClaimCheckerPage() {
       if (!isRcfeMissingH2022(row)) return false;
       if (rcfeLookupRcfeNameFilter === 'has_rcfe' && !hasRealRcfe(row)) return false;
       if (rcfeLookupRcfeNameFilter === 'no_rcfe' && hasRealRcfe(row)) return false;
-      if (!matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)) return false;
+      // Active-incomplete focus: do not let Default Kaiser Status hide the flagged rows.
+      if (
+        !rcfeLookupActiveIncompleteOnly &&
+        !matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)
+      ) {
+        return false;
+      }
+      if (
+        rcfeLookupActiveIncompleteOnly &&
+        rcfeLookupKaiserStatusFilter !== 'default' &&
+        !matchesRcfeLookupKaiserStatusFilter(row, rcfeLookupKaiserStatusFilter)
+      ) {
+        return false;
+      }
       if (rcfeLookupAssignmentFilter !== 'all' && assignmentLabel(row) !== rcfeLookupAssignmentFilter) {
         return false;
       }
@@ -528,6 +597,7 @@ export default function H2022ClaimCheckerPage() {
       ) {
         return false;
       }
+      if (rcfeLookupActiveIncompleteOnly && !isActiveH2022Incomplete(row)) return false;
       if (!matchesMemberSearchQuery(row, rcfeLookupMemberSearchQuery)) return false;
       return true;
     });
@@ -570,6 +640,7 @@ export default function H2022ClaimCheckerPage() {
     rcfeLookupKaiserStatusFilter,
     rcfeLookupAssignmentFilter,
     rcfeLookupH2022EstablishedFilter,
+    rcfeLookupActiveIncompleteOnly,
     rcfeLookupMemberSearchQuery,
     rcfeLookupSortBy,
     rcfeLookupSortDirection,
@@ -579,6 +650,11 @@ export default function H2022ClaimCheckerPage() {
     if (rcfeLookupKaiserStatusFilter !== 'default') return 0;
     return rcfeLookupRows.filter((row) => isRcfeLookupDefaultSuppressedStatus(row.kaiserStatus)).length;
   }, [rcfeLookupRows, rcfeLookupKaiserStatusFilter]);
+
+  const rcfeLookupActiveIncompleteCount = useMemo(
+    () => rcfeLookupRows.filter((row) => isActiveH2022Incomplete(row)).length,
+    [rcfeLookupRows]
+  );
 
   const displayedRows = useMemo(() => {
     const filtered = rows.filter((row) => {
@@ -594,6 +670,9 @@ export default function H2022ClaimCheckerPage() {
       }
       if (endFilter === 'rcfe_missing') {
         if (!isRcfeMissingH2022(row)) return false;
+      }
+      if (endFilter === 'active_incomplete') {
+        if (!isActiveH2022Incomplete(row)) return false;
       }
       const hasRequested = Boolean(row.kaiserH2022RequestedDate || row.kaiserH2022Requested);
       if (requestedFilter === 'requested' && !hasRequested) return false;
@@ -724,6 +803,8 @@ export default function H2022ClaimCheckerPage() {
         ...computed,
         ...summary,
         rcfeMissingH2022: summary.rcfeMissingH2022 ?? computed.rcfeMissingH2022,
+        activeH2022Incomplete:
+          summary.activeH2022Incomplete ?? computed.activeH2022Incomplete,
         kaiserH2022Requested:
           summary.kaiserH2022Requested ??
           rows.filter((r) => r.plan === 'kaiser' && Boolean(r.kaiserH2022RequestedDate || r.kaiserH2022Requested))
@@ -1040,6 +1121,7 @@ export default function H2022ClaimCheckerPage() {
       setRcfeLookupRcfeNameFilter('all');
       setRcfeLookupAssignmentFilter('all');
       setRcfeLookupH2022EstablishedFilter('all');
+      setRcfeLookupActiveIncompleteOnly(false);
       setRcfeLookupMemberSearchQuery('');
 
       const suppressedCount = nextRows.filter((row) =>
@@ -1460,6 +1542,27 @@ export default function H2022ClaimCheckerPage() {
                     ))}
                   </select>
                 </div>
+                <div className="space-y-1">
+                  <div className="text-xs text-muted-foreground">Active incomplete</div>
+                  <select
+                    value={rcfeLookupActiveIncompleteOnly ? 'flagged' : 'all'}
+                    onChange={(e) => {
+                      const flagged = e.target.value === 'flagged';
+                      setRcfeLookupActiveIncompleteOnly(flagged);
+                      // Default Kaiser Status was hiding Non-active rows that can still be Active incomplete.
+                      if (flagged && rcfeLookupKaiserStatusFilter === 'default') {
+                        setRcfeLookupKaiserStatusFilter('all');
+                      }
+                    }}
+                    className="h-9 min-w-[300px] rounded-md border bg-background px-3 text-sm"
+                    title="H2022_Status Active (or established date) missing Authorization start/end or RCFE_Name"
+                  >
+                    <option value="all">All rows</option>
+                    <option value="flagged">
+                      Active · missing dates/RCFE ({rcfeLookupActiveIncompleteCount.toLocaleString()})
+                    </option>
+                  </select>
+                </div>
               </>
             ) : null}
           </div>
@@ -1612,10 +1715,15 @@ export default function H2022ClaimCheckerPage() {
                       const isRefreshing = rcfeRefreshingClientId === clientId2;
                       const assigned = assignmentLabel(row);
                       const h2022Established = h2022EstablishedLabel(row);
+                      const activeIncompleteGaps = activeH2022IncompleteGaps(row);
+                      const activeIncomplete = activeIncompleteGaps.length > 0;
                       return (
                         <TableRow
                           key={`rcfe-missing-${rowKey}`}
-                          className={cn(onHold && 'bg-violet-50/50')}
+                          className={cn(
+                            activeIncomplete && 'bg-orange-50/70',
+                            onHold && !activeIncomplete && 'bg-violet-50/50'
+                          )}
                         >
                           <TableCell className="align-top">
                             <div className="text-sm font-medium whitespace-nowrap">{row.memberName}</div>
@@ -1684,13 +1792,24 @@ export default function H2022ClaimCheckerPage() {
                                   'max-w-[220px] truncate font-semibold',
                                   /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(h2022Established) &&
                                     'font-mono tabular-nums',
-                                  h2022EstablishedBadgeClass(h2022Established)
+                                  activeIncomplete
+                                    ? 'border-orange-400 bg-orange-100 text-orange-950'
+                                    : h2022EstablishedBadgeClass(h2022Established)
                                 )}
-                                title={h2022Established}
+                                title={
+                                  activeIncomplete
+                                    ? `Active incomplete: missing ${activeIncompleteGaps.join(', ')}`
+                                    : h2022Established
+                                }
                               >
                                 {h2022Established}
                               </Badge>
                             )}
+                            {activeIncomplete ? (
+                              <div className="mt-1 text-[11px] font-medium text-orange-800">
+                                Flagged · missing {activeIncompleteGaps.join(' · ')}
+                              </div>
+                            ) : null}
                           </TableCell>
                           <TableCell className="align-top font-mono tabular-nums whitespace-nowrap">
                             {formatDate(row.t2038EndDate)}
@@ -1742,6 +1861,9 @@ export default function H2022ClaimCheckerPage() {
                 {rcfeLookupH2022EstablishedFilter !== 'all'
                   ? ` (H2022 Status = ${rcfeLookupH2022EstablishedFilter})`
                   : ''}
+                {rcfeLookupActiveIncompleteOnly
+                  ? ' (Active · missing dates/RCFE only)'
+                  : ''}
                 {rcfeLookupKaiserStatusFilter === 'default'
                   ? ' with Default Kaiser Status hiding Non-active / T2038 Received doc collection'
                   : rcfeLookupKaiserStatusFilter !== 'all'
@@ -1759,6 +1881,7 @@ export default function H2022ClaimCheckerPage() {
                   setRcfeLookupKaiserStatusFilter('default');
                   setRcfeLookupAssignmentFilter('all');
                   setRcfeLookupH2022EstablishedFilter('all');
+                  setRcfeLookupActiveIncompleteOnly(false);
                 }}
               >
                 Clear column filters
@@ -1776,7 +1899,7 @@ export default function H2022ClaimCheckerPage() {
       {hasWorkspace && activeView === 'auth_dates' ? (
       <>
       {rows.length > 0 || summary ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-9 gap-4">
           <Card
             className={`cursor-pointer transition-colors ${
               endFilter === 'all' &&
@@ -1807,6 +1930,24 @@ export default function H2022ClaimCheckerPage() {
             <CardHeader className="pb-2">
               <CardDescription>Missing dates</CardDescription>
               <CardTitle className="text-2xl">{summaryCards.missingDates}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card
+            className={`cursor-pointer transition-colors ${
+              endFilter === 'active_incomplete' ? 'ring-2 ring-orange-500' : 'hover:bg-muted/40'
+            }`}
+            onClick={() => {
+              setEndFilter('active_incomplete');
+              setRequestedFilter('all');
+              setOnHoldFilter('all');
+            }}
+            title="H2022_Status Active with missing Authorization start/end or RCFE_Name"
+          >
+            <CardHeader className="pb-2">
+              <CardDescription>Active incomplete</CardDescription>
+              <CardTitle className="text-2xl text-orange-700">
+                {summaryCards.activeH2022Incomplete ?? 0}
+              </CardTitle>
             </CardHeader>
           </Card>
           <Card
@@ -1907,7 +2048,13 @@ export default function H2022ClaimCheckerPage() {
                 value={endFilter}
                 onChange={(e) =>
                   setEndFilter(
-                    e.target.value as 'all' | 'ending_soon' | 'ended' | 'missing' | 'rcfe_missing'
+                    e.target.value as
+                      | 'all'
+                      | 'ending_soon'
+                      | 'ended'
+                      | 'missing'
+                      | 'rcfe_missing'
+                      | 'active_incomplete'
                   )
                 }
                 className="h-9 rounded-md border bg-background px-3 text-sm"
@@ -1916,6 +2063,9 @@ export default function H2022ClaimCheckerPage() {
                 <option value="ending_soon">Ending soon</option>
                 <option value="ended">Already ended</option>
                 <option value="missing">Missing dates</option>
+                <option value="active_incomplete">
+                  Active incomplete (missing dates/RCFE)
+                </option>
                 <option value="rcfe_missing">Kaiser Authorized/H2022 · no H2022 dates / no RCFE</option>
               </select>
             </div>
@@ -2078,13 +2228,16 @@ export default function H2022ClaimCheckerPage() {
                       const onHold = isKaiserOnHoldRow(row);
                       const assigned = assignmentLabel(row);
                       const h2022Status = h2022StatusLabel(row);
+                      const activeIncompleteGaps = activeH2022IncompleteGaps(row);
+                      const activeIncomplete = activeIncompleteGaps.length > 0;
                       return (
                       <TableRow
                         key={`${rowKey}-${row.plan}-${row.memberName}`}
                         className={cn(
                           endPassed && 'bg-red-50/70',
                           endSoon && !endPassed && 'bg-amber-50/60',
-                          onHold && !endPassed && !endSoon && 'bg-violet-50/50'
+                          activeIncomplete && !endPassed && !endSoon && 'bg-orange-50/70',
+                          onHold && !endPassed && !endSoon && !activeIncomplete && 'bg-violet-50/50'
                         )}
                       >
                         <TableCell className="align-top">
@@ -2202,7 +2355,16 @@ export default function H2022ClaimCheckerPage() {
                           </div>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
-                          {row.missingH2022Dates ? (
+                          {activeIncomplete ? (
+                            <div className="space-y-1">
+                              <Badge className="bg-orange-600" title={activeIncompleteGaps.join(', ')}>
+                                Active incomplete
+                              </Badge>
+                              <div className="text-[11px] text-orange-800 max-w-[200px]">
+                                Missing {activeIncompleteGaps.join(' · ')}
+                              </div>
+                            </div>
+                          ) : row.missingH2022Dates ? (
                             <Badge variant="outline">Missing dates</Badge>
                           ) : endPassed ? (
                             <Badge className="bg-red-700">{row.h2022WarningLabel || 'Ended'}</Badge>
