@@ -69,11 +69,8 @@ export type IlsMifCaspioAuthorizePushResultRow = {
   assignmentUpdated?: boolean;
 };
 
-/** Preferred Caspio date field for when T2038 was received (also mirrors Kaiser_T2038_Received). */
-const KAISER_T2038_RECEIVED_DATE_FIELDS = [
-  'Kaiser_T2038_Received_Date',
-  'Kaiser_T2038_Received',
-] as const;
+/** Caspio date field for when T2038 was received. */
+const KAISER_T2038_RECEIVED_DATE_FIELD = 'Kaiser_T2038_Received';
 
 export type IlsMifCaspioAuthorizePushOutcome = {
   authorized: IlsMifCaspioAuthorizePushResultRow[];
@@ -519,7 +516,7 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
         'CalAIM_Status',
         'Kaiser_Status',
         'Kaiser_User_Assignment',
-        ...KAISER_T2038_RECEIVED_DATE_FIELDS,
+        KAISER_T2038_RECEIVED_DATE_FIELD,
         fieldNames.number,
         fieldNames.start,
         fieldNames.end,
@@ -590,9 +587,7 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
       if (shouldSetT2038Received) {
         payload.Kaiser_Status = ILS_MIF_TARGET_T2038_RECEIVED_STATUS;
         kaiserT2038ReceivedDate = toCaspioMmDdYyyy(new Date().toISOString().slice(0, 10));
-        for (const fieldName of KAISER_T2038_RECEIVED_DATE_FIELDS) {
-          payload[fieldName] = kaiserT2038ReceivedDate;
-        }
+        payload[KAISER_T2038_RECEIVED_DATE_FIELD] = kaiserT2038ReceivedDate;
         kaiserStatusUpdated = true;
       }
 
@@ -672,7 +667,7 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
             ? `Kaiser_Status switched from ${previousKaiserStatus || 'T2038 Requested'} to ${ILS_MIF_TARGET_T2038_RECEIVED_STATUS}.`
             : '',
           kaiserT2038ReceivedDate
-            ? `Kaiser_T2038_Received_Date: ${kaiserT2038ReceivedDate}`
+            ? `Kaiser_T2038_Received: ${kaiserT2038ReceivedDate}`
             : '',
           pushedAuthNumber ? `Authorization Number (T2038): ${pushedAuthNumber}` : '',
           pushedAuthStart || pushedAuthEnd
@@ -832,10 +827,8 @@ export async function pushIlsMifT2038RequestedToReceivedInCaspio(params: {
       const kaiserT2038ReceivedDate = toCaspioMmDdYyyy(new Date().toISOString().slice(0, 10));
       const payload: Record<string, string> = {
         Kaiser_Status: ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
+        [KAISER_T2038_RECEIVED_DATE_FIELD]: kaiserT2038ReceivedDate,
       };
-      for (const fieldName of KAISER_T2038_RECEIVED_DATE_FIELDS) {
-        payload[fieldName] = kaiserT2038ReceivedDate;
-      }
       const url = `${params.baseUrl}/tables/${ILS_MIF_CASPIO_MEMBERS_TABLE}/records?q.where=${encodeURIComponent(updateWhere)}`;
       const response = await fetch(url, {
         method: 'PUT',
