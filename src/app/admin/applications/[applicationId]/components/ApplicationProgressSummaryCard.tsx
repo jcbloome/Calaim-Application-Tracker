@@ -32,7 +32,7 @@ import {
 export interface ApplicationProgressSummaryCardProps {
   eligibilityCompleted: boolean;
   caspioPushed: boolean;
-  effectiveCaspioCalAIMStatus: "" | "Pending" | "Authorized";
+  effectiveCaspioCalAIMStatus: string;
   csSummaryCaspioSyncLabel: string;
   csSummaryCaspioSyncMode: string;
   isKaiserPlan: boolean;
@@ -498,7 +498,7 @@ export function ApplicationProgressSummaryCard({
                       (effectiveCaspioCalAIMStatus === 'Authorized' ||
                       effectiveCaspioCalAIMStatus === 'Pending'
                         ? effectiveCaspioCalAIMStatus
-                        : '__none__')
+                        : effectiveCaspioCalAIMStatus || '__none__')
                     }
                     onValueChange={(value) => {
                       if (value === '__none__') {
@@ -524,7 +524,9 @@ export function ApplicationProgressSummaryCard({
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    Authorized or Pending is required before Caspio push. Closed, Denied, Member Died, Non-Active, and Not Interested move the application to Inactive.
+                    Choose Authorized, Pending, or an inactive outcome (Member Died, Not Interested, Closed,
+                    Denied, Non-Active) before Caspio push — inactive statuses still push so Monthly MIF RTF can
+                    report accurately. Inactive apps stay in the app and are hidden from active lists.
                   </p>
                 </div>
               </div>

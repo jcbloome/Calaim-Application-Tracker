@@ -18,7 +18,11 @@ import {
   type IlsMifConsolidationRunRecord,
   type IlsMifUploadedFileRecord,
 } from '@/lib/ils-mif-parse';
-import { type IlsDecisionLogState, type IlsDecisionPreviewDraft } from './create-application-types';
+import {
+  type IlsDecisionLogState,
+  type IlsDecisionPreviewDraft,
+  type SkeletonNeedsCaspioPushRow,
+} from './create-application-types';
 import { type IlsDecisionChoice } from '@/lib/ils-decision-email';
 
 export interface MifPullPanelProps {
@@ -45,6 +49,7 @@ export interface MifPullPanelProps {
   selectedConsolidatorRunId: string;
   isLoadingConsolidatorRuns: boolean;
   notInCaspioCardCount: number | null;
+  skeletonNeedsCaspioPushRows: SkeletonNeedsCaspioPushRow[];
   ilsImportRows: KaiserIlsImportRow[];
   consolidatorRuns: IlsMifConsolidationRunRecord[];
   focusNotInCaspioMembers: () => Promise<void>;
@@ -116,6 +121,7 @@ export function MifPullPanel({
   selectedConsolidatorRunId,
   isLoadingConsolidatorRuns,
   notInCaspioCardCount,
+  skeletonNeedsCaspioPushRows,
   ilsImportRows,
   consolidatorRuns,
   focusNotInCaspioMembers,
@@ -356,14 +362,62 @@ export function MifPullPanel({
                   {[notInCaspioCardHint, 'Jump to Master list'].filter(Boolean).join(' · ')}
                 </div>
               </button>
+              {skeletonNeedsCaspioPushRows.length > 0 ? (
+                <div className="sm:col-span-2 lg:col-span-3 xl:col-span-4 rounded-lg border border-sky-200 bg-sky-50/80 p-3 space-y-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="text-sm font-medium text-sky-950">
+                      Skeletons still need Caspio push ({skeletonNeedsCaspioPushRows.length})
+                    </div>
+                    <Link
+                      href="/admin/applications?caspioPush=skeleton_not_pushed"
+                      className="text-[11px] font-medium text-sky-800 underline underline-offset-2 hover:text-sky-950"
+                    >
+                      Filter on Applications
+                    </Link>
+                  </div>
+                  <div className="text-[11px] text-sky-900/80">
+                    Open each skeleton to finish the Caspio push. These stay out of the Create App picker.
+                  </div>
+                  <ul className="max-h-48 overflow-y-auto divide-y divide-sky-100 rounded-md border border-sky-100 bg-white text-xs">
+                    {skeletonNeedsCaspioPushRows.map((row) => {
+                      const name = `${row.memberLastName}, ${row.memberFirstName}`.replace(/^,\s*|,\s*$/g, '').trim();
+                      const idBits = [
+                        row.memberMrn ? `MRN ${row.memberMrn}` : null,
+                        row.memberMediCalNum ? `CIN ${row.memberMediCalNum}` : null,
+                        row.memberCounty || null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <li key={row.skeletonApplicationId} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-slate-900">{name || 'Member'}</div>
+                            {idBits ? (
+                              <div className="truncate text-[11px] text-muted-foreground">{idBits}</div>
+                            ) : null}
+                          </div>
+                          <Link
+                            href={`/admin/applications/${encodeURIComponent(row.skeletonApplicationId)}`}
+                            className="shrink-0 text-sky-800 underline underline-offset-2 hover:text-sky-950"
+                          >
+                            Open skeleton
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
             </div>
             <div className="w-full space-y-2 rounded-md border bg-white p-3">
               <div className="text-sm font-medium">Create App filtered list</div>
               <div className="text-xs text-muted-foreground">
-                Loads members from the selected consolidation run who are <span className="font-medium">not in Caspio</span>
-                {' '}(including incomplete rows missing CIN), so you can create applications. Live Caspio check
-                removes matches. Skeletons already created, Northern declines, removals, and Create App hides
-                stay excluded. Refresh after new MIF uploads or skeleton creates.
+                The <span className="font-medium">Not in Caspio</span> card total matches the consolidator
+                (need skeleton + already have skeleton, still not in Caspio). This picker loads only members
+                who still need a skeleton (including incomplete / missing CIN). Live Caspio check removes
+                matches. Rows with skeletons already appear in the list above — open those skeletons to
+                finish Caspio push. Northern declines, removals, and Create App hides stay out of the picker.
+                Refresh after new MIF uploads or skeleton creates.
               </div>
               <Select
                 value={selectedConsolidatorRunId || undefined}

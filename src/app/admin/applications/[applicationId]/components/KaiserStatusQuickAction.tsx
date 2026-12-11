@@ -35,7 +35,7 @@ export interface KaiserStatusQuickActionProps {
   prePushKaiserStatusOptions: readonly ["T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", "Not interested"];
   laterKaiserStatusOptions: string[];
   isUpdatingCaspioStatus: boolean;
-  effectiveCaspioCalAIMStatus: "" | "Pending" | "Authorized";
+  effectiveCaspioCalAIMStatus: string;
   updateCaspioCalAIMStatus: (status: string) => Promise<void>;
   calaimStatusSelectedForCaspio: boolean;
   checkStatusesInCaspioNow: () => Promise<void>;
@@ -128,7 +128,8 @@ export function KaiserStatusQuickAction({
                 {isKaiserNotInterested ? (
                   <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs text-rose-900">
                     Member marked <span className="font-semibold">Not interested</span>. Logged to the Not
-                    Interested list. Caspio push is blocked for this status.
+                    Interested list. Push to Caspio with CalAIM Status (e.g. Not Interested / Member Died) so
+                    Monthly MIF RTF can report Services Discontinued accurately.
                   </div>
                 ) : null}
                 {!caspioPushed && kaiserStatusPickerValue && !kaiserStatusSelectedForCaspio && !isKaiserNotInterested ? (
@@ -165,9 +166,10 @@ export function KaiserStatusQuickAction({
               <Select
                 value={
                   applicationInactiveCalaimStatus(application as any) ||
-                  (effectiveCaspioCalAIMStatus === 'Authorized' || effectiveCaspioCalAIMStatus === 'Pending'
+                  (effectiveCaspioCalAIMStatus === 'Authorized' ||
+                  effectiveCaspioCalAIMStatus === 'Pending'
                     ? effectiveCaspioCalAIMStatus
-                    : '__none__')
+                    : effectiveCaspioCalAIMStatus || '__none__')
                 }
                 onValueChange={(value) => {
                   if (value === '__none__') {
@@ -196,12 +198,14 @@ export function KaiserStatusQuickAction({
               effectiveCaspioCalAIMStatus !== 'Authorized' &&
               effectiveCaspioCalAIMStatus !== 'Pending' ? (
                 <p className="text-[11px] text-muted-foreground">
-                  Caspio CalAIM_Status: <span className="font-medium">{effectiveCaspioCalAIMStatus}</span>
+                  Will push CalAIM_Status: <span className="font-medium">{effectiveCaspioCalAIMStatus}</span>{' '}
+                  (inactive — included on Monthly MIF RTF return).
                 </p>
               ) : null}
               {!calaimStatusSelectedForCaspio && !caspioPushed ? (
                 <p className="text-[11px] text-red-700">
-                  Required before Push to Caspio — choose Authorized or Pending.
+                  Required before Push to Caspio — choose Authorized, Pending, Member Died, Not Interested, or
+                  another listed status.
                 </p>
               ) : null}
               {(() => {

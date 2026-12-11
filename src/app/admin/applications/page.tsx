@@ -180,6 +180,22 @@ type IntakeFilterValue =
   | 'standard'
   | 'kaiser_auth_received_via_ils';
 
+type CaspioPushFilterValue = 'all' | 'skeleton_not_pushed';
+
+/** ILS/Kaiser skeleton apps that still need Caspio push (no caspioSent / clientId2). */
+const applicationIsSkeletonAwaitingCaspioPush = (app: any): boolean => {
+  if (Boolean(app?.isDeleted) || app?.deletedAt) return false;
+  const caspioSent = Boolean(app?.caspioSent || app?.caspioPushed);
+  const clientId2 = String(
+    app?.clientId2 || app?.client_ID2 || app?.caspioClientId2 || ''
+  ).trim();
+  if (caspioSent || clientId2) return false;
+  if (Boolean(app?.allowDraftCaspioPush)) return true;
+  if (Boolean(app?.kaiserAuthReceivedViaIls)) return true;
+  const intakeType = String(app?.intakeType || '').trim().toLowerCase();
+  return intakeType === 'kaiser_auth_received_via_ils';
+};
+
 const normalizeIntakeSource = (app: any): 'family_call' | 'ils_single_authorization_sheet' | 'ils_spreadsheet_batch' => {
   const intakeSource = String(app?.intakeSource || '').trim().toLowerCase();
   if (intakeSource === 'family_call') return 'family_call';
@@ -256,6 +272,7 @@ function AdminApplicationsPageContent() {
   const [internalStatusFilter, setInternalStatusFilter] = useState('all');
   const [staffFilter, setStaffFilter] = useState('all');
   const [intakeFilter, setIntakeFilter] = useState<IntakeFilterValue>('all');
+  const [caspioPushFilter, setCaspioPushFilter] = useState<CaspioPushFilterValue>('all');
   const [calaimStatusFilter, setCalaimStatusFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('');
   const [reviewFilter, setReviewFilter] = useState<'all' | 'cs' | 'docs'>('all');
@@ -469,6 +486,7 @@ function AdminApplicationsPageContent() {
     const intakeSource = String(searchParams.get('intakeSource') || '').trim().toLowerCase();
     const internalStatus = String(searchParams.get('internalStatus') || '').trim();
     const calaimStatus = String(searchParams.get('calaimStatus') || '').trim();
+    const caspioPush = String(searchParams.get('caspioPush') || '').trim().toLowerCase();
 
     if (plan) {
       if (plan.includes('kaiser')) setHealthPlanFilter('Kaiser');
@@ -492,6 +510,10 @@ function AdminApplicationsPageContent() {
     if (calaimStatus) {
       const normalized = normalizeCalAimStatusForFilter(calaimStatus) || calaimStatus;
       setCalaimStatusFilter(normalized);
+    }
+    if (caspioPush === 'skeleton_not_pushed') {
+      setCaspioPushFilter('skeleton_not_pushed');
+      setSummaryViewFilter('all');
     }
   }, [searchParams]);
 
@@ -547,6 +569,10 @@ function AdminApplicationsPageContent() {
         intakeFilter === intakeSource ||
         (intakeFilter === 'kaiser_auth_received_via_ils' && intakeSource !== 'family_call') ||
         (intakeFilter === 'standard' && intakeSource === 'family_call');
+      const caspioPushMatch =
+        caspioPushFilter === 'all' ||
+        (caspioPushFilter === 'skeleton_not_pushed' &&
+          applicationIsSkeletonAwaitingCaspioPush(app as any));
 
       const forms = app.forms || [];
       const hasCompletedSummary = forms.some((form: any) =>
@@ -573,6 +599,7 @@ function AdminApplicationsPageContent() {
         memberMatch &&
         calaimStatusMatch &&
         intakeMatch &&
+        caspioPushMatch &&
         reviewMatch
       );
     });
@@ -585,6 +612,7 @@ function AdminApplicationsPageContent() {
     internalStatusFilter,
     staffFilter,
     intakeFilter,
+    caspioPushFilter,
     memberFilter,
     calaimStatusFilter,
     reviewFilter,
@@ -824,6 +852,7 @@ function AdminApplicationsPageContent() {
     setInternalStatusFilter('all');
     setStaffFilter('all');
     setIntakeFilter('all');
+    setCaspioPushFilter('all');
     setCalaimStatusFilter('all');
     setMemberFilter('');
     setSummaryViewFilter('non-complete');
@@ -839,6 +868,7 @@ function AdminApplicationsPageContent() {
     setInternalStatusFilter('all');
     setStaffFilter('all');
     setIntakeFilter('all');
+    setCaspioPushFilter('all');
     setCalaimStatusFilter('all');
     setMemberFilter('');
     setReviewFilter('all');
@@ -1315,6 +1345,28 @@ function AdminApplicationsPageContent() {
                             </SelectContent>
                           </Select>
                         </div>
+                        <div>
+                          <Select
+                            value={caspioPushFilter}
+                            onValueChange={(value) => {
+                              const next = value as CaspioPushFilterValue;
+                              setCaspioPushFilter(next);
+                              if (next === 'skeleton_not_pushed') {
+                                setSummaryViewFilter('all');
+                              }
+                            }}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Filter by Caspio push" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All Caspio push states</SelectItem>
+                              <SelectItem value="skeleton_not_pushed">
+                                Skeletons not pushed to Caspio
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                         <Button variant="ghost" onClick={clearFilters} className="w-full sm:w-auto whitespace-nowrap">Clear</Button>
                         <Button
                           variant={summaryViewFilter === 'all' ? 'secondary' : 'outline'}
@@ -1331,21 +1383,23 @@ function AdminApplicationsPageContent() {
                       <div className="mb-3 space-y-2 text-xs text-muted-foreground">
                         <div>
                           Showing {filteredApplications.length} application(s)
-                          {String(memberFilter || '').trim()
-                            ? ' matching your search (includes Complete)'
-                            : ` in ${
-                                summaryViewFilter === 'all'
-                                  ? 'Total Applications'
-                                  : summaryViewFilter === 'complete'
-                                    ? 'Complete'
-                                    : summaryViewFilter === 'in-process'
-                                      ? 'In Process'
-                                      : summaryViewFilter === 'on-hold'
-                                        ? 'On Hold'
-                                        : summaryViewFilter === 'inactive'
-                                          ? 'Inactive'
-                                          : 'Non-complete'
-                              }`}
+                          {caspioPushFilter === 'skeleton_not_pushed'
+                            ? ' that are skeletons not yet pushed to Caspio'
+                            : String(memberFilter || '').trim()
+                              ? ' matching your search (includes Complete)'
+                              : ` in ${
+                                  summaryViewFilter === 'all'
+                                    ? 'Total Applications'
+                                    : summaryViewFilter === 'complete'
+                                      ? 'Complete'
+                                      : summaryViewFilter === 'in-process'
+                                        ? 'In Process'
+                                        : summaryViewFilter === 'on-hold'
+                                          ? 'On Hold'
+                                          : summaryViewFilter === 'inactive'
+                                            ? 'Inactive'
+                                            : 'Non-complete'
+                                }`}
                           .
                         </div>
                         {String(memberFilter || '').trim() && filteredApplications.length === 0 ? (

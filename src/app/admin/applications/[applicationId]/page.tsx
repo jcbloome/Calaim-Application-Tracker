@@ -161,6 +161,8 @@ import {
   INACTIVE_CALAIM_STATUSES,
   applicationInactiveCalaimStatus,
   canonicalInactiveCalaimStatus,
+  isPushableCalAimStatus,
+  normalizePushableCalAimStatus,
 } from '@/lib/inactive-calaim-status';
 import { collectPrimaryContactCcEmails } from '@/lib/portal-access';
 import {
@@ -7012,12 +7014,10 @@ function ApplicationDetailPageContent() {
         (application as any)?.calaimStatus ||
         ''
     ).trim();
-    if (/^authorized$/i.test(raw)) return 'Authorized';
-    if (/^pending$/i.test(raw)) return 'Pending';
-    // CalAIM Status is only Authorized or Pending — require an explicit selection.
-    return '';
+    return normalizePushableCalAimStatus(raw);
   })();
-  const calaimStatusSelectedForCaspio = Boolean(effectiveCaspioCalAIMStatus);  const kaiserReferralSubmitted = Boolean(
+  const calaimStatusSelectedForCaspio = Boolean(effectiveCaspioCalAIMStatus);
+  const kaiserReferralSubmitted = Boolean(
     kaiserReferralSubmission?.submitted ||
       kaiserReferralSubmission?.submittedAt ||
       kaiserReferralSubmission?.submittedAtIso ||
@@ -8053,7 +8053,7 @@ function ApplicationDetailPageContent() {
           ? `${inactiveLabel} moves this application to Inactive. It stays in the app and is hidden from active lists and the progress tracker.`
           : nextStatus
             ? `Caspio push status set to ${nextStatus}.`
-            : 'CalAIM Status is unselected. Choose Authorized or Pending before Push to Caspio.',
+            : 'CalAIM Status is unselected. Choose a status (Authorized, Pending, Member Died, Not Interested, …) before Push to Caspio.',
         className: nextStatus ? 'bg-green-100 text-green-900 border-green-200' : undefined,
       });
     } catch (error) {
@@ -11496,7 +11496,7 @@ function ApplicationDetailPageContent() {
                   (application as any)?.calaimStatus ||
                   ''
               ).trim();
-              const calAimDone = /^authorized$/i.test(calAimRaw) || /^pending$/i.test(calAimRaw);
+              const calAimDone = isPushableCalAimStatus(calAimRaw);
               const mrnRaw = String(
                 (application as any)?.memberMrn ||
                   (application as any)?.confirmMemberMrn ||

@@ -38,6 +38,7 @@ import {
   ILS_MIF_UPLOADED_FILES_COLLECTION,
   isIlsMifCaspioPendingStatus,
   isIlsMifCreateAppCandidate,
+  isIlsMifRowSouthernNotInCaspio,
   isIlsServedCounty,
   normalizeIlsMifCalAimStatus,
   pickIlsMifCaspioAuthorizationDates,
@@ -80,7 +81,11 @@ import { appConfirm } from '@/components/AppDialogHost';
 import { addIlsMifAuditDoc } from '@/lib/log-change-event';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { loadPdfJs } from './components/pdf-loader';
-import { IlsDecisionLogState, IlsDecisionPreviewDraft } from './components/create-application-types';
+import {
+  IlsDecisionLogState,
+  IlsDecisionPreviewDraft,
+  type SkeletonNeedsCaspioPushRow,
+} from './components/create-application-types';
 import {
   toMmDdYyyy,
   toDateInputValue,
@@ -186,6 +191,9 @@ export default function CreateApplicationPage() {
     skippedSkeleton: 0,
     skippedInCaspio: 0,
   });
+  const [skeletonNeedsCaspioPushRows, setSkeletonNeedsCaspioPushRows] = useState<
+    SkeletonNeedsCaspioPushRow[]
+  >([]);
   const [notInCaspioCardActive, setNotInCaspioCardActive] = useState(false);
   const [isLoadingConsolidatorRuns, setIsLoadingConsolidatorRuns] = useState(false);
   const [mifMasterSearchMrn, setMifMasterSearchMrn] = useState('');
@@ -635,32 +643,76 @@ export default function CreateApplicationPage() {
     if (!preferredId) return null;
     return consolidatorRuns.find((run) => run.id === preferredId) || consolidatorRuns[0] || null;
   }, [consolidatorRuns, selectedConsolidatorRunId, createAppLoadedRunId]);
-  const notInCaspioCardCount = useMemo(() => {
+  const notInCaspioNeedSkeletonCount = useMemo(() => {
     if (ilsImportRows.length > 0 || createAppLoadedRunId) {
       return nonCaspioRowCount;
     }
     const fromRun = Number(selectedOrLatestConsolidatorRun?.totals?.createApp);
-    return Number.isFinite(fromRun) && fromRun > 0 ? fromRun : null;
+    return Number.isFinite(fromRun) && fromRun >= 0 ? fromRun : null;
   }, [
     ilsImportRows.length,
     createAppLoadedRunId,
     nonCaspioRowCount,
     selectedOrLatestConsolidatorRun,
   ]);
-  const notInCaspioCardHint = useMemo(() => {
+  const notInCaspioHaveSkeletonCount = useMemo(() => {
     if (ilsImportRows.length > 0 || createAppLoadedRunId) {
-      return createAppLoadSkipStats.skippedSkeleton > 0
-        ? `Same count Create Application loads · ${createAppLoadSkipStats.skippedSkeleton} already have skeleton (excluded)`
-        : 'Same members Create Application loads from this run';
+      return createAppLoadSkipStats.skippedSkeleton;
+    }
+    const fromRun = Number(selectedOrLatestConsolidatorRun?.totals?.alreadyHaveSkeleton);
+    return Number.isFinite(fromRun) && fromRun >= 0 ? fromRun : null;
+  }, [
+    ilsImportRows.length,
+    createAppLoadedRunId,
+    createAppLoadSkipStats.skippedSkeleton,
+    selectedOrLatestConsolidatorRun,
+  ]);
+  /** Match consolidator Not in Caspio: need skeleton + already have skeleton (still not in Caspio). */
+  const notInCaspioCardCount = useMemo(() => {
+    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
+      return (notInCaspioNeedSkeletonCount || 0) + (notInCaspioHaveSkeletonCount || 0);
+    }
+    const fromAll = Number(selectedOrLatestConsolidatorRun?.totals?.notInCaspioAll);
+    if (Number.isFinite(fromAll) && fromAll > 0) return fromAll;
+    const need = notInCaspioNeedSkeletonCount;
+    const have = notInCaspioHaveSkeletonCount;
+    if (need == null && have == null) return null;
+    const total = (need || 0) + (have || 0);
+    return total > 0 ? total : need === 0 && have === 0 ? 0 : null;
+  }, [
+    ilsImportRows.length,
+    createAppLoadedRunId,
+    notInCaspioNeedSkeletonCount,
+    notInCaspioHaveSkeletonCount,
+    selectedOrLatestConsolidatorRun,
+  ]);
+  const notInCaspioCardHint = useMemo(() => {
+    const need = notInCaspioNeedSkeletonCount;
+    const have = notInCaspioHaveSkeletonCount;
+    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
+      return [
+        need != null ? `${need} need skeleton` : null,
+        have != null && have > 0 ? `${have} already have skeleton (still need Caspio push)` : null,
+        'Picker loads need-skeleton only',
+      ]
+        .filter(Boolean)
+        .join(' · ');
     }
     if (notInCaspioCardCount != null) {
-      return 'Click to load this run into the picker · Jump to member list';
+      return [
+        need != null ? `${need} need skeleton` : null,
+        have != null && have > 0 ? `${have} already have skeleton` : null,
+        'Click to load need-skeleton into picker · Jump to Master list',
+      ]
+        .filter(Boolean)
+        .join(' · ');
     }
     return 'Refresh Consolidated Run first (or open consolidator and re-check Caspio)';
   }, [
     ilsImportRows.length,
     createAppLoadedRunId,
-    createAppLoadSkipStats.skippedSkeleton,
+    notInCaspioNeedSkeletonCount,
+    notInCaspioHaveSkeletonCount,
     notInCaspioCardCount,
   ]);
   const ilsPickerRows = useMemo(
@@ -1276,14 +1328,44 @@ export default function CreateApplicationPage() {
     return annotateRowsWithMifMasterList(withCaspio);
   };
 
+  const loadKaiserMembersForMatch = async (): Promise<{ members: any[]; source: 'live' | 'cache' }> => {
+    // Prefer live Caspio, but never fail open as "not in Caspio" on 429 — fall back to cache.
+    try {
+      const liveResponse = await fetch('/api/kaiser-members?source=caspio&refresh=1', {
+        cache: 'no-store',
+      });
+      const liveData = await liveResponse.json().catch(() => ({} as any));
+      if (liveResponse.ok && liveData?.success && Array.isArray(liveData?.members)) {
+        return { members: liveData.members, source: 'live' };
+      }
+      console.warn(
+        'Live Kaiser Caspio refresh unavailable for match:',
+        liveData?.error || `HTTP ${liveResponse.status}`
+      );
+    } catch (liveError) {
+      console.warn('Live Kaiser Caspio refresh failed for match:', liveError);
+    }
+
+    const cacheResponse = await fetch('/api/kaiser-members', { cache: 'no-store' });
+    const cacheData = await cacheResponse.json().catch(() => ({} as any));
+    if (!cacheResponse.ok || !cacheData?.success || !Array.isArray(cacheData?.members)) {
+      throw new Error(
+        cacheData?.error || `Failed to load Kaiser members cache (HTTP ${cacheResponse.status})`
+      );
+    }
+    return { members: cacheData.members, source: 'cache' };
+  };
+
   const annotateRowsWithCaspioExists = async (rows: KaiserIlsImportRow[]) => {
     if (!rows.length) return rows;
     setIsCheckingCaspioExisting(true);
     try {
-      const response = await fetch('/api/kaiser-members?source=caspio&refresh=1', { cache: 'no-store' });
-      const data = await response.json().catch(() => ({} as any));
-      if (!response.ok || !data?.success || !Array.isArray(data?.members)) {
-        throw new Error(data?.error || `Failed to check existing Caspio members (HTTP ${response.status})`);
+      const { members, source: memberSource } = await loadKaiserMembersForMatch();
+      if (memberSource === 'cache') {
+        toast({
+          title: 'Using cached Kaiser members',
+          description: 'Live Caspio refresh was rate-limited or unavailable. Matching against the last synced cache.',
+        });
       }
 
       const byMrn = new Map<
@@ -1303,7 +1385,7 @@ export default function CreateApplicationPage() {
         { label: string; clientId2: string; calAimStatus: string; calaimMco: string; authorizationEndT2038?: string }
       >();
 
-      (data.members as any[]).forEach((member) => {
+      members.forEach((member) => {
         const raw = (member?.caspioRaw || {}) as Record<string, unknown>;
         const firstName = String(member?.memberFirstName || member?.Senior_First || '').trim();
         const lastName = String(member?.memberLastName || member?.Senior_Last || '').trim();
@@ -1359,13 +1441,26 @@ export default function CreateApplicationPage() {
           if (key && !byMediCal.has(key)) byMediCal.set(key, matchPayload);
         });
         // Dual-index explicit Kaiser MRN + CIN when both exist on the Caspio row.
+        // MCP_CIN sometimes holds the Kaiser MRN (Linda Biddle) while MediCal_Number holds CIN.
         identityTokenLookupKeys(
-          raw?.Member_MRN || raw?.Kaiser_MRN || raw?.MRN || raw?.Medical_Record_Number || member?.Member_MRN
+          raw?.Member_MRN ||
+            raw?.Kaiser_MRN ||
+            raw?.MRN ||
+            raw?.Medical_Record_Number ||
+            member?.Member_MRN ||
+            raw?.MCP_CIN ||
+            member?.MCP_CIN ||
+            member?.memberMrn
         ).forEach((key) => {
           if (key && !byMrn.has(key)) byMrn.set(key, matchPayload);
         });
         identityTokenLookupKeys(
-          raw?.MCP_CIN || raw?.MediCal_Number || member?.memberMediCalNum || member?.MCP_CIN
+          raw?.MediCal_Number ||
+            raw?.Medical_Number ||
+            raw?.MCP_CIN ||
+            member?.MediCal_Number ||
+            member?.memberMediCalNum ||
+            member?.MCP_CIN
         ).forEach((key) => {
           if (key && !byMediCal.has(key)) byMediCal.set(key, matchPayload);
         });
@@ -1465,18 +1560,45 @@ export default function CreateApplicationPage() {
         title: 'Caspio match check unavailable',
         description: 'Could not verify existing Caspio members. You can still choose rows and import.',
       });
-      return rows.map((row) => ({
-        ...row,
-        caspioExists: false,
-        caspioMatchLabel: '',
-        caspioMatchedClientId2: '',
-        caspioMatchedBy: '' as const,
-        caspioCalAIMStatus: '',
-        caspioCalAIM_MCO: '',
-        needsAuthorizedUpdate: false,
-      }));
+      // Keep prior flags — do not force everyone to "not in Caspio" on API/rate-limit failure.
+      return rows;
     } finally {
       setIsCheckingCaspioExisting(false);
+    }
+  };
+
+  const verifySkeletonExistsInCaspio = async (
+    skeleton: SkeletonNeedsCaspioPushRow
+  ): Promise<{ exists: boolean; clientId2: string; mco: string }> => {
+    try {
+      const response = await fetch('/api/admin/caspio/pre-push-exists', {
+        method: 'POST',
+        headers: {
+          ...(await firebaseAuthHeaders()),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          applicationData: {
+            memberFirstName: skeleton.memberFirstName,
+            memberLastName: skeleton.memberLastName,
+            memberMrn: skeleton.memberMrn,
+            memberMediCalNum: skeleton.memberMediCalNum,
+            clientId2: skeleton.clientId2 || '',
+          },
+        }),
+      });
+      const data = await response.json().catch(() => ({} as any));
+      if (!response.ok || !data?.success) {
+        return { exists: false, clientId2: '', mco: '' };
+      }
+      return {
+        exists: Boolean(data.exists),
+        clientId2: String(data?.match?.clientId2 || '').trim(),
+        mco: String(data?.match?.mco || '').trim(),
+      };
+    } catch (error) {
+      console.warn('Targeted Caspio skeleton verify failed:', error);
+      return { exists: false, clientId2: '', mco: '' };
     }
   };
 
@@ -2156,6 +2278,7 @@ export default function CreateApplicationPage() {
       }
 
       const rows: KaiserIlsImportRow[] = [];
+      const skeletonAwaitingPush: SkeletonNeedsCaspioPushRow[] = [];
       let skippedDeclined = 0;
       let skippedRemoved = 0;
       let skippedCreateAppExcluded = 0;
@@ -2183,11 +2306,36 @@ export default function CreateApplicationPage() {
         const mergeStatus = String(data.mergeStatus || 'unique');
         const caspioExists =
           Boolean(data.caspioExists) || mergeStatus === 'already_in_caspio';
+        const caspioOtherPlanExists = Boolean(data.caspioOtherPlanExists);
         const skeletonApplicationId = String(data.skeletonApplicationId || '').trim();
+        const memberCounty = String(data.memberCounty || '');
         let isDeclined =
           declinedKeys.has(docSnap.id) || (dedupeKey ? declinedKeys.has(dedupeKey) : false);
         if (isDeclined && isServedCountyForDeclineExemption(data.memberCounty, data.memberCity)) {
           isDeclined = false;
+        }
+
+        // Southern / Sacramento not-in-Caspio rows that already have a skeleton (still need push).
+        // Snapshot caspioExists can be stale — live Caspio check below clears true matches.
+        if (
+          skeletonApplicationId &&
+          isIlsMifRowSouthernNotInCaspio({
+            mergeStatus: mergeStatus as IlsMifMasterRow['mergeStatus'],
+            caspioExists,
+            caspioOtherPlanExists,
+            memberCounty,
+          })
+        ) {
+          skeletonAwaitingPush.push({
+            skeletonApplicationId,
+            memberFirstName: String(data.memberFirstName || ''),
+            memberLastName: String(data.memberLastName || ''),
+            memberMrn: String(data.memberMrn || ''),
+            memberMediCalNum: String(data.memberMediCalNum || ''),
+            memberCounty,
+            memberDob: String(data.memberDob || ''),
+            clientId2: String(data.clientId2 || data.caspioMatchedClientId2 || ''),
+          });
         }
 
         // Same rules as consolidator Send → Create App (unique + incomplete / missing CIN).
@@ -2278,12 +2426,160 @@ export default function CreateApplicationPage() {
           extraAdminNotes: String(data.extraAdminNotes || ''),
         });
       });
+      // Verify skeletons against Kaiser cache (live refresh often 429s) + targeted Caspio lookup.
+      // Snapshot caspioExists is frequently stale after a push outside Create App / before re-check.
+      let skeletonStillNeedPush = skeletonAwaitingPush;
+      let liveClearedSkeletonCaspio = 0;
+      if (skeletonAwaitingPush.length) {
+        try {
+          const probes: KaiserIlsImportRow[] = skeletonAwaitingPush.map((s) => ({
+            rowId: s.skeletonApplicationId,
+            sourceType: 'spreadsheet',
+            sourceFileName: 'Skeleton Caspio verify',
+            memberFirstName: s.memberFirstName,
+            memberLastName: s.memberLastName,
+            memberMrn: s.memberMrn,
+            memberMediCalNum: s.memberMediCalNum,
+            memberSex: '',
+            clientId2: String(s.clientId2 || ''),
+            memberAddress: '',
+            memberCity: '',
+            memberZip: '',
+            memberState: '',
+            memberCounty: s.memberCounty,
+            memberDob: String(s.memberDob || ''),
+            memberPhone: '',
+            memberEmail: '',
+            contactPhone: '',
+            contactEmail: '',
+            referringOrganization: '',
+            emergencyContactName: '',
+            emergencyContactRelationship: '',
+            emergencyContactPhone: '',
+            emergencyContactEmail: '',
+            careManagerName: '',
+            careManagerPhone: '',
+            careManagerEmail: '',
+            eligibilityCheckStatus: 'Pending',
+            authorizationNumberT2038: '',
+            authorizationStartT2038: '',
+            authorizationEndT2038: '',
+            kaiserStatus: '',
+            dateReceivedRequestForAuthorization: '',
+            dateOfReferralAuthorizationDecision: '',
+            cptCode: '',
+            diagnosticCode: '',
+            assignedStaffId: '',
+            assignedStaffName: '',
+            createStatus: 'idle',
+            pushStatus: 'idle',
+            deleteStatus: 'idle',
+            statusNote: '',
+            applicationId: s.skeletonApplicationId,
+            pushedClientId2: '',
+            caspioExists: false,
+            caspioMatchLabel: '',
+            caspioMatchedClientId2: String(s.clientId2 || ''),
+            caspioMatchedBy: '',
+            caspioCalAIMStatus: '',
+            needsAuthorizedUpdate: false,
+            mifMasterExists: true,
+            mifMasterMatchLabel: '',
+            mifMasterMatchedBy: '',
+            extraAdminNotes: '',
+          }));
+          const annotatedSkeletons = await annotateRowsWithCaspioExists(probes);
+          const stillNeedAfterCache: SkeletonNeedsCaspioPushRow[] = [];
+          for (let i = 0; i < annotatedSkeletons.length; i += 1) {
+            const annotated = annotatedSkeletons[i];
+            const original = skeletonAwaitingPush[i];
+            if (annotated?.caspioExists) {
+              liveClearedSkeletonCaspio += 1;
+              if (firestore) {
+                try {
+                  await markIlsMifMemberPushedToCaspio(firestore, {
+                    memberFirstName: original.memberFirstName,
+                    memberLastName: original.memberLastName,
+                    memberMrn: original.memberMrn,
+                    memberMediCalNum: original.memberMediCalNum,
+                    memberDob: String(original.memberDob || ''),
+                    clientId2:
+                      String(annotated.caspioMatchedClientId2 || original.clientId2 || '').trim(),
+                    consolidatorRunId: preferredRunId,
+                    applicationId: original.skeletonApplicationId,
+                    actor: user?.email || user?.uid || '',
+                  });
+                } catch (flagError) {
+                  console.warn('Failed to mark skeleton as in Caspio after cache match:', flagError);
+                }
+              }
+              continue;
+            }
+            stillNeedAfterCache.push(original);
+          }
+
+          // Targeted Caspio lookup for leftovers (Linda Biddle: MCP_CIN holds MRN; full refresh 429s).
+          const stillNeed: SkeletonNeedsCaspioPushRow[] = [];
+          for (const original of stillNeedAfterCache) {
+            const targeted = await verifySkeletonExistsInCaspio(original);
+            const isKaiser =
+              !targeted.mco ||
+              String(targeted.mco).toLowerCase().includes('kaiser');
+            if (targeted.exists && isKaiser) {
+              liveClearedSkeletonCaspio += 1;
+              if (firestore) {
+                try {
+                  await markIlsMifMemberPushedToCaspio(firestore, {
+                    memberFirstName: original.memberFirstName,
+                    memberLastName: original.memberLastName,
+                    memberMrn: original.memberMrn,
+                    memberMediCalNum: original.memberMediCalNum,
+                    memberDob: String(original.memberDob || ''),
+                    clientId2: String(targeted.clientId2 || original.clientId2 || '').trim(),
+                    consolidatorRunId: preferredRunId,
+                    applicationId: original.skeletonApplicationId,
+                    actor: user?.email || user?.uid || '',
+                  });
+                } catch (flagError) {
+                  console.warn(
+                    'Failed to mark skeleton as in Caspio after targeted match:',
+                    flagError
+                  );
+                }
+              }
+              continue;
+            }
+            if (targeted.exists && !isKaiser) {
+              // Other-plan Caspio hit — not a Kaiser "still need push" skeleton.
+              liveClearedSkeletonCaspio += 1;
+              continue;
+            }
+            stillNeed.push(original);
+          }
+          skeletonStillNeedPush = stillNeed;
+        } catch (liveSkeletonError) {
+          console.warn('Live Caspio check for skeleton list failed:', liveSkeletonError);
+        }
+      }
+      skeletonStillNeedPush.sort((a, b) => {
+        const last = a.memberLastName.localeCompare(b.memberLastName, undefined, {
+          sensitivity: 'base',
+        });
+        if (last !== 0) return last;
+        return a.memberFirstName.localeCompare(b.memberFirstName, undefined, {
+          sensitivity: 'base',
+        });
+      });
+      setSkeletonNeedsCaspioPushRows(skeletonStillNeedPush);
+      // Card "already have skeleton" = live remaining (snapshot can overcount people already in Caspio).
+      const skeletonStillNeedCount = skeletonStillNeedPush.length;
+      const inCaspioCountForStats = skippedInCaspio + liveClearedSkeletonCaspio;
       if (!rows.length) {
         setCreateAppLoadedRunId(preferredRunId);
         setCreateAppLoadedAtIso(new Date().toISOString());
         setCreateAppLoadSkipStats({
-          skippedSkeleton,
-          skippedInCaspio,
+          skippedSkeleton: skeletonStillNeedCount,
+          skippedInCaspio: inCaspioCountForStats,
         });
         if (options?.silent) {
           setIlsImportRows([]);
@@ -2292,8 +2588,8 @@ export default function CreateApplicationPage() {
           toast({
             title: 'Picker updated',
             description: `No remaining members in this run${
-              skippedSkeleton || skippedDeclined || skippedRemoved || skippedCreateAppExcluded || skippedInCaspio || skippedOther
-                ? ` (excluded ${skippedSkeleton} skeleton(s), ${skippedInCaspio} in Caspio, ${skippedDeclined} decline(s), ${skippedRemoved} removal(s), ${skippedCreateAppExcluded} Create App hide(s)${skippedOther ? `, ${skippedOther} other` : ''})`
+              skeletonStillNeedCount || skippedDeclined || skippedRemoved || skippedCreateAppExcluded || inCaspioCountForStats || skippedOther || liveClearedSkeletonCaspio
+                ? ` (excluded ${skeletonStillNeedCount} skeleton(s) awaiting Caspio push, ${inCaspioCountForStats} in Caspio${liveClearedSkeletonCaspio ? ` incl. ${liveClearedSkeletonCaspio} cleared by live check` : ''}, ${skippedDeclined} decline(s), ${skippedRemoved} removal(s), ${skippedCreateAppExcluded} Create App hide(s)${skippedOther ? `, ${skippedOther} other` : ''})`
                 : ''
             }.`,
           });
@@ -2301,8 +2597,8 @@ export default function CreateApplicationPage() {
         }
         toast({
           title: 'No master-list members left',
-          description: skippedDeclined || skippedRemoved || skippedSkeleton || skippedCreateAppExcluded || skippedInCaspio || skippedOther
-            ? `That run has no remaining Create App members after excluding ${skippedSkeleton} skeleton(s), ${skippedInCaspio} already in Caspio, ${skippedDeclined} decline(s), ${skippedRemoved} removal(s), and ${skippedCreateAppExcluded} Create App hide(s).`
+          description: skippedDeclined || skippedRemoved || skeletonStillNeedCount || skippedCreateAppExcluded || inCaspioCountForStats || skippedOther
+            ? `That run has no remaining Create App members after excluding ${skeletonStillNeedCount} skeleton(s) awaiting Caspio push, ${inCaspioCountForStats} already in Caspio${liveClearedSkeletonCaspio ? ` (${liveClearedSkeletonCaspio} cleared by live Caspio check)` : ''}, ${skippedDeclined} decline(s), ${skippedRemoved} removal(s), and ${skippedCreateAppExcluded} Create App hide(s).`
             : 'That consolidation run has no members left to load. Save a dated run in ILS MIF Consolidator first.',
         });
         return [];
@@ -2310,8 +2606,8 @@ export default function CreateApplicationPage() {
       setCreateAppLoadedRunId(preferredRunId);
       setCreateAppLoadedAtIso(new Date().toISOString());
       setCreateAppLoadSkipStats({
-        skippedSkeleton,
-        skippedInCaspio,
+        skippedSkeleton: skeletonStillNeedCount,
+        skippedInCaspio: inCaspioCountForStats,
       });
       const selectedRun = consolidatorRuns.find((run) => run.id === preferredRunId);
       if (!options?.silent) {
@@ -4665,6 +4961,7 @@ export default function CreateApplicationPage() {
                     selectedConsolidatorRunId={selectedConsolidatorRunId}
                     isLoadingConsolidatorRuns={isLoadingConsolidatorRuns}
                     notInCaspioCardCount={notInCaspioCardCount}
+                    skeletonNeedsCaspioPushRows={skeletonNeedsCaspioPushRows}
                     ilsImportRows={ilsImportRows}
                     consolidatorRuns={consolidatorRuns}
                     focusNotInCaspioMembers={focusNotInCaspioMembers}

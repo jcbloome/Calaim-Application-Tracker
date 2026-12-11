@@ -7,6 +7,7 @@ export const REQUIRED_PRE_PUSH_KAISER_STATUSES = [
   'T2038 Received, doc collection',
   'T2038, Not Requested, Doc Collection',
   'T2038 Requested',
+  'Not interested',
 ] as const;
 export const normalizeStatusToken = (value: unknown) =>
   String(value ?? '')

@@ -156,6 +156,7 @@ import {
   withIlsEmailSignature,
 } from './shared';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
 
 export function PushToCaspioDialog({
     application,
@@ -397,12 +398,7 @@ export function PushToCaspioDialog({
           ? false
           : Boolean((application as any)?.kaiserAuthReceivedViaIls) ||
             String((application as any)?.intakeType || '').trim().toLowerCase() === 'kaiser_auth_received_via_ils';
-    const derivedCaspioCalAIMStatus =
-      /^authorized$/i.test(caspioCalAIMStatus)
-        ? 'Authorized'
-        : /^pending$/i.test(caspioCalAIMStatus)
-          ? 'Pending'
-          : '';
+    const derivedCaspioCalAIMStatus = normalizePushableCalAimStatus(caspioCalAIMStatus);
     const hasCalAimStatusAssigned = Boolean(derivedCaspioCalAIMStatus);
     const calaimTrackingStatus = String((application as any)?.calaimTrackingStatus || '').trim();
     const forms = Array.isArray((application as any)?.forms) ? ((application as any)?.forms as any[]) : [];
@@ -487,7 +483,7 @@ export function PushToCaspioDialog({
       },
       {
         key: 'caspioCalAIMStatus',
-        label: 'CalAIM Status (Authorized or Pending)',
+        label: 'CalAIM Status (Authorized, Pending, Member Died, …)',
         required: true,
         ready: hasCalAimStatusAssigned,
       },
@@ -533,7 +529,7 @@ export function PushToCaspioDialog({
     if (isKaiserHealthPlan && !isValidKaiserMrnSelectedForPush) {
       pushGateMissing.push('Kaiser MRN (must start with 0 or 1)');
     }
-    if (!hasCalAimStatusAssigned) pushGateMissing.push('CalAIM Status (Authorized or Pending)');
+    if (!hasCalAimStatusAssigned) pushGateMissing.push('CalAIM Status');
     const pushGateBlocked = pushGateMissing.length > 0;
     // Staff / Kaiser / CalAIM gates keep the trigger closed. MRN can be reviewed inside the dialog.
     const hardPushGateBlocked =
@@ -882,7 +878,8 @@ export function PushToCaspioDialog({
             toast({
                 variant: 'destructive',
                 title: 'CalAIM status required',
-                description: 'Select CalAIM Status (Authorized or Pending) before pushing to Caspio.',
+                description:
+                  'Select CalAIM Status before pushing to Caspio (Authorized, Pending, Member Died, Not Interested, Closed, Denied, or Non-Active).',
             });
             return;
         }
@@ -891,7 +888,7 @@ export function PushToCaspioDialog({
                 variant: 'destructive',
                 title: 'Kaiser status required for Caspio push',
                 description:
-                  'Select Kaiser Status first: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", or "T2038 Requested".',
+                  'Select Kaiser Status first: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", or "Not interested".',
                 duration: 4000,
             });
             return;

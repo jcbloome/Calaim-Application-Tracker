@@ -183,6 +183,7 @@ const REQUIRED_PRE_PUSH_KAISER_STATUSES = [
   'T2038 Received, doc collection',
   'T2038, Not Requested, Doc Collection',
   'T2038 Requested',
+  'Not interested',
 ] as const;
 const REQUIRED_PRE_PUSH_KAISER_STATUS_NORMALIZED = new Set(
   REQUIRED_PRE_PUSH_KAISER_STATUSES.map((status) => normalizeFieldName(status))
@@ -190,7 +191,31 @@ const REQUIRED_PRE_PUSH_KAISER_STATUS_NORMALIZED = new Set(
 const isRequiredPrePushKaiserStatus = (status: string) =>
   REQUIRED_PRE_PUSH_KAISER_STATUS_NORMALIZED.has(normalizeFieldName(status));
 const PRE_PUSH_KAISER_STATUS_HELP =
-  'Select Kaiser Status before pushing to Caspio: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", or "T2038 Requested".';
+  'Select Kaiser Status before pushing to Caspio: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", or "Not interested".';
+const PUSHABLE_INACTIVE_CALAIM = new Set([
+  'closed',
+  'denied',
+  'member died',
+  'non-active',
+  'non active',
+  'not interested',
+]);
+const normalizePushableCalAimStatusForApi = (value: unknown) => {
+  const raw = clean(value);
+  if (!raw) return '';
+  if (/^authorized$/i.test(raw)) return 'Authorized';
+  if (/^pending$/i.test(raw)) return 'Pending';
+  const key = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (key === 'member died' || key === 'died' || key === 'deceased' || key.includes('member died')) {
+    return 'Member Died';
+  }
+  if (key === 'closed' || key === 'case closed') return 'Closed';
+  if (key === 'denied') return 'Denied';
+  if (key === 'non active' || key === 'nonactive' || key === 'inactive') return 'Non-Active';
+  if (key.includes('not interested') || key.includes('no longer interested')) return 'Not Interested';
+  if (PUSHABLE_INACTIVE_CALAIM.has(key)) return raw;
+  return '';
+};
 const UNKNOWN_CONTACT_PLACEHOLDER = 'Unknown';
 const KAISER_STAFF_ASSIGNMENT_FIELD_CANDIDATES = [
   'Kaiser_User_Assignment',
@@ -1515,15 +1540,21 @@ export async function POST(request: NextRequest) {
       normalizedHealthPlan === 'hn';
     const requestedCalAIMStatus = (() => {
       // ILS auth-received intake (single-auth PDF + spreadsheet skeleton) must
-      // always push Authorized, even if draft UI state still shows Pending.
-      if (isAuthReceivedMode) return 'Authorized';
-      // Do not invent CalAIM Status when unset — staff must choose Authorized or Pending.
-      if (/^authorized$/i.test(requestedCalAIMStatusRaw)) return 'Authorized';
-      if (/^pending$/i.test(requestedCalAIMStatusRaw)) return 'Pending';
+      // always push Authorized, even if draft UI state still shows Pending —
+      // unless staff explicitly chose an inactive outcome (Member Died, etc.).
+      const explicitPushable = normalizePushableCalAimStatusForApi(requestedCalAIMStatusRaw);
+      if (explicitPushable && explicitPushable !== 'Authorized' && explicitPushable !== 'Pending') {
+        return explicitPushable;
+      }
+      if (isAuthReceivedMode && (!explicitPushable || explicitPushable === 'Authorized')) {
+        return 'Authorized';
+      }
+      // Do not invent CalAIM Status when unset — staff must choose a pushable status.
+      if (explicitPushable) return explicitPushable;
       // In Kaiser auth-request flow, UI can display/store T2038 Requested while
       // CalAIM_Status in Caspio must remain Pending/Authorized.
       if (isKaiserApplication && /^t2038\s*requested$/i.test(requestedCalAIMStatusRaw)) return 'Pending';
-      return requestedCalAIMStatusRaw;
+      return '';
     })();
     const explicitBestContactFirstName = clean(
       (rawApplicationData as Record<string, any> | null)?.bestContactFirstName ||
@@ -1561,12 +1592,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (requestedCalAIMStatus !== 'Authorized' && requestedCalAIMStatus !== 'Pending') {
+    if (!requestedCalAIMStatus) {
       return NextResponse.json(
         {
           success: false,
           code: 'missing-calaim-status',
-          message: 'Select CalAIM Status (Authorized or Pending) on the main application page before pushing to Caspio.',
+          message:
+            'Select CalAIM Status on the main application page before pushing to Caspio (Authorized, Pending, Member Died, Not Interested, Closed, Denied, or Non-Active).',
         },
         { status: 400 }
       );

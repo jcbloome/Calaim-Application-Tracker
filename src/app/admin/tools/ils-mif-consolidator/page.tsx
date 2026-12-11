@@ -2774,14 +2774,23 @@ export default function IlsMifConsolidatorPage() {
         !r.caspioExists &&
         r.mergeStatus !== 'already_in_caspio' &&
         !declinedKeys.has(memberKey(r));
+      const createAppReadyCount = rowsToSave.filter(
+        (r) =>
+          !isNorthernCounty(r.memberCounty) &&
+          isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))
+      ).length;
+      const notInCaspioAllCount = rowsToSave.filter(
+        (r) => isIlsMifRowSouthernNotInCaspio(r) && !declinedKeys.has(memberKey(r))
+      ).length;
+      const alreadyHaveSkeletonCount = Math.max(0, notInCaspioAllCount - createAppReadyCount);
       const runTotals = {
         total: rowsToSave.length,
         unique: rowsToSave.filter(
           (r) => r.mergeStatus === 'unique' && !declinedKeys.has(memberKey(r))
         ).length,
-        createApp: rowsToSave.filter((r) =>
-          isIlsMifCreateAppCandidate(r, declinedKeys.has(memberKey(r)))
-        ).length,
+        createApp: createAppReadyCount,
+        notInCaspioAll: notInCaspioAllCount,
+        alreadyHaveSkeleton: alreadyHaveSkeletonCount,
         caspio: rowsToSave.filter((r) => r.mergeStatus === 'already_in_caspio').length,
         duplicates: spreadsheetDupes,
         incomplete: rowsToSave.filter((r) => r.mergeStatus === 'incomplete').length,

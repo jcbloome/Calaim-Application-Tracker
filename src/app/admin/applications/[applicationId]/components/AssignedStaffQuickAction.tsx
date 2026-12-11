@@ -73,7 +73,11 @@ export function AssignedStaffQuickAction({
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-auto">
         <DialogHeader>
           <DialogTitle>Assigned staff</DialogTitle>
-          <DialogDescription>Assign primary staff for this application.</DialogDescription>
+          <DialogDescription>
+            Assign primary staff for this application. Kaiser pathways only list active{' '}
+            <span className="font-medium">Admin / Super Admin</span> accounts that are also marked{' '}
+            <span className="font-medium">Kaiser staff</span> in Staff Access &amp; Settings.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
           {(() => {

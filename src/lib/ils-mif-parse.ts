@@ -594,6 +594,10 @@ export type IlsMifConsolidationRunRecord = {
     total?: number;
     unique?: number;
     createApp?: number;
+    /** Southern + Sacramento not in Caspio (includes rows that already have a skeleton). */
+    notInCaspioAll?: number;
+    /** Subset of notInCaspioAll that already have skeletonApplicationId. */
+    alreadyHaveSkeleton?: number;
     caspio?: number;
     duplicates?: number;
     incomplete?: number;

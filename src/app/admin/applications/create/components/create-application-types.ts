@@ -1,5 +1,17 @@
 import { type IlsDecisionChoice } from '@/lib/ils-decision-email';
 
+/** Southern/Sacramento MIF members with a skeleton app who still need Caspio push. */
+export type SkeletonNeedsCaspioPushRow = {
+  skeletonApplicationId: string;
+  memberFirstName: string;
+  memberLastName: string;
+  memberMrn: string;
+  memberMediCalNum: string;
+  memberCounty: string;
+  memberDob?: string;
+  clientId2?: string;
+};
+
 export type IlsDecisionLogState = {
   choice: IlsDecisionChoice;
   sentAtIso: string;

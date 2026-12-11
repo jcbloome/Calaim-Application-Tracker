@@ -55,3 +55,16 @@ export function applicationInactiveCalaimStatus(app: object | null | undefined):
 export function isInactiveCalaimApplication(app: Parameters<typeof applicationInactiveCalaimStatus>[0]) {
   return Boolean(applicationInactiveCalaimStatus(app));
 }
+
+/** CalAIM statuses allowed for Push to Caspio (active + inactive terminal outcomes for MIF RTF). */
+export function normalizePushableCalAimStatus(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (/^authorized$/i.test(raw)) return 'Authorized';
+  if (/^pending$/i.test(raw)) return 'Pending';
+  return canonicalInactiveCalaimStatus(raw) || '';
+}
+
+export function isPushableCalAimStatus(value: unknown): boolean {
+  return Boolean(normalizePushableCalAimStatus(value));
+}

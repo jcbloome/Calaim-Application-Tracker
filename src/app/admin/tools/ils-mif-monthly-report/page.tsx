@@ -2,17 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
+import { collection, getDocs } from 'firebase/firestore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/firebase';
+import { useAuth, useFirestore } from '@/firebase';
 import { Loader2, Download, RefreshCw } from 'lucide-react';
 import {
   annotateIlsMifRowsWithCaspioMembers,
+  ILS_MIF_MASTER_COLLECTION,
   isIlsMifCaspioAuthorizedStatus,
   isIlsMifCaspioPendingStatus,
   isIlsMifNotInterestedStatus,
+  isIlsMifSourcedMasterRow,
   parseIlsMifSpreadsheetWorkbook,
   type IlsMifMasterRow,
 } from '@/lib/ils-mif-parse';
@@ -33,7 +36,10 @@ import {
   type IlsRtfRowValues,
   type IlsRtfTemplate,
 } from '@/lib/ils-mif-rtf-cs';
+import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
+import { extractIdentitySignals, identityTokenLookupKeys } from '@/lib/member-identity';
 
+/** RTF return: Authorized + Not interested + Member Died / other inactive CalAIM outcomes. */
 const isMonthlyReportReturnRow = (row: {
   caspioExists: boolean;
   caspioCalAIMStatus: string;
@@ -43,8 +49,98 @@ const isMonthlyReportReturnRow = (row: {
   if (isIlsMifNotInterestedStatus(row.caspioCalAIMStatus) || isIlsMifNotInterestedStatus(row.caspioKaiserStatus)) {
     return true;
   }
+  if (canonicalInactiveCalaimStatus(row.caspioCalAIMStatus)) return true;
   return isIlsMifCaspioAuthorizedStatus(row.caspioCalAIMStatus);
 };
+
+const masterRowLookupKeys = (row: Pick<IlsMifMasterRow, 'memberMrn' | 'memberMediCalNum' | 'clientId2' | 'caspioMatchedClientId2'>) => {
+  const keys = new Set<string>();
+  identityTokenLookupKeys(row.memberMrn).forEach((k) => keys.add(`mrn:${k}`));
+  identityTokenLookupKeys(row.memberMediCalNum).forEach((k) => keys.add(`cin:${k}`));
+  identityTokenLookupKeys(row.clientId2 || row.caspioMatchedClientId2).forEach((k) =>
+    keys.add(`id2:${k}`)
+  );
+  return keys;
+};
+
+/** Overlay consolidator-master Caspio flags onto uploaded monthly MIF rows (identity match). */
+function mergeUploadedMifWithConsolidatorMaster(
+  uploaded: IlsMifMasterRow[],
+  masterRows: IlsMifMasterRow[]
+): { merged: IlsMifMasterRow[]; masterHits: number } {
+  const byKey = new Map<string, IlsMifMasterRow>();
+  for (const master of masterRows) {
+    for (const key of masterRowLookupKeys(master)) {
+      if (!byKey.has(key)) byKey.set(key, master);
+    }
+  }
+
+  let masterHits = 0;
+  const merged = uploaded.map((row) => {
+    let hit: IlsMifMasterRow | undefined;
+    for (const key of masterRowLookupKeys(row)) {
+      hit = byKey.get(key);
+      if (hit) break;
+    }
+    if (!hit) {
+      const signals = extractIdentitySignals(row as any, {
+        firstNameFields: ['memberFirstName'],
+        lastNameFields: ['memberLastName'],
+        mrnFields: ['memberMrn'],
+        mediCalFields: ['memberMediCalNum'],
+        clientId2Fields: ['clientId2', 'caspioMatchedClientId2'],
+      });
+      if (signals.firstNameToken && signals.lastNameToken) {
+        const nameKey = `${signals.lastNameToken}|${signals.firstNameToken}`;
+        hit = masterRows.find((m) => {
+          const mSignals = extractIdentitySignals(m as any, {
+            firstNameFields: ['memberFirstName'],
+            lastNameFields: ['memberLastName'],
+          });
+          return (
+            mSignals.firstNameToken === signals.firstNameToken &&
+            mSignals.lastNameToken === signals.lastNameToken
+          );
+        });
+        void nameKey;
+      }
+    }
+    if (!hit) return row;
+    masterHits += 1;
+    return {
+      ...row,
+      clientId2: String(hit.clientId2 || row.clientId2 || '').trim(),
+      caspioExists: Boolean(hit.caspioExists || row.caspioExists),
+      caspioMatchLabel: String(hit.caspioMatchLabel || row.caspioMatchLabel || ''),
+      caspioMatchedClientId2: String(
+        hit.caspioMatchedClientId2 || hit.clientId2 || row.caspioMatchedClientId2 || ''
+      ).trim(),
+      caspioMatchedBy: String(hit.caspioMatchedBy || row.caspioMatchedBy || 'consolidator_master'),
+      caspioCalAIMStatus: String(hit.caspioCalAIMStatus || row.caspioCalAIMStatus || ''),
+      caspioKaiserStatus: String(hit.caspioKaiserStatus || row.caspioKaiserStatus || ''),
+      caspioKaiserUserAssignment: String(
+        hit.caspioKaiserUserAssignment || row.caspioKaiserUserAssignment || ''
+      ),
+      caspioAuthorizationStartT2038: String(
+        hit.caspioAuthorizationStartT2038 || row.caspioAuthorizationStartT2038 || ''
+      ),
+      caspioAuthorizationEndT2038: String(
+        hit.caspioAuthorizationEndT2038 || row.caspioAuthorizationEndT2038 || ''
+      ),
+      authorizationNumberT2038: String(
+        hit.authorizationNumberT2038 || row.authorizationNumberT2038 || ''
+      ),
+      authorizationEndT2038: String(hit.authorizationEndT2038 || row.authorizationEndT2038 || ''),
+      skeletonApplicationId: String(hit.skeletonApplicationId || row.skeletonApplicationId || ''),
+      statusNote: hit.caspioExists
+        ? `Matched consolidator master (${hit.caspioMatchedBy || 'master'})${
+            row.statusNote ? ` · ${row.statusNote}` : ''
+          }`
+        : row.statusNote,
+    };
+  });
+  return { merged, masterHits };
+}
 
 type MemberNote = {
   id: string;
@@ -141,9 +237,12 @@ function buildReportRowFromMif(
   ).trim();
   const calAimStatus = String(mifRow.caspioCalAIMStatus || '').trim();
   const rcfeName = String(caspioLookup?.rcfeName || '').trim();
-  // Not interested / no longer interested → Services Discontinued (code 4), even if Kaiser is still an older outreach status.
+  // Not interested / Member Died / other inactive CalAIM → Services Discontinued (code 4).
+  const inactiveCalAim = canonicalInactiveCalaimStatus(calAimStatus);
   const engagementCode =
-    isIlsMifNotInterestedStatus(calAimStatus) || isIlsMifNotInterestedStatus(kaiserStatus)
+    inactiveCalAim ||
+    isIlsMifNotInterestedStatus(calAimStatus) ||
+    isIlsMifNotInterestedStatus(kaiserStatus)
       ? 4
       : mapKaiserStatusToCsEngagement(kaiserStatus);
   const authorizationNumber =
@@ -183,10 +282,12 @@ function buildReportRowFromMif(
 export default function IlsMifMonthlyReportPage() {
   const { toast } = useToast();
   const auth = useAuth();
+  const firestore = useFirestore();
 
   const [accessLoading, setAccessLoading] = useState(true);
   const [canAccessIlsTools, setCanAccessIlsTools] = useState(false);
   const [sourceFileName, setSourceFileName] = useState('');
+  const [consolidatorMatchLabel, setConsolidatorMatchLabel] = useState('');
   const [rows, setRows] = useState<MonthlyReportRow[]>([]);
   const [search, setSearch] = useState('');
   const [loadingMif, setLoadingMif] = useState(false);
@@ -200,8 +301,27 @@ export default function IlsMifMonthlyReportPage() {
   const caspioLookupRef = useRef<Map<string, CaspioMemberLookup>>(new Map());
   const originalWorkbookRef = useRef<ArrayBuffer | null>(null);
   const mifSourceMembersRef = useRef<IlsMifMasterRow[]>([]);
+  const consolidatorMasterRef = useRef<IlsMifMasterRow[]>([]);
   const rtfTemplateRef = useRef<IlsRtfTemplate | null>(null);
   const stopNotesRef = useRef(false);
+
+  const loadConsolidatorLatestMaster = useCallback(async (): Promise<IlsMifMasterRow[]> => {
+    if (!firestore) return [];
+    const snap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+    const rowsOut: IlsMifMasterRow[] = [];
+    snap.forEach((docSnap) => {
+      if (docSnap.id === '_meta') return;
+      const data = docSnap.data() as IlsMifMasterRow;
+      if (!isIlsMifSourcedMasterRow(data)) return;
+      if (!data?.memberFirstName || !data?.memberLastName) return;
+      rowsOut.push({
+        ...data,
+        rowId: String(data.rowId || docSnap.id),
+      });
+    });
+    consolidatorMasterRef.current = rowsOut;
+    return rowsOut;
+  }, [firestore]);
 
   const checkIlsToolsAccess = useCallback(async () => {
     if (!auth?.currentUser) {
@@ -327,12 +447,16 @@ export default function IlsMifMonthlyReportPage() {
         const workbookBuffer = await file.arrayBuffer();
         originalWorkbookRef.current = workbookBuffer;
         mifSourceMembersRef.current = [];
+        setConsolidatorMatchLabel('');
 
         const parsed = await parseIlsMifSpreadsheetWorkbook(file);
         const wb = XLSX.read(workbookBuffer, { type: 'array', cellDates: true });
         rtfTemplateRef.current = parseIlsRtfTemplateFromWorkbook(wb, XLSX, file.name);
 
-        const res = await fetch('/api/kaiser-members');
+        const [masterRows, res] = await Promise.all([
+          loadConsolidatorLatestMaster(),
+          fetch('/api/kaiser-members'),
+        ]);
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.success) {
           throw new Error(data?.error || `Failed to load Caspio members (HTTP ${res.status})`);
@@ -340,8 +464,19 @@ export default function IlsMifMonthlyReportPage() {
 
         const members = Array.isArray(data?.members) ? data.members : [];
         caspioLookupRef.current = buildCaspioLookupMap(members);
-        mifSourceMembersRef.current = parsed.members;
-        const annotated = annotateIlsMifRowsWithCaspioMembers(parsed.members, members);
+
+        const { merged, masterHits } = mergeUploadedMifWithConsolidatorMaster(
+          parsed.members,
+          masterRows
+        );
+        mifSourceMembersRef.current = merged;
+        // Live Kaiser cache still refreshes status/RCFE after consolidator overlay.
+        const annotated = annotateIlsMifRowsWithCaspioMembers(merged, members);
+        setConsolidatorMatchLabel(
+          masterRows.length
+            ? `${masterHits} of ${parsed.members.length} matched consolidator master (${masterRows.length} master rows)`
+            : 'Consolidator master empty — matched Caspio only'
+        );
 
         notesByClientIdRef.current = {};
         setSourceFileName(file.name);
@@ -349,7 +484,7 @@ export default function IlsMifMonthlyReportPage() {
 
         toast({
           title: 'MIF loaded',
-          description: `Parsed ${annotated.length} members from ${file.name}. Loading notes…`,
+          description: `Parsed ${annotated.length} members from ${file.name}. Matched ${masterHits} via consolidator master. Loading notes…`,
         });
 
         await loadNotesForRows(annotated);
@@ -357,7 +492,7 @@ export default function IlsMifMonthlyReportPage() {
 
         toast({
           title: 'Report ready',
-          description: `Matched ${annotated.filter((r) => r.caspioExists).length} of ${annotated.length} to Caspio.`,
+          description: `Matched ${annotated.filter((r) => r.caspioExists).length} of ${annotated.length} to Caspio (via consolidator master + Kaiser cache).`,
         });
       } catch (error: any) {
         toast({
@@ -369,7 +504,7 @@ export default function IlsMifMonthlyReportPage() {
         setLoadingMif(false);
       }
     },
-    [buildRowsFromAnnotated, loadNotesForRows, toast]
+    [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]
   );
 
   const refreshCaspioAndNotes = useCallback(async () => {
@@ -385,7 +520,10 @@ export default function IlsMifMonthlyReportPage() {
 
     setRefreshing(true);
     try {
-      const res = await fetch('/api/kaiser-members');
+      const [masterRows, res] = await Promise.all([
+        loadConsolidatorLatestMaster(),
+        fetch('/api/kaiser-members'),
+      ]);
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || `Failed to load Caspio members (HTTP ${res.status})`);
@@ -393,14 +531,20 @@ export default function IlsMifMonthlyReportPage() {
 
       const members = Array.isArray(data?.members) ? data.members : [];
       caspioLookupRef.current = buildCaspioLookupMap(members);
-      // Re-match against the already-parsed MIF roster (no re-upload).
-      const annotated = annotateIlsMifRowsWithCaspioMembers(baseMembers, members);
+      const { merged, masterHits } = mergeUploadedMifWithConsolidatorMaster(baseMembers, masterRows);
+      mifSourceMembersRef.current = merged;
+      const annotated = annotateIlsMifRowsWithCaspioMembers(merged, members);
+      setConsolidatorMatchLabel(
+        masterRows.length
+          ? `${masterHits} of ${merged.length} matched consolidator master (${masterRows.length} master rows)`
+          : 'Consolidator master empty — matched Caspio only'
+      );
       notesByClientIdRef.current = {};
       setRows(buildRowsFromAnnotated(annotated));
 
       toast({
-        title: 'Caspio refreshed',
-        description: `Re-matched ${annotated.filter((r) => r.caspioExists).length} of ${annotated.length}. Loading notes…`,
+        title: 'Caspio + consolidator refreshed',
+        description: `Re-matched ${annotated.filter((r) => r.caspioExists).length} of ${annotated.length} (${masterHits} via master). Loading notes…`,
       });
 
       await loadNotesForRows(annotated);
@@ -408,7 +552,7 @@ export default function IlsMifMonthlyReportPage() {
 
       toast({
         title: 'Refresh complete',
-        description: 'Kaiser status, RCFE, auth #, and outreach dates updated from Caspio/notes.',
+        description: 'Kaiser status, RCFE, auth #, and outreach dates updated from consolidator master / Caspio / notes.',
       });
     } catch (error: any) {
       toast({
@@ -419,7 +563,7 @@ export default function IlsMifMonthlyReportPage() {
     } finally {
       setRefreshing(false);
     }
-  }, [buildRowsFromAnnotated, loadNotesForRows, toast]);
+  }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]);
 
   const updateRow = useCallback((rowId: string, patch: Partial<MonthlyReportRow>) => {
     setRows((prev) =>
@@ -572,7 +716,9 @@ export default function IlsMifMonthlyReportPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">ILS Monthly MIF → RTF</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Upload the original ILS CS MIF workbook, match Caspio, auto-fill RTF response fields only, then download the same workbook with RTF populated.
+            Upload the original ILS CS MIF workbook, match the MIF Consolidator latest master list (+ Caspio),
+            auto-fill RTF response fields only, then download the same workbook with RTF populated. Includes
+            Authorized, Not interested, and Member Died / other inactive CalAIM statuses.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -587,7 +733,7 @@ export default function IlsMifMonthlyReportPage() {
             ) : (
               <RefreshCw className="h-4 w-4 mr-2" />
             )}
-            Refresh Caspio + notes
+            Refresh Caspio + consolidator + notes
           </Button>
           <Button type="button" disabled={!filteredRows.length || !sourceFileName} onClick={exportFilledWorkbook}>
             <Download className="h-4 w-4 mr-2" />
@@ -600,8 +746,9 @@ export default function IlsMifMonthlyReportPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Original ILS MIF workbook</CardTitle>
           <CardDescription>
-            Upload once. Use Refresh to pull latest Kaiser status and notes without uploading again. RTF columns are
-            taken from this workbook&apos;s RTF tab.
+            Upload once. Rows are matched to the MIF Consolidator latest master list, then Kaiser Caspio cache for
+            live status. Use Refresh to re-pull master + Caspio + notes without uploading again. RTF columns come from
+            this workbook&apos;s RTF tab.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -621,7 +768,7 @@ export default function IlsMifMonthlyReportPage() {
               : sourceFileName
                 ? `Loaded: ${sourceFileName}${
                     rtfTemplateRef.current ? ` · RTF tab: ${rtfTemplateRef.current.sheetName}` : ''
-                  }`
+                  }${consolidatorMatchLabel ? ` · ${consolidatorMatchLabel}` : ''}`
                 : 'No MIF loaded yet'}
           </p>
         </CardContent>
@@ -632,7 +779,7 @@ export default function IlsMifMonthlyReportPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">On return list</CardTitle>
             <CardDescription>
-              Authorized + Not interested · {rows.length} on MIF
+              Authorized + Not interested + Member Died / inactive · {rows.length} on MIF
               {rows.length > reportRows.length
                 ? ` · excluded ${excludedCounts.pending} Pending, ${excludedCounts.notInCaspio} not in Caspio` +
                   (excludedCounts.other > 0 ? `, ${excludedCounts.other} other status` : '')
@@ -682,7 +829,7 @@ export default function IlsMifMonthlyReportPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Services discontinued</CardTitle>
-            <CardDescription>Code 4 · Not interested</CardDescription>
+            <CardDescription>Code 4 · Not interested / Member Died</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.byEngagement[4] || 0}</div>
