@@ -77,6 +77,14 @@ function kaiserEligibilityCheckForRegion(region: unknown): {
   return { label: null, url: null };
 }
 
+/** Not-eligible focus filter: exact CalAIM_Status Authorized, H2022, or Pending. */
+const isNotEligibleFocusCalaimStatus = (status: unknown) => {
+  const raw = String(status || '')
+    .trim()
+    .toLowerCase();
+  return raw === 'authorized' || raw === 'h2022' || raw === 'pending';
+};
+
 const openKaiserEligibilityWindow = (url: string) => {
   window.open(url, '_blank', 'noopener,noreferrer');
 };
@@ -136,6 +144,10 @@ export default function BatchEligibilityLogPage() {
   const [notEligibleRun, setNotEligibleRun] = useState<BatchEligibilityRun | null>(null);
   const [notEligibleRows, setNotEligibleRows] = useState<EligibilityResultRow[]>([]);
   const [notEligibleLoadingId, setNotEligibleLoadingId] = useState<string | null>(null);
+  /** Kaiser not-eligible: all CalAIM statuses, or Authorized / H2022 / Pending. */
+  const [notEligibleCalaimFilter, setNotEligibleCalaimFilter] = useState<
+    'all' | 'authorized_h2022_pending'
+  >('all');
   const [selectedRcfeKeys, setSelectedRcfeKeys] = useState<Set<string>>(new Set());
   const [testEmail, setTestEmail] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -206,9 +218,21 @@ export default function BatchEligibilityLogPage() {
 
   const noticePreview = useMemo(() => buildKaiserInactiveNoticePlainText({ memberCount: 0 }), []);
 
-  const inactiveRcfeGroups = useMemo(
-    () => groupKaiserInactiveByRcfe(notEligibleRows),
+  const displayedNotEligibleRows = useMemo(() => {
+    if (notEligibleCalaimFilter !== 'authorized_h2022_pending') return notEligibleRows;
+    return notEligibleRows.filter((row) => isNotEligibleFocusCalaimStatus(row.member?.calaimStatus));
+  }, [notEligibleRows, notEligibleCalaimFilter]);
+
+  const notEligibleFocusRows = useMemo(
+    () => notEligibleRows.filter((row) => isNotEligibleFocusCalaimStatus(row.member?.calaimStatus)),
     [notEligibleRows]
+  );
+
+  const notEligibleFocusCalaimCount = notEligibleFocusRows.length;
+
+  const inactiveRcfeGroups = useMemo(
+    () => groupKaiserInactiveByRcfe(displayedNotEligibleRows),
+    [displayedNotEligibleRows]
   );
 
   const emailableGroups = useMemo(
@@ -322,7 +346,12 @@ export default function BatchEligibilityLogPage() {
       }
       setNotEligibleRun(run);
       setNotEligibleRows(rows);
-      const groups = groupKaiserInactiveByRcfe(rows);
+      setNotEligibleCalaimFilter(runPlan === 'kaiser' ? 'authorized_h2022_pending' : 'all');
+      const rowsForGroups =
+        runPlan === 'kaiser'
+          ? rows.filter((row) => isNotEligibleFocusCalaimStatus(row.member?.calaimStatus))
+          : rows;
+      const groups = groupKaiserInactiveByRcfe(rowsForGroups);
       setSelectedRcfeKeys(new Set(groups.filter((g) => g.emails.length > 0).map((g) => g.key)));
       setTimeout(() => notEligibleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } catch (error: any) {
@@ -614,7 +643,12 @@ export default function BatchEligibilityLogPage() {
                   Not eligible
                   <Badge variant="outline">{BATCH_ELIGIBILITY_PLAN_LABELS[notEligibleRunPlan]}</Badge>
                   <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800">
-                    {notEligibleRows.length.toLocaleString()} inactive
+                    {displayedNotEligibleRows.length.toLocaleString()} shown
+                    {notEligibleRunPlan === 'kaiser' &&
+                    notEligibleCalaimFilter === 'authorized_h2022_pending' &&
+                    displayedNotEligibleRows.length !== notEligibleRows.length
+                      ? ` of ${notEligibleRows.length.toLocaleString()} inactive`
+                      : ' inactive'}
                   </Badge>
                 </CardTitle>
                 <CardDescription>
@@ -628,21 +662,47 @@ export default function BatchEligibilityLogPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={csvDownloadKey === `${notEligibleRun.id}:inactive`}
-                    onClick={() => void downloadOutcomeCsv(notEligibleRun, 'inactive')}
-                  >
-                    {csvDownloadKey === `${notEligibleRun.id}:inactive` ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <Download className="mr-2 h-4 w-4" />
-                    )}
-                    Download CSV (with RCFE + owner email)
-                  </Button>
                   {notEligibleRunPlan === 'kaiser' ? (
                     <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!notEligibleFocusRows.length}
+                        onClick={() => {
+                          if (!notEligibleFocusRows.length) {
+                            toast({ title: 'No Authorized / H2022 / Pending not-eligible rows' });
+                            return;
+                          }
+                          downloadEligibilityRowsCsv(
+                            notEligibleFocusRows,
+                            notEligibleRunPlan,
+                            'Not eligible Authorized H2022 Pending',
+                            { createdAtIso: notEligibleRun.createdAtIso }
+                          );
+                        }}
+                        title="CSV of not-eligible members with CalAIM Status Authorized, H2022, or Pending"
+                      >
+                        <Download className="mr-2 h-4 w-4" />
+                        Download Authorized/H2022/Pending (
+                        {notEligibleFocusCalaimCount.toLocaleString()})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!notEligibleRows.length}
+                        onClick={() => {
+                          downloadEligibilityRowsCsv(
+                            notEligibleRows,
+                            notEligibleRunPlan,
+                            'Not eligible all CalAIM',
+                            { createdAtIso: notEligibleRun.createdAtIso }
+                          );
+                        }}
+                        title="CSV of all not-eligible members in this run (every CalAIM Status)"
+                      >
+                        <Download className="mr-2 h-4 w-4" />
+                        Download all statuses ({notEligibleRows.length.toLocaleString()})
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -662,13 +722,31 @@ export default function BatchEligibilityLogPage() {
                         Open SCAL eligibility
                       </Button>
                     </>
-                  ) : null}
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!notEligibleRows.length}
+                      onClick={() => {
+                        downloadEligibilityRowsCsv(
+                          notEligibleRows,
+                          notEligibleRunPlan,
+                          'Not eligible',
+                          { createdAtIso: notEligibleRun.createdAtIso }
+                        );
+                      }}
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      Download CSV ({notEligibleRows.length.toLocaleString()})
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
                     onClick={() => {
                       setNotEligibleRun(null);
                       setNotEligibleRows([]);
+                      setNotEligibleCalaimFilter('all');
                       setSelectedRcfeKeys(new Set());
                       setLastSendResults(null);
                     }}
@@ -676,6 +754,39 @@ export default function BatchEligibilityLogPage() {
                     Close list
                   </Button>
                 </div>
+                {notEligibleRunPlan === 'kaiser' ? (
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="space-y-1">
+                      <div className="text-xs text-muted-foreground">CalAIM Status</div>
+                      <select
+                        value={notEligibleCalaimFilter}
+                        onChange={(e) => {
+                          const next = e.target.value as 'all' | 'authorized_h2022_pending';
+                          setNotEligibleCalaimFilter(next);
+                          const nextRows =
+                            next === 'authorized_h2022_pending'
+                              ? notEligibleRows.filter((row) =>
+                                  isNotEligibleFocusCalaimStatus(row.member?.calaimStatus)
+                                )
+                              : notEligibleRows;
+                          const groups = groupKaiserInactiveByRcfe(nextRows);
+                          setSelectedRcfeKeys(
+                            new Set(groups.filter((g) => g.emails.length > 0).map((g) => g.key))
+                          );
+                        }}
+                        className="h-9 min-w-[300px] rounded-md border bg-background px-3 text-sm"
+                        aria-label="Filter not eligible by CalAIM Status"
+                      >
+                        <option value="authorized_h2022_pending">
+                          Authorized, H2022, or Pending ({notEligibleFocusCalaimCount.toLocaleString()})
+                        </option>
+                        <option value="all">
+                          All CalAIM statuses ({notEligibleRows.length.toLocaleString()})
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                ) : null}
                 {notEligibleRunPlan === 'kaiser' ? (
                   <div className="rounded-md border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-950">
                     <div className="font-medium">Kaiser guest Medi-Cal eligibility check (opens in a new window)</div>
@@ -719,78 +830,93 @@ export default function BatchEligibilityLogPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {notEligibleRows.map((row) => {
-                        const regionCheck = kaiserEligibilityCheckForRegion(row.member?.region);
-                        return (
-                          <TableRow key={row.key}>
-                            <TableCell className="align-top text-sm">
-                              <div className="font-medium">
-                                {row.result.lastName}, {row.result.firstName}
-                              </div>
-                              {row.result.birthDate ? (
-                                <div className="text-xs text-muted-foreground">DOB {row.result.birthDate}</div>
-                              ) : null}
-                              {row.member?.region ? (
-                                <div className="text-xs text-muted-foreground">{row.member.region}</div>
-                              ) : null}
-                            </TableCell>
-                            <TableCell className="align-top text-xs">
-                              {row.result.memberId || '-'}
-                              {row.member?.medicalId && row.member.medicalId !== row.result.memberId ? (
-                                <div className="text-muted-foreground">CIN {row.member.medicalId}</div>
-                              ) : null}
-                            </TableCell>
-                            <TableCell className="align-top text-xs">
-                              <CaspioMemberStatusCell member={row.member} plan={notEligibleRunPlan} />
-                            </TableCell>
-                            <TableCell className="min-w-[12rem] align-top text-sm whitespace-normal break-words">
-                              {row.member?.rcfeName || (
-                                <span className="text-muted-foreground">No RCFE on file</span>
-                              )}
-                            </TableCell>
-                            <TableCell className="min-w-[16rem] align-top text-sm whitespace-normal break-all">
-                              <RcfeOwnerContactCell member={row.member} emptyLabel="No email" />
-                            </TableCell>
-                            {notEligibleRunPlan === 'kaiser' ? (
-                              <TableCell className="align-top">
-                                {regionCheck.url ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7"
-                                    onClick={() => openKaiserEligibilityWindow(regionCheck.url!)}
-                                    title={`Open ${regionCheck.label} guest eligibility`}
-                                  >
-                                    <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                                    {regionCheck.label}
-                                  </Button>
-                                ) : (
-                                  <div className="flex flex-col gap-1">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-7"
-                                      onClick={() => openKaiserEligibilityWindow(KAISER_ELIGIBILITY_CHECK_NCAL_URL)}
-                                    >
-                                      <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                                      NCAL
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-7"
-                                      onClick={() => openKaiserEligibilityWindow(KAISER_ELIGIBILITY_CHECK_SCAL_URL)}
-                                    >
-                                      <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                                      SCAL
-                                    </Button>
-                                  </div>
+                      {displayedNotEligibleRows.length ? (
+                        displayedNotEligibleRows.map((row) => {
+                          const regionCheck = kaiserEligibilityCheckForRegion(row.member?.region);
+                          return (
+                            <TableRow key={row.key}>
+                              <TableCell className="align-top text-sm">
+                                <div className="font-medium">
+                                  {row.result.lastName}, {row.result.firstName}
+                                </div>
+                                {row.result.birthDate ? (
+                                  <div className="text-xs text-muted-foreground">DOB {row.result.birthDate}</div>
+                                ) : null}
+                                {row.member?.region ? (
+                                  <div className="text-xs text-muted-foreground">{row.member.region}</div>
+                                ) : null}
+                              </TableCell>
+                              <TableCell className="align-top text-xs">
+                                {row.result.memberId || '-'}
+                                {row.member?.medicalId && row.member.medicalId !== row.result.memberId ? (
+                                  <div className="text-muted-foreground">CIN {row.member.medicalId}</div>
+                                ) : null}
+                              </TableCell>
+                              <TableCell className="align-top text-xs">
+                                <CaspioMemberStatusCell member={row.member} plan={notEligibleRunPlan} />
+                              </TableCell>
+                              <TableCell className="min-w-[12rem] align-top text-sm whitespace-normal break-words">
+                                {row.member?.rcfeName || (
+                                  <span className="text-muted-foreground">No RCFE on file</span>
                                 )}
                               </TableCell>
-                            ) : null}
-                          </TableRow>
-                        );
-                      })}
+                              <TableCell className="min-w-[16rem] align-top text-sm whitespace-normal break-all">
+                                <RcfeOwnerContactCell member={row.member} emptyLabel="No email" />
+                              </TableCell>
+                              {notEligibleRunPlan === 'kaiser' ? (
+                                <TableCell className="align-top">
+                                  {regionCheck.url ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7"
+                                      onClick={() => openKaiserEligibilityWindow(regionCheck.url!)}
+                                      title={`Open ${regionCheck.label} guest eligibility`}
+                                    >
+                                      <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                                      {regionCheck.label}
+                                    </Button>
+                                  ) : (
+                                    <div className="flex flex-col gap-1">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7"
+                                        onClick={() =>
+                                          openKaiserEligibilityWindow(KAISER_ELIGIBILITY_CHECK_NCAL_URL)
+                                        }
+                                      >
+                                        <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                                        NCAL
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7"
+                                        onClick={() =>
+                                          openKaiserEligibilityWindow(KAISER_ELIGIBILITY_CHECK_SCAL_URL)
+                                        }
+                                      >
+                                        <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                                        SCAL
+                                      </Button>
+                                    </div>
+                                  )}
+                                </TableCell>
+                              ) : null}
+                            </TableRow>
+                          );
+                        })
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={notEligibleRunPlan === 'kaiser' ? 6 : 5}
+                            className="py-8 text-center text-sm text-muted-foreground"
+                          >
+                            No not-eligible members match the CalAIM Status filter.
+                          </TableCell>
+                        </TableRow>
+                      )}
                     </TableBody>
                   </Table>
                 </div>

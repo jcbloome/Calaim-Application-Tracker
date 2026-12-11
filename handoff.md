@@ -17,6 +17,8 @@
 
 ## Changes 2026-11-25
 
+- **Batch Eligibility Log — Not eligible CalAIM filter (Kaiser):** Not eligible list has **CalAIM Status** filter: Authorized / H2022 / Pending (default for Kaiser) vs All. Separate CSV downloads for **Authorized/H2022/Pending** and **all statuses**. RCFE owner-email grouping follows the on-screen filter. Files: `batch-eligibility-log/page.tsx`, `handoff.md`.
+
 - **Commit `94cdf1a0` — H2022 RCFE lookup hard-excludes Inactive + On-Hold:** No-H2022 / no-RCFE lookup never includes Kaiser_Status **Inactive** / **Non-active** or **On-Hold** (plus Need First Contact / Unreachable / R&B Requested). Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **Commit `bc8f7ef0` — H2022 RCFE lookup member search, blank RCFE, Kaiser excludes:** Auth Dates and RCFE lookup **Search member**. Includes Authorized/H2022 with no RCFE_Name even when dates exist (Burma Taylor). Hard-excludes Kaiser_Status **T2038 received, Need First Contact**, **T2038 received, Unreachable**, **R&B Requested**. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
