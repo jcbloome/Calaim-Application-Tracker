@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-20  
 **Branch:** `main`  
-**HEAD:** `152aa92a` (Alberto claims notify, Kaiser_Status casing, Caspio log placement)  
+**HEAD:** `a98563be` (inactive CalAIM push, Monthly MIF RTF consolidator match, skeleton Caspio list)  
 **Dev server:** `npm run dev` → typically `http://localhost:3000`  
 **Deeper reference:** `ARCHITECTURE.md`, `RUNBOOK.md`, `PROJECT_LOG.md`
 
@@ -17,7 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **Push to Caspio + Monthly MIF RTF — Member Died / inactive statuses:** Push no longer requires only Authorized/Pending. Staff can push **Member Died**, **Not Interested**, Closed, Denied, Non-Active (and Kaiser **Not interested**) so Caspio + ILS Monthly MIF RTF reflect true outcomes. Monthly MIF → RTF matches uploaded rows to the **MIF Consolidator latest master list** first, then Kaiser cache; return list includes Authorized + Not interested + Member Died / other inactive (engagement code 4). Files: `inactive-calaim-status.ts`, `shared.tsx`, `push-cs-summary/route.ts`, `PushToCaspioDialog.tsx`, `KaiserStatusQuickAction.tsx`, `ApplicationProgressSummaryCard.tsx`, `applications/[applicationId]/page.tsx`, `ils-mif-monthly-report/page.tsx`, `ils-mif-rtf-cs.ts`, `handoff.md`.
+- **Commit `a98563be` — Push inactive CalAIM + Monthly MIF RTF consolidator match + Create App skeleton list:** Push no longer requires only Authorized/Pending. Staff can push **Member Died**, **Not Interested**, Closed, Denied, Non-Active (and Kaiser **Not interested**) so Caspio + ILS Monthly MIF RTF reflect true outcomes. Monthly MIF → RTF matches uploaded rows to the **MIF Consolidator latest master list** first, then Kaiser cache; return list includes Authorized + Not interested + Member Died / other inactive (engagement code 4). Create App lists skeletons awaiting Caspio push with cache/targeted verify. Kaiser assign staff = Admin ∩ Kaiser. Files: `inactive-calaim-status.ts`, `shared.tsx`, `push-cs-summary/route.ts`, `PushToCaspioDialog.tsx`, `KaiserStatusQuickAction.tsx`, `ApplicationProgressSummaryCard.tsx`, `applications/[applicationId]/page.tsx`, `ils-mif-monthly-report/page.tsx`, `ils-mif-rtf-cs.ts`, `create/page.tsx`, `MifPullPanel.tsx`, `applications/page.tsx`, `StaffAssignmentDropdown.tsx`, `handoff.md`.
 
 - **Create Application — skeletons awaiting Caspio push list:** After Refresh Consolidated Run, Create App shows a linked list of Southern/Sacramento members who already have a skeleton but are still not in Caspio (the “already have skeleton” slice of Not in Caspio). Each row links to the skeleton; **Filter on Applications** opens `/admin/applications?caspioPush=skeleton_not_pushed`. Verify uses **Kaiser cache fallback** when live refresh 429s (was falsely keeping everyone “not in Caspio”), then **targeted** `/api/admin/caspio/pre-push-exists` for leftovers (Linda Biddle: Client_ID2 11642 — MCP_CIN holds MRN). Marks master/run when found. Files: `create/page.tsx`, `MifPullPanel.tsx`, `create-application-types.ts`, `applications/page.tsx`, `handoff.md`.
 
