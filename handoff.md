@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-20  
 **Branch:** `main`  
-**HEAD:** `a98563be` (inactive CalAIM push, Monthly MIF RTF consolidator match, skeleton Caspio list)  
+**HEAD:** `96fde4e9` (H2022 RCFE lookup includes no RCFE_Name) (inactive CalAIM push, Monthly MIF RTF consolidator match, skeleton Caspio list)  
 **Dev server:** `npm run dev` → typically `http://localhost:3000`  
 **Deeper reference:** `ARCHITECTURE.md`, `RUNBOOK.md`, `PROJECT_LOG.md`
 
