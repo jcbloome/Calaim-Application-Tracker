@@ -9,6 +9,7 @@ import {
   type IlsMifCaspioAuthorizePushMemberInput,
 } from '@/lib/ils-mif-caspio-authorize-push';
 import { writeChangeEvents } from '@/lib/global-change-log-server';
+import { resolveAppPathUrl } from '@/lib/app-urls';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,14 @@ const clean = (value: unknown) => String(value ?? '').trim();
 
 /** Always notified on Pending→Authorized so claims submission can start. */
 const CLAIMS_NOTIFY_EMAIL = 'alberto@carehomefinders.com';
+
+/** Absolute Member 360 / consolidator link for staff emails (never calaimtracker.com). */
+const memberRecordUrl = (clientId2: string) =>
+  resolveAppPathUrl(
+    clientId2
+      ? `/admin/members/${encodeURIComponent(clientId2)}`
+      : '/admin/tools/ils-mif-consolidator'
+  );
 
 const normalizeNameKey = (value: unknown) =>
   clean(value)
@@ -126,6 +135,7 @@ async function notifyAssignedStaff(params: {
   const memberHref = params.clientId2
     ? `/admin/members/${encodeURIComponent(params.clientId2)}`
     : '/admin/tools/ils-mif-consolidator';
+  const memberLink = memberRecordUrl(params.clientId2);
   const authLine = [
     params.authNumber ? `Auth #${params.authNumber}` : '',
     params.authStart || params.authEnd ? `(${params.authStart || '—'} – ${params.authEnd || '—'})` : '',
@@ -186,8 +196,6 @@ async function notifyAssignedStaff(params: {
       const resend = new Resend(resendKey);
       const from =
         clean(process.env.EMAIL_FROM) || 'Connections CalAIM <noreply@carehomefinders.com>';
-      const baseUrl = clean(process.env.NEXT_PUBLIC_BASE_URL) || 'https://calaimtracker.com';
-      const link = `${baseUrl.replace(/\/$/, '')}${memberHref}`;
       const { error } = await resend.emails.send({
         from,
         to: [contact.email],
@@ -198,7 +206,7 @@ async function notifyAssignedStaff(params: {
           message,
           '',
           `Updated by: ${params.actorName || params.actorEmail || 'staff'}`,
-          `Open member: ${link}`,
+          `Open member: ${memberLink}`,
           '',
           '— CalAIM Application Tracker · ILS MIF Consolidator',
         ].join('\n'),
@@ -206,7 +214,7 @@ async function notifyAssignedStaff(params: {
           <p>Hi ${contact.name},</p>
           <p>${message}</p>
           <p><strong>Updated by:</strong> ${params.actorName || params.actorEmail || 'staff'}</p>
-          <p><a href="${link}">Open member record</a></p>
+          <p><a href="${memberLink}">Open member record</a></p>
           <p style="color:#64748b;font-size:12px;">CalAIM Application Tracker · ILS MIF Consolidator</p>
         `,
       });
@@ -238,9 +246,7 @@ async function notifyClaimsSubmitter(params: {
   authStart: string;
   authEnd: string;
 }): Promise<{ emailed: boolean; email: string; error?: string }> {
-  const memberHref = params.clientId2
-    ? `/admin/members/${encodeURIComponent(params.clientId2)}`
-    : '/admin/tools/ils-mif-consolidator';
+  const memberLink = memberRecordUrl(params.clientId2);
   const authLine = [
     params.authNumber ? `Auth #${params.authNumber}` : '',
     params.authStart || params.authEnd ? `(${params.authStart || '—'} – ${params.authEnd || '—'})` : '',
@@ -270,8 +276,6 @@ async function notifyClaimsSubmitter(params: {
     const resend = new Resend(resendKey);
     const from =
       clean(process.env.EMAIL_FROM) || 'Connections CalAIM <noreply@carehomefinders.com>';
-    const baseUrl = clean(process.env.NEXT_PUBLIC_BASE_URL) || 'https://calaimtracker.com';
-    const link = `${baseUrl.replace(/\/$/, '')}${memberHref}`;
     const { error } = await resend.emails.send({
       from,
       to: [CLAIMS_NOTIFY_EMAIL],
@@ -282,7 +286,7 @@ async function notifyClaimsSubmitter(params: {
         message,
         '',
         `Updated by: ${params.actorName || params.actorEmail || 'staff'}`,
-        `Open member: ${link}`,
+        `Open member: ${memberLink}`,
         '',
         '— CalAIM Application Tracker · ILS MIF Consolidator',
       ].join('\n'),
@@ -290,7 +294,7 @@ async function notifyClaimsSubmitter(params: {
         <p>Hi Alberto,</p>
         <p>${message}</p>
         <p><strong>Updated by:</strong> ${params.actorName || params.actorEmail || 'staff'}</p>
-        <p><a href="${link}">Open member record</a></p>
+        <p><a href="${memberLink}">Open member record</a></p>
         <p style="color:#64748b;font-size:12px;">CalAIM Application Tracker · ILS MIF Consolidator</p>
       `,
     });
