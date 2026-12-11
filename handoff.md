@@ -17,7 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **MIF Consolidator authorize email — Open member record link:** Staff/claims emails used fallback host `calaimtracker.com` (dead). Now builds absolute Member 360 links via `resolveAppPathUrl` → `https://connectcalaim.com/admin/members/{clientId2}`. Files: `push-auth-fields/route.ts`, `handoff.md`.
+- **Commit `ac3913ef` — MIF Consolidator authorize email Open member record link:** Staff/claims emails used fallback host `calaimtracker.com` (dead). Now builds absolute Member 360 links via `resolveAppPathUrl` → `https://connectcalaim.com/admin/members/{clientId2}`. Files: `push-auth-fields/route.ts`, `handoff.md`.
 
 - **H2022 Status — RCFE lookup includes no RCFE_Name:** Lookup Kaiser RCFE with no H2022 dates now includes Authorized/H2022 members with blank or placeholder RCFE (facility not registered yet), not only rows with a real `RCFE_Name`. CalAIM must be Authorized or H2022. New **RCFE name** filter: All / Has RCFE_Name / No RCFE_Name yet. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
