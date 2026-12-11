@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-20  
 **Branch:** `main`  
-**HEAD:** `099be7dd` (Fix MIF authorize push to use Kaiser_T2038_Received)  
+**HEAD:** `152aa92a` (Alberto claims notify, Kaiser_Status casing, Caspio log placement)  
 **Dev server:** `npm run dev` → typically `http://localhost:3000`  
 **Deeper reference:** `ARCHITECTURE.md`, `RUNBOOK.md`, `PROJECT_LOG.md`
 
