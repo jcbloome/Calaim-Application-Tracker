@@ -32,13 +32,14 @@ export async function GET(request: NextRequest) {
       .limit(limit)
       .get();
 
-    const entries: AdditionalLogEntry[] = snap.docs.map((doc) => {
+    const entries: AdditionalLogEntry[] = snap.docs.map((doc: { id: string; data: () => Record<string, unknown> }) => {
       const data = doc.data() || {};
+      const emailsRaw = Array.isArray(data.emails) ? data.emails : [];
       return {
         id: doc.id,
-        emails: Array.isArray(data.emails)
-          ? data.emails.map((e: unknown) => String(e || '').trim().toLowerCase()).filter(Boolean)
-          : [],
+        emails: emailsRaw
+          .map((e: unknown) => String(e || '').trim().toLowerCase())
+          .filter(Boolean),
         note: String(data.note || '').trim(),
         listMode: String(data.listMode || '').trim(),
         addedByEmail: String(data.addedByEmail || '').trim(),
