@@ -57,6 +57,8 @@ export type IlsMifMasterRow = {
   caspioCalAIMStatus?: string;
   /** Caspio Kaiser_Status when matched (e.g. T2038 Requested). */
   caspioKaiserStatus?: string;
+  /** Caspio Kaiser_User_Assignment (staff name) when matched. */
+  caspioKaiserUserAssignment?: string;
   /**
    * Staff marked this MIF row as Kaiser_Status Inactive (e.g. member moved to Health Net).
    * Persisted on the master list; does not auto-write Caspio unless a status push is run later.
@@ -1738,6 +1740,7 @@ const mapRawRowToMasterRow = (
     caspioMatchedBy: '',
     caspioCalAIMStatus: '',
     caspioKaiserStatus: '',
+    caspioKaiserUserAssignment: '',
     markKaiserInactive: false,
     caspioOtherPlanExists: false,
     caspioOtherPlanMco: '',
@@ -2094,6 +2097,8 @@ export function mergeIlsMifMasterRowMaps(
             caspioExists: Boolean(preferred.caspioExists || other.caspioExists),
             caspioCalAIMStatus: preferred.caspioCalAIMStatus || other.caspioCalAIMStatus || '',
             caspioKaiserStatus: preferred.caspioKaiserStatus || other.caspioKaiserStatus || '',
+            caspioKaiserUserAssignment:
+              preferred.caspioKaiserUserAssignment || other.caspioKaiserUserAssignment || '',
             caspioMatchLabel: preferred.caspioMatchLabel || other.caspioMatchLabel || '',
             caspioMatchedClientId2:
               preferred.caspioMatchedClientId2 || other.caspioMatchedClientId2 || '',
@@ -2420,6 +2425,7 @@ export function annotateIlsMifRowsWithCaspioMembers(
     county: string;
     calAimStatus: string;
     kaiserStatus: string;
+    kaiserUserAssignment: string;
     /** MCP_CIN / Medi-Cal number from Caspio — used to fill blank MIF rows. */
     mediCalNum: string;
     authorizationStartT2038: string;
@@ -2481,6 +2487,15 @@ export function annotateIlsMifRowsWithCaspioMembers(
     );
     const calAimStatus = pickIlsMifCaspioCalAimStatus(member);
     const kaiserStatus = pickIlsMifCaspioKaiserStatus(member);
+    const kaiserUserAssignment = String(
+      member?.Kaiser_User_Assignment ||
+        member?.kaiser_user_assignment ||
+        member?.Staff_Assigned ||
+        member?.staff_assigned ||
+        raw?.Kaiser_User_Assignment ||
+        raw?.Staff_Assigned ||
+        ''
+    ).trim();
     const caspioAuthDates = pickIlsMifCaspioAuthorizationDates(member);
     const signals = extractIdentitySignals(
       {
@@ -2543,6 +2558,7 @@ export function annotateIlsMifRowsWithCaspioMembers(
       county,
       calAimStatus,
       kaiserStatus,
+      kaiserUserAssignment,
       mediCalNum,
       authorizationStartT2038: caspioAuthDates.authorizationStartT2038,
       authorizationEndT2038: caspioAuthDates.authorizationEndT2038,
@@ -2609,6 +2625,7 @@ export function annotateIlsMifRowsWithCaspioMembers(
         caspioMatchedBy: '',
         caspioCalAIMStatus: '',
         caspioKaiserStatus: '',
+        caspioKaiserUserAssignment: '',
         caspioAuthorizationStartT2038: '',
         caspioAuthorizationEndT2038: '',
         needsAuthorizedUpdate: false,
@@ -2706,6 +2723,7 @@ export function annotateIlsMifRowsWithCaspioMembers(
       caspioMatchedBy: matchedBy,
       caspioCalAIMStatus: calAimStatus,
       caspioKaiserStatus: kaiserStatus,
+      caspioKaiserUserAssignment: match.kaiserUserAssignment,
       caspioAuthorizationStartT2038,
       caspioAuthorizationEndT2038,
       caspioOtherPlanExists: false,
@@ -3401,6 +3419,8 @@ export function mergeIlsMifSessionSnapshotIntoMasterRow(
     caspioMatchedBy: session.caspioMatchedBy || existing.caspioMatchedBy,
     caspioCalAIMStatus: session.caspioCalAIMStatus || existing.caspioCalAIMStatus || '',
     caspioKaiserStatus: session.caspioKaiserStatus || existing.caspioKaiserStatus || '',
+    caspioKaiserUserAssignment:
+      session.caspioKaiserUserAssignment || existing.caspioKaiserUserAssignment || '',
     markKaiserInactive: Boolean(session.markKaiserInactive || existing.markKaiserInactive),
     caspioOtherPlanExists: Boolean(session.caspioOtherPlanExists || existing.caspioOtherPlanExists),
     caspioOtherPlanMco: pickNonEmptyMifValue(
@@ -3455,6 +3475,7 @@ export function recoverIlsMifRowProvenance(
       caspioMatchedBy: row.caspioMatchedBy,
       caspioCalAIMStatus: row.caspioCalAIMStatus,
       caspioKaiserStatus: row.caspioKaiserStatus,
+      caspioKaiserUserAssignment: row.caspioKaiserUserAssignment,
       markKaiserInactive: Boolean(row.markKaiserInactive || richer.markKaiserInactive),
       caspioOtherPlanExists: Boolean(row.caspioOtherPlanExists),
       caspioOtherPlanMco: row.caspioOtherPlanMco || '',
@@ -4160,6 +4181,7 @@ export function buildIlsMifFirestoreMasterPayload(
     caspioMatchedBy: row.caspioMatchedBy || '',
     caspioCalAIMStatus: row.caspioCalAIMStatus || '',
     caspioKaiserStatus: row.caspioKaiserStatus || '',
+    caspioKaiserUserAssignment: row.caspioKaiserUserAssignment || '',
     caspioAuthorizationStartT2038: row.caspioAuthorizationStartT2038 || '',
     caspioAuthorizationEndT2038: row.caspioAuthorizationEndT2038 || '',
     markKaiserInactive: Boolean(row.markKaiserInactive),

@@ -45,6 +45,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   annotateIlsMifRowsWithCaspioMembers,
   annotateIlsMifRowsWithOtherPlanMembers,
   compareMifFileNamesByGeneratedDate,
@@ -333,6 +340,12 @@ export default function IlsMifConsolidatorPage() {
   } | null>(null);
   const [authDetailRow, setAuthDetailRow] = useState<IlsMifMasterRow | null>(null);
   const [pushingAuthRowId, setPushingAuthRowId] = useState('');
+  const [authPushDialogRow, setAuthPushDialogRow] = useState<IlsMifMasterRow | null>(null);
+  const [authPushAssignment, setAuthPushAssignment] = useState('');
+  const [staffAssignmentOptions, setStaffAssignmentOptions] = useState<
+    Array<{ id: string; name: string; email: string }>
+  >([]);
+  const [staffAssignmentLoading, setStaffAssignmentLoading] = useState(false);
   const [caspioLogRefreshKey, setCaspioLogRefreshKey] = useState(0);
   const [refreshingCaspioRowId, setRefreshingCaspioRowId] = useState('');
 
@@ -1891,32 +1904,74 @@ export default function IlsMifConsolidatorPage() {
     }
   };
 
-  /** Matched in Caspio, full MIF auth on file, and the MIF auth runs past what Caspio has. */
+  /** Pending members that still need CalAIM_Status → Authorized (newer MIF end or auth already on file). */
+  const needsAuthorizeStatusPush = (row: IlsMifMasterRow) =>
+    ilsMifRowNeedsAuthorizedUpdate(row) || ilsMifRowPendingAuthAlreadyOnFile(row);
+
+  /** Newer MIF auth to push, and/or Pending that should become Authorized (even when dates already match). */
   const canPushAuthToCaspio = (row: IlsMifMasterRow) =>
     hasCheckedCaspio &&
     Boolean(row.caspioExists) &&
     row.mergeStatus !== 'duplicate_in_batch' &&
     ilsMifRowHasT2038AuthForPush(row) &&
-    mifAuthorizationExtendsPastCaspio({
-      mifAuthorizationEnd: row.authorizationEndT2038,
-      caspioAuthorizationEnd: row.caspioAuthorizationEndT2038,
-    });
+    (needsAuthorizeStatusPush(row) ||
+      mifAuthorizationExtendsPastCaspio({
+        mifAuthorizationEnd: row.authorizationEndT2038,
+        caspioAuthorizationEnd: row.caspioAuthorizationEndT2038,
+      }));
 
-  const pushAuthFieldsToCaspio = async (row: IlsMifMasterRow) => {
+  const loadStaffAssignmentOptions = async () => {
+    if (staffAssignmentOptions.length || staffAssignmentLoading) return;
+    setStaffAssignmentLoading(true);
+    try {
+      const res = await fetch(
+        '/api/staff-members?includeFirebaseAdmins=true&includeCaspioStaff=false',
+        { cache: 'no-store', headers: await firebaseAuthHeaders() }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        staff?: Array<{ id?: string; name?: string; email?: string }>;
+      };
+      const options = (Array.isArray(data.staff) ? data.staff : [])
+        .map((s) => ({
+          id: String(s.id || s.email || s.name || '').trim(),
+          name: String(s.name || '').trim(),
+          email: String(s.email || '').trim(),
+        }))
+        .filter((s) => s.name && s.email)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setStaffAssignmentOptions(options);
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Could not load staff list',
+        description: 'Assign staff in Caspio manually, or retry Update Caspio.',
+      });
+    } finally {
+      setStaffAssignmentLoading(false);
+    }
+  };
+
+  const executePushAuthFieldsToCaspio = async (
+    row: IlsMifMasterRow,
+    options?: { setAuthorizedWhenPending?: boolean; kaiserUserAssignment?: string }
+  ) => {
     if (!user) {
       toast({ variant: 'destructive', title: 'Sign in required' });
       return;
     }
-    const ok = await appConfirm({
-      title: `Update ${row.memberLastName}, ${row.memberFirstName} in Caspio?`,
-      description:
-        `Authorization Number (T2038): ${row.authorizationNumberT2038}\n` +
-        `Authorization Start: ${row.authorizationStartT2038}\n` +
-        `Authorization End: ${row.authorizationEndT2038}\n\n` +
-        'CalAIM_Status and Kaiser_Status are not changed — update those in Caspio.',
-      confirmText: 'Update Caspio',
-    });
-    if (!ok) return;
+    const setAuthorizedWhenPending = Boolean(options?.setAuthorizedWhenPending);
+    const kaiserUserAssignment = String(
+      options?.kaiserUserAssignment || row.caspioKaiserUserAssignment || ''
+    ).trim();
+    if (setAuthorizedWhenPending && !kaiserUserAssignment) {
+      toast({
+        variant: 'destructive',
+        title: 'Staff assignment required',
+        description: 'Assign Kaiser_User_Assignment before setting CalAIM_Status to Authorized.',
+      });
+      return;
+    }
 
     setPushingAuthRowId(row.rowId);
     try {
@@ -1938,7 +1993,11 @@ export default function IlsMifConsolidatorPage() {
               authorizationStartT2038: row.authorizationStartT2038,
               authorizationEndT2038: row.authorizationEndT2038,
               caspioCalAIMStatus: row.caspioCalAIMStatus,
+              caspioKaiserStatus: row.caspioKaiserStatus,
+              caspioKaiserUserAssignment: row.caspioKaiserUserAssignment,
               sourceFileName: row.sourceFileName,
+              setAuthorizedWhenPending,
+              kaiserUserAssignment,
             },
           ],
         },
@@ -1946,28 +2005,76 @@ export default function IlsMifConsolidatorPage() {
       const updated = Array.isArray(body.updated) ? body.updated : [];
       const skipped = Array.isArray(body.skipped) ? body.skipped : [];
       const failed = Array.isArray(body.failed) ? body.failed : [];
+      const notifications = Array.isArray(body.notifications) ? body.notifications : [];
       const hit = updated.find((entry: any) => entry.rowId === row.rowId);
       if (hit) {
+        const notify = notifications.find((entry: any) => entry.rowId === row.rowId);
+        const authorizedBit = hit.calaimStatusUpdated
+          ? ` CalAIM_Status → Authorized.`
+          : '';
+        const kaiserBit = hit.kaiserStatusUpdated
+          ? ` Kaiser_Status → T2038 Received, doc collection${
+              hit.kaiserT2038ReceivedDate ? ` (${hit.kaiserT2038ReceivedDate})` : ''
+            }.`
+          : '';
+        const noteBit =
+          (hit.calaimStatusUpdated || hit.kaiserStatusUpdated) && hit.noteStatus === 'inserted'
+            ? ' Member note added.'
+            : (hit.calaimStatusUpdated || hit.kaiserStatusUpdated) && hit.noteStatus === 'failed'
+              ? ` Member note failed: ${hit.noteError || 'unknown error'}.`
+              : '';
+        const notifyBit = hit.calaimStatusUpdated
+          ? notify?.emailed
+            ? ` Emailed ${notify.email || kaiserUserAssignment}.`
+            : notify?.error
+              ? ` Email not sent: ${notify.error}.`
+              : kaiserUserAssignment
+                ? ` Assigned to ${kaiserUserAssignment}.`
+                : ''
+          : '';
         setRows((prev) =>
           prev.map((r) =>
             r.rowId === row.rowId
               ? {
                   ...r,
-                  statusNote: 'MIF auth # and dates pushed to Caspio — set CalAIM_Status / Kaiser_Status in Caspio, then Refresh Caspio.',
+                  caspioKaiserUserAssignment: kaiserUserAssignment || r.caspioKaiserUserAssignment,
+                  caspioCalAIMStatus: hit.calaimStatusUpdated
+                    ? 'Authorized'
+                    : r.caspioCalAIMStatus,
+                  caspioKaiserStatus: hit.kaiserStatusUpdated
+                    ? ILS_MIF_TARGET_T2038_RECEIVED_STATUS
+                    : r.caspioKaiserStatus,
+                  needsAuthorizedUpdate: hit.calaimStatusUpdated ? false : r.needsAuthorizedUpdate,
+                  needsT2038ReceivedUpdate: hit.kaiserStatusUpdated
+                    ? false
+                    : r.needsT2038ReceivedUpdate,
+                  statusNote: hit.calaimStatusUpdated
+                    ? `MIF auth pushed · CalAIM_Status Authorized · Kaiser T2038 Received · assigned ${
+                        kaiserUserAssignment || 'staff'
+                      }${hit.noteStatus === 'inserted' ? ' · member note added' : ''}`
+                    : hit.kaiserStatusUpdated
+                      ? `MIF auth pushed · Kaiser_Status → ${ILS_MIF_TARGET_T2038_RECEIVED_STATUS}`
+                      : 'MIF auth # and dates pushed to Caspio.',
                 }
               : r
           )
         );
         toast({
-          title: 'Caspio auth updated',
+          title: hit.calaimStatusUpdated ? 'Caspio authorized' : 'Caspio auth updated',
           description:
             `${hit.memberName}: ${hit.authorizationNumberT2038 ? `#${hit.authorizationNumberT2038} ` : ''}` +
-            `(${hit.authorizationStartT2038} – ${hit.authorizationEndT2038}). ` +
-            (hit.noteError ? `${hit.noteError}. ` : '') +
-            'Remember to set the status in Caspio.',
+            `(${hit.authorizationStartT2038} – ${hit.authorizationEndT2038}).` +
+            authorizedBit +
+            kaiserBit +
+            noteBit +
+            notifyBit +
+            (!hit.calaimStatusUpdated && !hit.kaiserStatusUpdated && hit.noteError
+              ? ` ${hit.noteError}.`
+              : ''),
           className: 'bg-green-100 text-green-900 border-green-200',
         });
-        // After a push, immediately re-pull this row from Caspio so local status/match state is current.
+        setAuthPushDialogRow(null);
+        setAuthPushAssignment('');
         await refreshMemberRowFromCaspio(row);
       } else {
         toast({
@@ -1992,6 +2099,31 @@ export default function IlsMifConsolidatorPage() {
       setPushingAuthRowId('');
       setCaspioLogRefreshKey((key) => key + 1);
     }
+  };
+
+  const pushAuthFieldsToCaspio = async (row: IlsMifMasterRow) => {
+    if (!user) {
+      toast({ variant: 'destructive', title: 'Sign in required' });
+      return;
+    }
+    if (needsAuthorizeStatusPush(row)) {
+      setAuthPushDialogRow(row);
+      setAuthPushAssignment(String(row.caspioKaiserUserAssignment || '').trim());
+      void loadStaffAssignmentOptions();
+      return;
+    }
+
+    const ok = await appConfirm({
+      title: `Update ${row.memberLastName}, ${row.memberFirstName} in Caspio?`,
+      description:
+        `Authorization Number (T2038): ${row.authorizationNumberT2038}\n` +
+        `Authorization Start: ${row.authorizationStartT2038}\n` +
+        `Authorization End: ${row.authorizationEndT2038}\n\n` +
+        'CalAIM_Status is not Pending needing Authorized — only auth # and dates will be updated.',
+      confirmText: 'Update Caspio',
+    });
+    if (!ok) return;
+    await executePushAuthFieldsToCaspio(row, { setAuthorizedWhenPending: false });
   };
 
   const refreshMemberRowFromCaspio = async (targetRow: IlsMifMasterRow) => {
@@ -5817,6 +5949,140 @@ export default function IlsMifConsolidatorPage() {
         pushingAuthRowId={pushingAuthRowId}
         pushAuthFieldsToCaspio={pushAuthFieldsToCaspio}
       />
+
+      <Dialog
+        open={Boolean(authPushDialogRow)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAuthPushDialogRow(null);
+            setAuthPushAssignment('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              Update Caspio
+              {authPushDialogRow
+                ? ` · ${authPushDialogRow.memberLastName}, ${authPushDialogRow.memberFirstName}`
+                : ''}
+            </DialogTitle>
+            <DialogDescription>
+              Push MIF auth # / dates, set CalAIM_Status Pending → Authorized, set Kaiser_Status to
+              T2038 Received, doc collection (with today&apos;s Kaiser_T2038_Received date), and
+              email assigned staff.
+            </DialogDescription>
+          </DialogHeader>
+          {authPushDialogRow ? (
+            <div className="space-y-4 text-sm">
+              <div className="rounded-md border bg-slate-50 px-3 py-2 space-y-1">
+                <div>
+                  Auth #: <span className="font-medium">{authPushDialogRow.authorizationNumberT2038 || '—'}</span>
+                </div>
+                <div>
+                  Dates:{' '}
+                  <span className="font-medium">
+                    {authPushDialogRow.authorizationStartT2038 || '—'} –{' '}
+                    {authPushDialogRow.authorizationEndT2038 || '—'}
+                  </span>
+                </div>
+                <div>
+                  Current CalAIM_Status:{' '}
+                  <span className="font-medium">{authPushDialogRow.caspioCalAIMStatus || 'Pending'}</span>
+                  {' → '}
+                  <span className="font-medium text-violet-800">Authorized</span>
+                </div>
+                <div>
+                  Kaiser_Status:{' '}
+                  <span className="font-medium">
+                    {authPushDialogRow.caspioKaiserStatus || 'T2038 Requested'}
+                  </span>
+                  {' → '}
+                  <span className="font-medium text-fuchsia-800">
+                    {ILS_MIF_TARGET_T2038_RECEIVED_STATUS}
+                  </span>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Kaiser_T2038_Received date will be set to today&apos;s push date.
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="mif-kaiser-assignment">Kaiser_User_Assignment</Label>
+                {authPushAssignment ? (
+                  <p className="text-xs text-emerald-800">
+                    Assigned: <span className="font-medium">{authPushAssignment}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-800 font-medium">
+                    No staff assigned — select staff before updating Caspio.
+                  </p>
+                )}
+                <Select
+                  value={authPushAssignment || undefined}
+                  onValueChange={(value) => setAuthPushAssignment(value)}
+                  disabled={staffAssignmentLoading || Boolean(pushingAuthRowId)}
+                >
+                  <SelectTrigger id="mif-kaiser-assignment">
+                    <SelectValue
+                      placeholder={
+                        staffAssignmentLoading ? 'Loading staff…' : 'Select assigned staff'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {authPushAssignment &&
+                    !staffAssignmentOptions.some((s) => s.name === authPushAssignment) ? (
+                      <SelectItem value={authPushAssignment}>
+                        {authPushAssignment} (from Caspio)
+                      </SelectItem>
+                    ) : null}
+                    {staffAssignmentOptions.map((staff) => (
+                      <SelectItem key={staff.id || staff.email} value={staff.name}>
+                        {staff.name}
+                        {staff.email ? ` · ${staff.email}` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(pushingAuthRowId)}
+              onClick={() => {
+                setAuthPushDialogRow(null);
+                setAuthPushAssignment('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-fuchsia-700 hover:bg-fuchsia-800"
+              disabled={
+                !authPushDialogRow ||
+                !authPushAssignment.trim() ||
+                Boolean(pushingAuthRowId)
+              }
+              onClick={() => {
+                if (!authPushDialogRow) return;
+                void executePushAuthFieldsToCaspio(authPushDialogRow, {
+                  setAuthorizedWhenPending: true,
+                  kaiserUserAssignment: authPushAssignment.trim(),
+                });
+              }}
+            >
+              {pushingAuthRowId && authPushDialogRow?.rowId === pushingAuthRowId ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Update Caspio · Authorize
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -138,8 +138,8 @@ export function AuthDetailDialog({
               </table>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Copy these MIF auth values into Caspio and set CalAIM_Status to Authorized there, so the assigned
-              staff are informed. Then use Refresh Caspio on the row to clear it from the update list.
+              Prefer Update Caspio: it pushes auth fields, sets CalAIM_Status Pending → Authorized when needed,
+              requires Kaiser_User_Assignment, and emails that staff. Then Refresh Caspio clears the update flag.
             </p>
           </div>
         ) : null}
@@ -156,7 +156,7 @@ export function AuthDetailDialog({
               }}
             >
               <Send className="mr-2 h-4 w-4" />
-              Update Caspio (auth # + dates)
+              Update Caspio
             </Button>
           ) : null}
           <Button type="button" variant="outline" onClick={() => setAuthDetailRow(null)}>

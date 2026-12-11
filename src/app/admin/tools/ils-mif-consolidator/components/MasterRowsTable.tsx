@@ -185,7 +185,12 @@ export function MasterRowsTable({
                             size="sm"
                             className="h-7 bg-fuchsia-700 px-2 text-white hover:bg-fuchsia-800 hover:text-white disabled:opacity-60"
                             disabled={Boolean(pushingAuthRowId) || isSaving || isMatching}
-                            title="Push MIF Authorization Number and Start/End dates (T2038) to Caspio — status is not changed"
+                            title={
+                              ilsMifRowNeedsAuthorizedUpdate(row) ||
+                              ilsMifRowPendingAuthAlreadyOnFile(row)
+                                ? 'Push MIF auth and set CalAIM_Status Pending → Authorized (requires Kaiser_User_Assignment)'
+                                : 'Push MIF Authorization Number and Start/End dates (T2038) to Caspio'
+                            }
                             onClick={() => void pushAuthFieldsToCaspio(row)}
                           >
                             {pushingAuthRowId === row.rowId ? (
@@ -196,13 +201,24 @@ export function MasterRowsTable({
                             Update Caspio
                           </Button>
                         ) : null}
-                        {hasCheckedCaspio && ilsMifRowNeedsAuthorizedUpdate(row) ? (
-                          <span
-                            className="inline-flex h-7 items-center rounded-md border border-violet-200 bg-violet-50 px-2 text-xs font-medium text-violet-900"
-                            title="Set Authorized manually in Caspio, then click Refresh Caspio"
-                          >
-                            Authorize in Caspio
-                          </span>
+                        {hasCheckedCaspio &&
+                        (ilsMifRowNeedsAuthorizedUpdate(row) ||
+                          ilsMifRowPendingAuthAlreadyOnFile(row)) ? (
+                          String(row.caspioKaiserUserAssignment || '').trim() ? (
+                            <span
+                              className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-900"
+                              title="Kaiser_User_Assignment on Caspio member"
+                            >
+                              Assigned: {String(row.caspioKaiserUserAssignment).trim()}
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex h-7 items-center rounded-md border border-amber-200 bg-amber-50 px-2 text-xs font-medium text-amber-900"
+                              title="Assign staff in Update Caspio before authorizing"
+                            >
+                              No staff assigned
+                            </span>
+                          )
                         ) : null}
                       </div>
                     </div>
@@ -591,13 +607,23 @@ export function MasterRowsTable({
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <div className="flex flex-nowrap items-center gap-1.5">
-                      {ilsMifRowNeedsAuthorizedUpdate(row) ? (
-                        <span
-                          className="inline-flex h-7 shrink-0 items-center rounded-md border border-violet-200 bg-violet-50 px-2 text-xs font-medium text-violet-900"
-                          title="Set Authorized manually in Caspio, then refresh Caspio for this member"
-                        >
-                          Authorize in Caspio
-                        </span>
+                      {ilsMifRowNeedsAuthorizedUpdate(row) ||
+                      ilsMifRowPendingAuthAlreadyOnFile(row) ? (
+                        String(row.caspioKaiserUserAssignment || '').trim() ? (
+                          <span
+                            className="inline-flex h-7 shrink-0 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-900"
+                            title="Kaiser_User_Assignment on Caspio member"
+                          >
+                            Assigned: {String(row.caspioKaiserUserAssignment).trim()}
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-2 text-xs font-medium text-amber-900"
+                            title="Assign staff in Update Caspio before authorizing"
+                          >
+                            No staff assigned
+                          </span>
+                        )
                       ) : null}
                       <Button
                         type="button"

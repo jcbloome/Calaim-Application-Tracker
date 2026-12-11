@@ -29,6 +29,8 @@ export type IlsMifCaspioAuthorizePushMemberInput = Pick<
   | 'authorizationStartT2038'
   | 'authorizationEndT2038'
   | 'caspioCalAIMStatus'
+  | 'caspioKaiserStatus'
+  | 'caspioKaiserUserAssignment'
   | 'referringOrganization'
   | 'careManagerName'
   | 'careManagerPhone'
@@ -37,7 +39,12 @@ export type IlsMifCaspioAuthorizePushMemberInput = Pick<
   | 'dateOfReferralAuthorizationDecision'
   | 'extraAdminNotes'
   | 'sourceFileName'
->;
+> & {
+  /** When true, also set CalAIM_Status Pending → Authorized (requires Kaiser_User_Assignment). */
+  setAuthorizedWhenPending?: boolean;
+  /** Staff display name written to Caspio Kaiser_User_Assignment. */
+  kaiserUserAssignment?: string;
+};
 
 export type IlsMifCaspioAuthorizePushResultRow = {
   rowId: string;
@@ -53,7 +60,20 @@ export type IlsMifCaspioAuthorizePushResultRow = {
   previousAuthorizationNumberT2038?: string;
   previousAuthorizationStartT2038?: string;
   previousAuthorizationEndT2038?: string;
+  previousCalAimStatus?: string;
+  calaimStatusUpdated?: boolean;
+  previousKaiserStatus?: string;
+  kaiserStatusUpdated?: boolean;
+  kaiserT2038ReceivedDate?: string;
+  kaiserUserAssignment?: string;
+  assignmentUpdated?: boolean;
 };
+
+/** Preferred Caspio date field for when T2038 was received (also mirrors Kaiser_T2038_Received). */
+const KAISER_T2038_RECEIVED_DATE_FIELDS = [
+  'Kaiser_T2038_Received_Date',
+  'Kaiser_T2038_Received',
+] as const;
 
 export type IlsMifCaspioAuthorizePushOutcome = {
   authorized: IlsMifCaspioAuthorizePushResultRow[];
@@ -444,7 +464,8 @@ export async function resolveIlsMifCaspioAuthFieldNames(
 
 /**
  * Write MIF T2038 auth number + start/end dates onto the Caspio member.
- * Never changes CalAIM_Status or Kaiser_Status — staff set those in Caspio so assigned staff are informed.
+ * When `setAuthorizedWhenPending` is set, also moves CalAIM_Status Pending → Authorized
+ * and writes Kaiser_User_Assignment (required for that path).
  */
 export async function pushIlsMifAuthFieldsToCaspio(params: {
   baseUrl: string;
@@ -453,7 +474,8 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
 }): Promise<IlsMifCaspioAuthorizePushOutcome> {
   const outcome: IlsMifCaspioAuthorizePushOutcome = { authorized: [], skipped: [], failed: [] };
   const fieldNames = await resolveIlsMifCaspioAuthFieldNames(params.baseUrl, params.token);
-  if (!fieldNames.start && !fieldNames.end && !fieldNames.number) {
+  const anyAuthorizeOnly = params.members.some((m) => Boolean(m.setAuthorizedWhenPending));
+  if (!fieldNames.start && !fieldNames.end && !fieldNames.number && !anyAuthorizeOnly) {
     for (const member of params.members) {
       outcome.failed.push({
         rowId: clean(member.rowId),
@@ -470,6 +492,19 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
       `${clean(member.memberLastName)}, ${clean(member.memberFirstName)}`.replace(/^,\s*/, '') ||
       rowId ||
       'Member';
+    const setAuthorizedWhenPending = Boolean(member.setAuthorizedWhenPending);
+    const kaiserUserAssignment = clean(
+      member.kaiserUserAssignment || member.caspioKaiserUserAssignment
+    );
+
+    if (setAuthorizedWhenPending && !kaiserUserAssignment) {
+      outcome.skipped.push({
+        rowId,
+        memberName,
+        reason: 'Kaiser_User_Assignment required before setting CalAIM_Status to Authorized',
+      });
+      continue;
+    }
 
     const validationError = validateIlsMifCaspioAuthorizePushMember(member);
     if (validationError) {
@@ -478,7 +513,17 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
     }
 
     try {
-      const extraSelect = ['PK_ID', 'Client_ID2', fieldNames.number, fieldNames.start, fieldNames.end]
+      const extraSelect = [
+        'PK_ID',
+        'Client_ID2',
+        'CalAIM_Status',
+        'Kaiser_Status',
+        'Kaiser_User_Assignment',
+        ...KAISER_T2038_RECEIVED_DATE_FIELDS,
+        fieldNames.number,
+        fieldNames.start,
+        fieldNames.end,
+      ]
         .filter(Boolean)
         .join(',');
       const caspioRow = await findCaspioMemberForIlsMifPush(params.baseUrl, params.token, member, extraSelect);
@@ -491,18 +536,87 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
       const authStart = toCaspioMmDdYyyy(member.authorizationStartT2038);
       const authEnd = toCaspioMmDdYyyy(member.authorizationEndT2038);
       const payload: Record<string, string> = {};
-      if (fieldNames.number && authNumber) payload[fieldNames.number] = authNumber;
-      if (fieldNames.start && authStart) payload[fieldNames.start] = authStart;
-      if (fieldNames.end && authEnd) payload[fieldNames.end] = authEnd;
 
       const caspioEnd = fieldNames.end ? toCaspioMmDdYyyy(caspioRow[fieldNames.end]) : '';
       const caspioEndMs = Date.parse(caspioEnd);
       const mifEndMs = Date.parse(authEnd);
-      if (Number.isFinite(caspioEndMs) && Number.isFinite(mifEndMs) && caspioEndMs > mifEndMs) {
+      const caspioHasLaterEnd =
+        Number.isFinite(caspioEndMs) && Number.isFinite(mifEndMs) && caspioEndMs > mifEndMs;
+
+      if (caspioHasLaterEnd && !setAuthorizedWhenPending) {
         outcome.skipped.push({
           rowId,
           memberName,
           reason: `Caspio already has a later auth end (${caspioEnd})`,
+        });
+        continue;
+      }
+
+      if (!caspioHasLaterEnd) {
+        if (fieldNames.number && authNumber) payload[fieldNames.number] = authNumber;
+        if (fieldNames.start && authStart) payload[fieldNames.start] = authStart;
+        if (fieldNames.end && authEnd) payload[fieldNames.end] = authEnd;
+      }
+
+      const previousCalAimStatus = clean(
+        caspioRow.CalAIM_Status || caspioRow.calaim_status || member.caspioCalAIMStatus
+      );
+      let calaimStatusUpdated = false;
+      if (setAuthorizedWhenPending) {
+        if (isIlsMifCaspioAuthorizedStatus(previousCalAimStatus)) {
+          // Auth dates / assignment can still update; status already Authorized.
+        } else if (previousCalAimStatus && !isIlsMifCaspioPendingStatus(previousCalAimStatus)) {
+          outcome.skipped.push({
+            rowId,
+            memberName,
+            reason: `Caspio CalAIM_Status is "${previousCalAimStatus}", not Pending`,
+          });
+          continue;
+        } else {
+          payload.CalAIM_Status = 'Authorized';
+          calaimStatusUpdated = true;
+        }
+      }
+
+      const previousKaiserStatus = clean(
+        caspioRow.Kaiser_Status || caspioRow.kaiserStatus || member.caspioKaiserStatus
+      );
+      let kaiserStatusUpdated = false;
+      let kaiserT2038ReceivedDate = '';
+      // Authorize path: always stamp Received. Auth-only path: only when still T2038 Requested.
+      const shouldSetT2038Received =
+        !isIlsMifT2038ReceivedStatus(previousKaiserStatus) &&
+        (setAuthorizedWhenPending || isIlsMifT2038RequestedStatus(previousKaiserStatus));
+      if (shouldSetT2038Received) {
+        payload.Kaiser_Status = ILS_MIF_TARGET_T2038_RECEIVED_STATUS;
+        kaiserT2038ReceivedDate = toCaspioMmDdYyyy(new Date().toISOString().slice(0, 10));
+        for (const fieldName of KAISER_T2038_RECEIVED_DATE_FIELDS) {
+          payload[fieldName] = kaiserT2038ReceivedDate;
+        }
+        kaiserStatusUpdated = true;
+      }
+
+      const previousAssignment = clean(
+        caspioRow.Kaiser_User_Assignment ||
+          caspioRow.kaiser_user_assignment ||
+          member.caspioKaiserUserAssignment
+      );
+      let assignmentUpdated = false;
+      if (kaiserUserAssignment && kaiserUserAssignment !== previousAssignment) {
+        payload.Kaiser_User_Assignment = kaiserUserAssignment;
+        assignmentUpdated = true;
+      } else if (kaiserUserAssignment && setAuthorizedWhenPending && !previousAssignment) {
+        payload.Kaiser_User_Assignment = kaiserUserAssignment;
+        assignmentUpdated = true;
+      }
+
+      if (!Object.keys(payload).length) {
+        outcome.skipped.push({
+          rowId,
+          memberName,
+          reason: caspioHasLaterEnd
+            ? `Caspio already has a later auth end (${caspioEnd}) and no status/assignment change to apply`
+            : 'No Caspio fields to update',
         });
         continue;
       }
@@ -535,18 +649,75 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
         continue;
       }
 
+      const clientId2 = clean(
+        caspioRow.Client_ID2 || caspioRow.client_ID2 || resolveIlsMifCaspioClientId2(member)
+      );
+      const pushedAuthNumber = !caspioHasLaterEnd && fieldNames.number ? authNumber : '';
+      const pushedAuthStart = !caspioHasLaterEnd && fieldNames.start ? authStart : '';
+      const pushedAuthEnd = !caspioHasLaterEnd && fieldNames.end ? authEnd : '';
+      const resolvedAssignment = kaiserUserAssignment || previousAssignment;
+
+      let noteStatus: IlsMifCaspioAuthorizePushResultRow['noteStatus'] = 'skipped';
+      let noteError: string | undefined =
+        fieldNames.number || setAuthorizedWhenPending
+          ? undefined
+          : 'Caspio has no T2038 auth number field — number not pushed';
+
+      if ((calaimStatusUpdated || kaiserStatusUpdated) && clientId2) {
+        const noteLines = [
+          calaimStatusUpdated
+            ? `CalAIM_Status switched from ${previousCalAimStatus || 'Pending'} to Authorized (ILS MIF Consolidator).`
+            : '',
+          kaiserStatusUpdated
+            ? `Kaiser_Status switched from ${previousKaiserStatus || 'T2038 Requested'} to ${ILS_MIF_TARGET_T2038_RECEIVED_STATUS}.`
+            : '',
+          kaiserT2038ReceivedDate
+            ? `Kaiser_T2038_Received_Date: ${kaiserT2038ReceivedDate}`
+            : '',
+          pushedAuthNumber ? `Authorization Number (T2038): ${pushedAuthNumber}` : '',
+          pushedAuthStart || pushedAuthEnd
+            ? `Authorization dates: ${pushedAuthStart || '—'} – ${pushedAuthEnd || '—'}`
+            : '',
+          resolvedAssignment ? `Kaiser_User_Assignment: ${resolvedAssignment}` : '',
+          clean(member.sourceFileName) ? `Source MIF: ${clean(member.sourceFileName)}` : '',
+        ].filter(Boolean);
+        const noteResult = await appendCaspioClientNote({
+          clientId2,
+          comments: noteLines.join('\n'),
+          assignedStaffName: resolvedAssignment || null,
+          sourceTag: 'ILS MIF Consolidator',
+        });
+        if (noteResult.reason === 'inserted') {
+          noteStatus = 'inserted';
+          noteError = undefined;
+        } else if (noteResult.success && noteResult.skipped) {
+          noteStatus = 'skipped';
+        } else {
+          noteStatus = 'failed';
+          noteError = noteResult.error || 'Failed to append status-change member note';
+        }
+      }
+
       outcome.authorized.push({
         rowId,
         memberName,
-        clientId2: clean(caspioRow.Client_ID2 || caspioRow.client_ID2 || resolveIlsMifCaspioClientId2(member)),
-        authorizationNumberT2038: fieldNames.number ? authNumber : '',
-        authorizationStartT2038: fieldNames.start ? authStart : '',
-        authorizationEndT2038: fieldNames.end ? authEnd : '',
+        clientId2,
+        authorizationNumberT2038: pushedAuthNumber,
+        authorizationStartT2038: pushedAuthStart,
+        authorizationEndT2038: pushedAuthEnd,
         caspioPkId: pkId || undefined,
+        noteStatus,
+        noteError,
         previousAuthorizationNumberT2038: fieldNames.number ? clean(caspioRow[fieldNames.number]) : '',
         previousAuthorizationStartT2038: fieldNames.start ? toCaspioMmDdYyyy(caspioRow[fieldNames.start]) : '',
         previousAuthorizationEndT2038: caspioEnd,
-        ...(fieldNames.number ? {} : { noteError: 'Caspio has no T2038 auth number field — number not pushed' }),
+        previousCalAimStatus,
+        calaimStatusUpdated,
+        previousKaiserStatus,
+        kaiserStatusUpdated,
+        kaiserT2038ReceivedDate,
+        kaiserUserAssignment: resolvedAssignment,
+        assignmentUpdated,
       });
     } catch (error: any) {
       outcome.failed.push({ rowId, memberName, reason: String(error?.message || 'Unexpected error') });
@@ -576,6 +747,7 @@ export type IlsMifCaspioT2038StatusPushResultRow = {
   clientId2: string;
   previousKaiserStatus: string;
   kaiserStatus: string;
+  kaiserT2038ReceivedDate?: string;
   caspioPkId?: string;
 };
 
@@ -657,7 +829,13 @@ export async function pushIlsMifT2038RequestedToReceivedInCaspio(params: {
         continue;
       }
 
-      const payload = { Kaiser_Status: ILS_MIF_TARGET_T2038_RECEIVED_STATUS };
+      const kaiserT2038ReceivedDate = toCaspioMmDdYyyy(new Date().toISOString().slice(0, 10));
+      const payload: Record<string, string> = {
+        Kaiser_Status: ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
+      };
+      for (const fieldName of KAISER_T2038_RECEIVED_DATE_FIELDS) {
+        payload[fieldName] = kaiserT2038ReceivedDate;
+      }
       const url = `${params.baseUrl}/tables/${ILS_MIF_CASPIO_MEMBERS_TABLE}/records?q.where=${encodeURIComponent(updateWhere)}`;
       const response = await fetch(url, {
         method: 'PUT',
@@ -686,6 +864,7 @@ export async function pushIlsMifT2038RequestedToReceivedInCaspio(params: {
         clientId2,
         previousKaiserStatus,
         kaiserStatus: ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
+        kaiserT2038ReceivedDate,
         caspioPkId: pkId || undefined,
       });
     } catch (error: any) {
