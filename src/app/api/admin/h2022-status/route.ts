@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCaspioCredentialsFromEnv, getCaspioToken, fetchCaspioRecords } from '@/lib/caspio-api-utils';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { isKaiserInactiveStatus } from '@/lib/batch-eligibility';
 import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
 
 export const runtime = 'nodejs';
@@ -536,11 +537,13 @@ const normalizeKaiserStatusToken = (status: unknown) =>
 
 /**
  * Kaiser_Status values that should never appear on the RCFE / no-H2022 lookup
- * (early outreach or R&B stage — not facility H2022 date work).
+ * (inactive, on hold, early outreach, or R&B stage — not facility H2022 date work).
  */
 function isRcfeLookupExcludedKaiserStatus(status: unknown) {
+  if (isKaiserInactiveStatus(status)) return true;
   const raw = normalizeKaiserStatusToken(status);
   if (!raw) return false;
+  if (raw.includes('on hold')) return true;
   if (raw.includes('t2038') && raw.includes('received') && raw.includes('first contact')) return true;
   if (raw.includes('t2038') && raw.includes('received') && raw.includes('unreachable')) return true;
   if (raw.includes('requested') && (raw.includes('r and b') || /\brb\b/.test(raw))) {

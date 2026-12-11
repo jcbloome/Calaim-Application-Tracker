@@ -121,10 +121,13 @@ const isT2038ReceivedDocCollectionStatus = (status: unknown) => {
   return raw.includes('t2038') && raw.includes('received') && raw.includes('doc collection');
 };
 
-/** Never show on RCFE lookup — early outreach / R&B stages, not H2022 RCFE work. */
+/** Never show on RCFE lookup — inactive, on hold, early outreach, or R&B stages. */
 const isRcfeLookupExcludedKaiserStatus = (status: unknown) => {
+  if (isKaiserInactiveStatus(status)) return true;
   const raw = normalizeKaiserStatusToken(status);
   if (!raw) return false;
+  // On-Hold / On Hold / Authorized on hold
+  if (raw.includes('on hold')) return true;
   // T2038 received, Need(s) First Contact
   if (raw.includes('t2038') && raw.includes('received') && raw.includes('first contact')) return true;
   // T2038 received, Unreachable
@@ -1370,12 +1373,14 @@ export default function H2022ClaimCheckerPage() {
             authorization start/end <span className="font-medium text-foreground">or</span> have no real{' '}
             <span className="font-mono">RCFE_Name</span> yet (facility not registered) — even when H2022 dates
             already exist. Always excludes Kaiser Status{' '}
+            <span className="font-medium text-foreground">Inactive</span> /{' '}
+            <span className="font-medium text-foreground">Non-active</span>,{' '}
+            <span className="font-medium text-foreground">On-Hold</span>,{' '}
             <span className="font-medium text-foreground">T2038 received, Need First Contact</span>,{' '}
             <span className="font-medium text-foreground">T2038 received, Unreachable</span>, and{' '}
             <span className="font-medium text-foreground">R&amp;B Requested</span>. List is cached in Firestore;
             use <span className="font-medium text-foreground">Refresh Caspio list</span> only when you need a
             fresh pull. Default Kaiser Status filter also hides{' '}
-            <span className="font-medium text-foreground">Non-active</span> and{' '}
             <span className="font-medium text-foreground">T2038 Received, doc collection</span>.
           </CardDescription>
         </CardHeader>
