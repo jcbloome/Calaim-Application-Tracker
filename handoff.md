@@ -17,9 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **H2022 Status — RCFE lookup excludes early Kaiser statuses:** Lookup never includes Kaiser_Status **T2038 received, Need First Contact**, **T2038 received, Unreachable**, or **R&B Requested** (hard exclude, not only default filter). Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
-
-- **H2022 Status — member search + blank-RCFE H2022 (Burma Taylor):** Auth Dates and RCFE lookup both have **Search member** (name/MRN/Client ID). RCFE lookup now includes Authorized/H2022 with **no real RCFE_Name** even when H2022 dates already exist (previously required missing dates only — e.g. Burma Taylor). Caspio pull uses one Kaiser Authorized|H2022 query. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
+- **Commit `bc8f7ef0` — H2022 RCFE lookup member search, blank RCFE, Kaiser excludes:** Auth Dates and RCFE lookup **Search member**. Includes Authorized/H2022 with no RCFE_Name even when dates exist (Burma Taylor). Hard-excludes Kaiser_Status **T2038 received, Need First Contact**, **T2038 received, Unreachable**, **R&B Requested**. Files: `h2022-status/route.ts`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **Commit `ac3913ef` — MIF Consolidator authorize email Open member record link:** Staff/claims emails used fallback host `calaimtracker.com` (dead). Now builds absolute Member 360 links via `resolveAppPathUrl` → `https://connectcalaim.com/admin/members/{clientId2}`. Files: `push-auth-fields/route.ts`, `handoff.md`.
 
