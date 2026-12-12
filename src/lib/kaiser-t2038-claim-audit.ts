@@ -16,11 +16,15 @@ export const KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION =
 /** Append-only staff/system activity for the claim-audit page (push, dispositions, etc.). */
 export const KAISER_T2038_CLAIM_AUDIT_ACTIVITY_COLLECTION = 'kaiser_t2038_claim_audit_activity';
 
+/** Append-only global log of every Connections Claim Submission push (for SDS batch selection). */
+export const KAISER_T2038_CLAIMS_PUSHED_LOG_COLLECTION = 'kaiser_t2038_claims_pushed_log';
+
 export type ClaimAuditActivityAction =
   | 'marked_claimable'
   | 'marked_no_claim'
   | 'cleared'
-  | 'claim_pushed';
+  | 'claim_pushed'
+  | 'claim_repush_override';
 
 export type ClaimAuditActivityEntry = {
   id: string;
@@ -34,6 +38,25 @@ export type ClaimAuditActivityEntry = {
   actorUid: string;
   createdAt: string;
   meta?: Record<string, string>;
+};
+
+/** One successful Caspio insert from the T2038 claim-audit tool. */
+export type ClaimPushedLogEntry = {
+  id: string;
+  clientId2: string;
+  monthKey: string;
+  memberName: string;
+  monthLabel: string;
+  caspioPushedAt: string;
+  caspioClaimPkId: string;
+  caspioDateOfService: string;
+  table: string;
+  actorName: string;
+  actorEmail: string;
+  actorUid: string;
+  /** True when staff explicitly overrode the already-pushed lock. */
+  wasRepushOverride: boolean;
+  repushOverrideReason: string;
 };
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -105,14 +128,36 @@ function claimMrnKey(raw: Record<string, unknown> | undefined): string {
   return normalizeMrnKey(pickFirst(raw.MCP_CIN, raw.Kaiser_MRN, raw.Member_MRN, raw.MRN));
 }
 
+function claimRecordPk(raw: Record<string, unknown> | undefined): string {
+  if (!raw) return '';
+  return clean(raw.PK_ID || raw.Record_ID || raw.ID || raw.Claim_Number || raw.pkId);
+}
+
 function dedupeSubmittedClaims(claims: SubmittedClaimRow[]): SubmittedClaimRow[] {
   const byKey = new Map<string, SubmittedClaimRow>();
   for (const claim of claims) {
-    const pk = clean(claim.raw?.PK_ID);
-    const key =
-      pk ||
-      `${claim.clientId2}|${claim.dateOfServiceIso}|${normalize(claim.clientLast)}|${normalize(claim.clientFirst)}|${claim.submitted ? '1' : '0'}`;
-    if (!byKey.has(key)) byKey.set(key, claim);
+    const pk = claimRecordPk(claim.raw);
+    // Prefer Caspio row identity — dual Client_ID2 / name indexes create duplicate objects
+    // for the same row (Daniel Shannon blank Claim_Status was counting 14 instead of 7).
+    const key = pk
+      ? `pk:${pk}`
+      : `${normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2)}|${claim.dateOfServiceIso}|${normalize(claim.clientLast)}|${normalize(claim.clientFirst)}|${claim.submitted ? '1' : '0'}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, claim);
+      continue;
+    }
+    // Prefer the copy that still has a real Client_ID2 over name:/mrn: placeholders.
+    const existingId = normalizeClientId2Key(existing.clientId2) || clean(existing.clientId2);
+    const nextId = normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2);
+    if (
+      nextId &&
+      !nextId.startsWith('name:') &&
+      !nextId.startsWith('mrn:') &&
+      (existingId.startsWith('name:') || existingId.startsWith('mrn:') || !existingId)
+    ) {
+      byKey.set(key, claim);
+    }
   }
   return Array.from(byKey.values());
 }
@@ -210,6 +255,8 @@ export type KaiserT2038ClaimAuditRow = {
   memberName: string;
   /** Kaiser MRN (falls back to MCP_CIN / Medi-Cal) — may be blank on older saved runs. */
   mrn?: string;
+  /** Member DOB when available from CalAIM_tbl_Members (US format). */
+  birthdate?: string;
   calaimStatus: string;
   kaiserStatus: string;
   authorizationNumber: string;
@@ -334,6 +381,35 @@ export async function appendClaimAuditActivity(
   }
 }
 
+/** Append one row to the global Caspio-pushed claims log (SDS selection source of truth). */
+export async function appendClaimPushedLog(
+  adminDb: { collection: (name: string) => { add: (data: Record<string, unknown>) => Promise<unknown> } },
+  entry: Omit<ClaimPushedLogEntry, 'id'>
+): Promise<void> {
+  try {
+    await adminDb.collection(KAISER_T2038_CLAIMS_PUSHED_LOG_COLLECTION).add({
+      clientId2: entry.clientId2,
+      monthKey: entry.monthKey,
+      memberName: entry.memberName || '',
+      monthLabel: entry.monthLabel || '',
+      caspioPushedAt: entry.caspioPushedAt,
+      caspioClaimPkId: entry.caspioClaimPkId || '',
+      caspioDateOfService: entry.caspioDateOfService || '',
+      table: entry.table || '',
+      actorName: entry.actorName || '',
+      actorEmail: entry.actorEmail || '',
+      actorUid: entry.actorUid || '',
+      wasRepushOverride: Boolean(entry.wasRepushOverride),
+      repushOverrideReason: entry.repushOverrideReason || '',
+    });
+  } catch (err) {
+    console.warn(
+      '[kaiser-t2038-claim-audit] pushed-claims log write failed:',
+      String((err as { message?: string })?.message || err)
+    );
+  }
+}
+
 export function monthKeyFromDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
@@ -399,6 +475,13 @@ export function isClaimServiceDateField(field: string): boolean {
   return nk === 'dos' || nk.includes('service');
 }
 
+const PRIMARY_CLAIM_DOS_FIELDS = [
+  'Date_of_Service',
+  'Date_Of_Service',
+  'Date_0f_Service',
+  'DOS',
+] as const;
+
 export function collectServiceDatesFromClaimRow(row: Record<string, unknown>): Date[] {
   const collect = (fields: string[]) => {
     const dates: Date[] = [];
@@ -413,6 +496,10 @@ export function collectServiceDatesFromClaimRow(row: Record<string, unknown>): D
     }
     return dates;
   };
+  // PMPM T2038 rows are one claim = one Date_of_Service. Prefer primary DOS fields so
+  // Days_of_Service_Last* / First* do not explode one Caspio row into many audit rows.
+  const primary = collect([...PRIMARY_CLAIM_DOS_FIELDS]);
+  if (primary.length) return primary;
   const serviceDates = collect(Object.keys(row || {}).filter(isClaimServiceDateField));
   if (serviceDates.length) return serviceDates;
   // Claim_Date is the submission date, not DOS — only a fallback for rows with no service date.
@@ -583,6 +670,17 @@ export function mapKaiserMemberForClaimAudit(
       rawMember.MCP_CIN,
       rawMember.MediCal_Number
     ),
+    birthdate: formatUsDate(
+      parseDateOnly(
+        pickFirst(
+          rawMember.Birth_Date,
+          rawMember.Senior_DOB,
+          rawMember.Client_Birthdate,
+          rawMember.DOB,
+          rawMember.memberDob
+        )
+      )
+    ),
     authorizationNumber: pickFirst(
       rawMember.Authorization_Number_T2038,
       rawMember.Authorization_Number_T038
@@ -622,20 +720,23 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
   const seen = new Set<string>();
   const claimsByMrn = new Map<string, SubmittedClaimRow[]>();
   const claimsByName = new Map<string, SubmittedClaimRow[]>();
-  for (const list of opts.claimsByClient.values()) {
-    for (const claim of list) {
-      const mrnKey = claimMrnKey(claim.raw);
-      if (mrnKey) {
-        const bucket = claimsByMrn.get(mrnKey) || [];
-        bucket.push(claim);
-        claimsByMrn.set(mrnKey, bucket);
-      }
-      const nameKey = claimNameKey(claim.clientFirst, claim.clientLast);
-      if (nameKey) {
-        const bucket = claimsByName.get(nameKey) || [];
-        bucket.push(claim);
-        claimsByName.set(nameKey, bucket);
-      }
+  // claimsByClient dual-indexes each Caspio row under Client_ID2 and name: — walk unique
+  // claim objects (by PK / DOS fingerprint) so MRN/name buckets are not pre-doubled.
+  const uniqueIndexedClaims = dedupeSubmittedClaims(
+    Array.from(opts.claimsByClient.values()).flat()
+  );
+  for (const claim of uniqueIndexedClaims) {
+    const mrnKey = claimMrnKey(claim.raw);
+    if (mrnKey) {
+      const bucket = claimsByMrn.get(mrnKey) || [];
+      bucket.push(claim);
+      claimsByMrn.set(mrnKey, bucket);
+    }
+    const nameKey = claimNameKey(claim.clientFirst, claim.clientLast);
+    if (nameKey) {
+      const bucket = claimsByName.get(nameKey) || [];
+      bucket.push(claim);
+      claimsByName.set(nameKey, bucket);
     }
   }
 
@@ -828,11 +929,32 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       const prefix = `${base.clientId2}__`;
       if (!key.startsWith(prefix)) continue;
       const monthKey = key.slice(prefix.length);
-      if (monthKey) pushedMonthKeys.add(monthKey);
+      if (!monthKey) continue;
+      pushedMonthKeys.add(monthKey);
       const d =
         parseClaimServiceDate(justification?.caspioDateOfService) ||
         parseClaimServiceDate(justification?.updatedAt);
       if (d && (!lastClaimDateObj || d.getTime() > lastClaimDateObj.getTime())) lastClaimDateObj = d;
+      // Ensure pushed months appear in the grid so claimable-for-preview can list them
+      // until Claim_Status is set (submitted claimDates → status claimed).
+      if (!months.some((month) => month.monthKey === monthKey)) {
+        const claimDates = claimsByMonth.get(monthKey) || [];
+        months.push({
+          monthKey,
+          label: formatMonthLabel(monthKey),
+          status: claimDates.length > 0 ? 'claimed' : 'claimable',
+          claimDates,
+          unsubmittedDates: unsubmittedByMonth.get(monthKey) || [],
+          justificationReason: justification?.reason || DEFAULT_NOTES_CLAIMABLE_REASON,
+          justifiedBy: justification?.justifiedBy || '',
+          justifiedAt: justification?.updatedAt || '',
+          noteEvidence: 'unknown',
+          noteCount: 0,
+          caspioPushedAt: justification?.caspioPushedAt || '',
+          caspioClaimPkId: justification?.caspioClaimPkId || '',
+          caspioDateOfService: justification?.caspioDateOfService || '',
+        });
+      }
     }
     for (const month of months) {
       if (clean(month.caspioPushedAt)) pushedMonthKeys.add(month.monthKey);
@@ -907,7 +1029,14 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       ...counts,
       months,
       submittedClaims,
-      unsubmittedClaimCount: unsubmittedClaims.length,
+      unsubmittedClaimCount: (() => {
+        const uniqueDates = unsubmittedClaims
+          .map((claim) => claim.dateOfService)
+          .filter((value, i, all) => Boolean(value) && all.indexOf(value) === i);
+        // Count unique DOS (Caspio blank-status rows are one DOS each). Falls back to
+        // claim objects only when DOS could not be parsed.
+        return uniqueDates.length || unsubmittedClaims.length;
+      })(),
       unsubmittedClaimDates: unsubmittedClaims
         .map((claim) => claim.dateOfService)
         .filter((value, i, all) => Boolean(value) && all.indexOf(value) === i),
@@ -926,9 +1055,19 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
   return rows;
 }
 
-/** Unpushed claimable months only — Connections-pushed months stay labeled claimable but leave the queue. */
+/** Unpushed claimable months only — Connections-pushed months stay labeled claimable but leave the push queue. */
 export function isUnpushedClaimableMonth(month: ClaimMonthCell): boolean {
   return month.status === 'claimable' && !clean(month.caspioPushedAt);
+}
+
+/**
+ * Pushed to Caspio (or inventory blank Claim_Status) and not yet submitted.
+ * Leaves the claimable-for-preview queue once Claim_Status is any non-blank value (month → claimed).
+ */
+export function isPushedAwaitingClaimStatusMonth(month: ClaimMonthCell): boolean {
+  if (month.status === 'claimed') return false;
+  if (clean(month.caspioPushedAt)) return true;
+  return Array.isArray(month.unsubmittedDates) && month.unsubmittedDates.some((d) => clean(d));
 }
 
 function monthCountsFromCells(months: ClaimMonthCell[], noClaimsYet: boolean) {
@@ -1346,8 +1485,35 @@ export function compactAuditRowForStorage(row: KaiserT2038ClaimAuditRow) {
 }
 
 /**
- * Fill last-DOS / future-claim-due fields on older saved audit rows that predate those properties.
+ * Saved audit rows may have doubled unsubmittedClaimCount (Client_ID2 + name indexes).
+ * Prefer unique DOS dates (and month.unsubmittedDates) so UI matches Caspio row counts.
  */
+export function normalizeUnsubmittedClaimCounts(
+  row: KaiserT2038ClaimAuditRow
+): KaiserT2038ClaimAuditRow {
+  const dates = new Set<string>();
+  for (const dos of row.unsubmittedClaimDates || []) {
+    const value = clean(dos);
+    if (value) dates.add(value);
+  }
+  for (const month of row.months || []) {
+    for (const dos of month.unsubmittedDates || []) {
+      const value = clean(dos);
+      if (value) dates.add(value);
+    }
+  }
+  const uniqueDates = Array.from(dates);
+  if (!uniqueDates.length) return row;
+  const prior = Number(row.unsubmittedClaimCount || 0);
+  // Only shrink inflated counts (e.g. 14 → 7). Never invent zeros when dates exist.
+  if (prior > 0 && uniqueDates.length >= prior) return { ...row, unsubmittedClaimDates: uniqueDates };
+  return {
+    ...row,
+    unsubmittedClaimCount: uniqueDates.length,
+    unsubmittedClaimDates: uniqueDates,
+  };
+}
+
 /**
  * Recompute last-DOS / next-claim-due from submitted claims + Connections pushes on month cells.
  * Used after a push so the same month does not stay in the Next claim due queue.
@@ -1356,6 +1522,7 @@ export function recomputeKaiserT2038FutureClaimFields(
   row: KaiserT2038ClaimAuditRow,
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
+  row = normalizeUnsubmittedClaimCounts(row);
   let lastClaimDateObj: Date | null = null;
   for (const claim of row.submittedClaims || []) {
     const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
@@ -1446,11 +1613,13 @@ export function enrichKaiserT2038FutureClaimFields(
   row: KaiserT2038ClaimAuditRow,
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
-  if (row.lastClaimDate !== undefined && row.futureClaimDue !== undefined) {
+  // Always collapse doubled blank-Claim_Status counts on saved snapshots.
+  const normalized = normalizeUnsubmittedClaimCounts(row);
+  if (normalized.lastClaimDate !== undefined && normalized.futureClaimDue !== undefined) {
     // Still refresh when a Connections push may have landed on an older saved row.
-    const hasPush = (row.months || []).some((m) => clean(m.caspioPushedAt));
-    if (!hasPush) return row;
-    return recomputeKaiserT2038FutureClaimFields(row, today);
+    const hasPush = (normalized.months || []).some((m) => clean(m.caspioPushedAt));
+    if (!hasPush) return normalized;
+    return recomputeKaiserT2038FutureClaimFields(normalized, today);
   }
-  return recomputeKaiserT2038FutureClaimFields(row, today);
+  return recomputeKaiserT2038FutureClaimFields(normalized, today);
 }

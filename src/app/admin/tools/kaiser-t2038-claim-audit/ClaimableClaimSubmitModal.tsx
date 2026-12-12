@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -14,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, ChevronLeft, ChevronRight, Download, Send } from 'lucide-react';
 import { CONNECTIONS_CLAIM_SUBMIT_TABLE } from '@/lib/kaiser-t2038-connections-claim-submit';
-import { formatUsDate, parseDateOnly } from '@/lib/t2038-claims';
+import { formatUsDate, parseDateOnly, startOfToday } from '@/lib/t2038-claims';
 
 export type ClaimSubmitTarget = {
   clientId2: string;
@@ -99,6 +100,14 @@ function fromDateInputValue(value: string): string {
   return formatUsDate(date);
 }
 
+function todayInputMax(): string {
+  const today = startOfToday();
+  const y = today.getFullYear();
+  const m = String(today.getMonth() + 1).padStart(2, '0');
+  const d = String(today.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function ClaimableClaimSubmitModal({
   open,
   onOpenChange,
@@ -116,6 +125,8 @@ export function ClaimableClaimSubmitModal({
   const [dosOverrides, setDosOverrides] = useState<Record<string, string>>({});
   const [lastEdi, setLastEdi] = useState('');
   const [showAllFields, setShowAllFields] = useState(false);
+  const [allowRepushOverride, setAllowRepushOverride] = useState(false);
+  const [repushOverrideReason, setRepushOverrideReason] = useState('');
 
   const alreadyPushedTargetKeys = useMemo(() => {
     const set = new Set<string>();
@@ -134,6 +145,8 @@ export function ClaimableClaimSubmitModal({
     setLastEdi('');
     setDosOverrides({});
     setShowAllFields(false);
+    setAllowRepushOverride(false);
+    setRepushOverrideReason('');
     // Seed from targets that are already locked as pushed.
     const seeded = new Set<string>();
     for (const target of targets) {
@@ -160,7 +173,7 @@ export function ClaimableClaimSubmitModal({
       if (!response.ok || !body?.success) {
         throw new Error(String(body?.error || `HTTP ${response.status}`));
       }
-      const list = (Array.isArray(body.previews) ? (body.previews as ClaimPreview[]) : []).map(
+      const mapped = (Array.isArray(body.previews) ? (body.previews as ClaimPreview[]) : []).map(
         (preview) => {
           const key = `${preview.clientId2}__${preview.monthKey}`;
           const target = targets.find(
@@ -183,6 +196,30 @@ export function ClaimableClaimSubmitModal({
           return { ...preview, alreadyPushed };
         }
       );
+      // Drop not-yet-pushable claims (future DOS / &lt;30d) — no preview until ready.
+      // Keep already-pushed rows so staff can open override.
+      const list = mapped.filter(
+        (preview) => preview.alreadyPushed || !(preview.blockers || []).length
+      );
+      const skipped = mapped.length - list.length;
+      if (!list.length) {
+        toast({
+          title: 'No claims ready to preview',
+          description:
+            skipped > 0
+              ? `${skipped} claim${skipped === 1 ? '' : 's'} still waiting on the 30-day / DOS date rule.`
+              : 'Nothing to preview.',
+        });
+        setPreviews([]);
+        onOpenChange(false);
+        return;
+      }
+      if (skipped > 0) {
+        toast({
+          title: 'Skipped not-ready claims',
+          description: `${skipped} claim${skipped === 1 ? '' : 's'} excluded until DOS is on/before today and ≥30 days after last claim.`,
+        });
+      }
       setPreviews(list);
       setPushedIds((prev) => {
         const next = new Set(prev);
@@ -202,7 +239,7 @@ export function ClaimableClaimSubmitModal({
     } finally {
       setIsLoading(false);
     }
-  }, [alreadyPushedTargetKeys, getIdToken, targets, toast]);
+  }, [alreadyPushedTargetKeys, getIdToken, onOpenChange, targets, toast]);
 
   useEffect(() => {
     if (open) void loadPreviews();
@@ -216,9 +253,11 @@ export function ClaimableClaimSubmitModal({
   const currentIsPushed = Boolean(
     current && (current.alreadyPushed || pushedIds.has(current.id))
   );
+  const canEditDos = Boolean(current && (!currentIsPushed || allowRepushOverride));
   const effectiveDos = current
     ? String(dosOverrides[current.id] || current.dateOfService || '').trim()
     : '';
+  const maxDosInput = todayInputMax();
 
   const visibleFields = useMemo(() => {
     if (!current) return [];
@@ -232,7 +271,15 @@ export function ClaimableClaimSubmitModal({
   }, [current, effectiveDos, sameMemberAsPrev, showAllFields]);
 
   const setDosForCurrent = (isoDate: string) => {
-    if (!current || currentIsPushed) return;
+    if (!current || !canEditDos) return;
+    if (isoDate && isoDate > maxDosInput) {
+      toast({
+        title: 'Future Date_of_Service blocked',
+        description: 'DOS cannot be after today for Caspio or SDS push.',
+        variant: 'destructive',
+      });
+      return;
+    }
     const us = fromDateInputValue(isoDate);
     if (!us) return;
     setDosOverrides((prevMap) => ({ ...prevMap, [current.id]: us }));
@@ -240,15 +287,23 @@ export function ClaimableClaimSubmitModal({
 
   const pushCurrent = async () => {
     if (!current) return;
-    if (currentIsPushed) {
+    if (currentIsPushed && !allowRepushOverride) {
       toast({
         title: 'Already pushed',
-        description: `${current.memberName} · ${current.monthLabel} was already pushed and cannot be pushed again.`,
+        description: `${current.memberName} · ${current.monthLabel} was already pushed. Enable override to push again.`,
         variant: 'destructive',
       });
       return;
     }
-    if (current.blockers.length) {
+    if (currentIsPushed && allowRepushOverride && repushOverrideReason.trim().length < 8) {
+      toast({
+        title: 'Override reason required',
+        description: 'Enter at least 8 characters explaining why this claim is being re-pushed.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (!currentIsPushed && current.blockers.length) {
       toast({
         title: 'Claim blocked',
         description: current.blockers.join('; '),
@@ -261,6 +316,15 @@ export function ClaimableClaimSubmitModal({
       toast({
         title: 'Date_of_Service required',
         description: 'Select a Date of Service before pushing.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const dosDate = parseDateOnly(dateOfService);
+    if (dosDate && dosDate.getTime() > startOfToday().getTime()) {
+      toast({
+        title: 'Future Date_of_Service blocked',
+        description: `${dateOfService} is after today — cannot push to Caspio or SDS until that date.`,
         variant: 'destructive',
       });
       return;
@@ -279,6 +343,12 @@ export function ClaimableClaimSubmitModal({
           previewId: current.id,
           dateOfService,
           targets: [{ clientId2: current.clientId2, monthKey: current.monthKey }],
+          ...(currentIsPushed && allowRepushOverride
+            ? {
+                allowRepushOverride: true,
+                repushOverrideReason: repushOverrideReason.trim(),
+              }
+            : {}),
         }),
       });
       const body = await response.json().catch(() => ({}));
@@ -298,38 +368,21 @@ export function ClaimableClaimSubmitModal({
         );
       }
       // Treat alreadyPushed API response as a hard lock (should not happen with new API).
-      if (body.results?.[0]?.alreadyPushed) {
+      if (body.results?.[0]?.alreadyPushed && !body.results?.[0]?.ok) {
         setPushedIds((prevSet) => new Set([...prevSet, current.id]));
         toast({
           title: 'Already pushed',
-          description: `${current.memberName} · ${current.monthLabel} was already in Caspio. Push is locked.`,
+          description: `${current.memberName} · ${current.monthLabel} was already in Caspio. Push is locked without override.`,
           variant: 'destructive',
         });
-        onPushed?.(
-          (Array.isArray(body.results) ? body.results : [])
-            .filter((row: { ok?: boolean }) => row?.ok)
-            .map(
-              (row: {
-                clientId2: string;
-                monthKey: string;
-                caspioPushedAt?: string;
-                pkId?: string;
-                alreadyPushed?: boolean;
-              }) => ({
-                clientId2: String(row.clientId2 || ''),
-                monthKey: String(row.monthKey || ''),
-                caspioPushedAt: String(row.caspioPushedAt || new Date().toISOString()),
-                caspioClaimPkId: String(row.pkId || ''),
-                alreadyPushed: true,
-              })
-            )
-        );
         return;
       }
       setPushedIds((prevSet) => new Set([...prevSet, current.id]));
+      setAllowRepushOverride(false);
+      setRepushOverrideReason('');
       if (body.edi) setLastEdi(String(body.edi));
       const pushResults: ClaimPushResult[] = (Array.isArray(body.results) ? body.results : [])
-        .filter((row: { ok?: boolean; alreadyPushed?: boolean }) => row?.ok && !row?.alreadyPushed)
+        .filter((row: { ok?: boolean }) => row?.ok)
         .map(
           (row: {
             clientId2: string;
@@ -349,10 +402,10 @@ export function ClaimableClaimSubmitModal({
         );
       if (pushResults.length) onPushed?.(pushResults);
       toast({
-        title: 'Claim pushed to Caspio',
+        title: currentIsPushed ? 'Claim re-pushed to Caspio' : 'Claim pushed to Caspio',
         description: `${current.memberName} · ${current.monthLabel} · DOS ${dateOfService} → ${CONNECTIONS_CLAIM_SUBMIT_TABLE}${
           body.results?.[0]?.pkId ? ` · PK_ID ${body.results[0].pkId}` : ''
-        }. No longer pushable.`,
+        }. Locked unless override.`,
       });
       if (index < previews.length - 1) setIndex((value) => value + 1);
     } catch (err: unknown) {
@@ -387,7 +440,7 @@ export function ClaimableClaimSubmitModal({
         <DialogHeader className="sticky top-0 z-20 border-b bg-background px-4 py-3 pr-10">
           <DialogTitle className="text-base">Claim preview → Caspio</DialogTitle>
           <DialogDescription className="text-xs">
-            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE}
+            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · ≥30d after last claim
           </DialogDescription>
         </DialogHeader>
 
@@ -416,7 +469,11 @@ export function ClaimableClaimSubmitModal({
                     variant="outline"
                     className="h-7 w-7 p-0"
                     disabled={index <= 0}
-                    onClick={() => setIndex((value) => Math.max(0, value - 1))}
+                    onClick={() => {
+                      setIndex((value) => Math.max(0, value - 1));
+                      setAllowRepushOverride(false);
+                      setRepushOverrideReason('');
+                    }}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
@@ -429,7 +486,11 @@ export function ClaimableClaimSubmitModal({
                     variant="outline"
                     className="h-7 w-7 p-0"
                     disabled={index >= previews.length - 1}
-                    onClick={() => setIndex((value) => Math.min(previews.length - 1, value + 1))}
+                    onClick={() => {
+                      setIndex((value) => Math.min(previews.length - 1, value + 1));
+                      setAllowRepushOverride(false);
+                      setRepushOverrideReason('');
+                    }}
                   >
                     <ChevronRight className="h-4 w-4" />
                   </Button>
@@ -437,12 +498,28 @@ export function ClaimableClaimSubmitModal({
               </div>
 
               {currentIsPushed ? (
-                <div className="rounded border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-950">
-                  Already pushed to Caspio — Date_of_Service and Push are locked for this month.
+                <div className="space-y-2 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-950">
+                  <p>Already pushed to Caspio — Push is locked unless you override.</p>
+                  <label className="flex items-start gap-2">
+                    <Checkbox
+                      checked={allowRepushOverride}
+                      onCheckedChange={(value) => setAllowRepushOverride(value === true)}
+                      className="mt-0.5"
+                    />
+                    <span>Override and allow another Caspio insert for this month</span>
+                  </label>
+                  {allowRepushOverride ? (
+                    <Input
+                      value={repushOverrideReason}
+                      onChange={(event) => setRepushOverrideReason(event.target.value)}
+                      placeholder="Reason for re-push (required)"
+                      className="h-8 bg-white"
+                    />
+                  ) : null}
                 </div>
               ) : null}
 
-              {current.blockers.length > 0 ? (
+              {current.blockers.length > 0 && !currentIsPushed ? (
                 <div className="rounded border border-rose-300 bg-rose-50 px-2.5 py-2 text-xs text-rose-950">
                   {current.blockers.join(' · ')}
                 </div>
@@ -457,13 +534,15 @@ export function ClaimableClaimSubmitModal({
                     type="date"
                     className="h-8 w-full max-w-[11rem] bg-white"
                     value={toDateInputValue(effectiveDos)}
-                    disabled={currentIsPushed || isPushing}
+                    max={maxDosInput}
+                    disabled={!canEditDos || isPushing}
                     onChange={(event) => setDosForCurrent(event.target.value)}
                   />
                   <span className="text-xs text-muted-foreground">
+                    Max today ·{' '}
                     {current.lastDateOfService
-                      ? `Suggested ${current.dateOfService || '—'} · last claimed ${current.lastDateOfService}`
-                      : `Suggested ${current.dateOfService || '—'}`}
+                      ? `suggested ${current.dateOfService || '—'} · last claimed ${current.lastDateOfService}`
+                      : `suggested ${current.dateOfService || '—'}`}
                   </span>
                 </label>
               </div>
@@ -523,8 +602,11 @@ export function ClaimableClaimSubmitModal({
                 !current ||
                 isLoading ||
                 isPushing ||
-                currentIsPushed ||
-                current.blockers.length > 0 ||
+                (currentIsPushed && !allowRepushOverride) ||
+                (currentIsPushed &&
+                  allowRepushOverride &&
+                  repushOverrideReason.trim().length < 8) ||
+                (!currentIsPushed && current.blockers.length > 0) ||
                 !effectiveDos
               }
               onClick={() => void pushCurrent()}
@@ -534,7 +616,11 @@ export function ClaimableClaimSubmitModal({
               ) : (
                 <Send className="mr-1.5 h-3.5 w-3.5" />
               )}
-              {currentIsPushed ? 'Already pushed' : 'Push this claim'}
+              {currentIsPushed
+                ? allowRepushOverride
+                  ? 'Override & push'
+                  : 'Already pushed'
+                : 'Push this claim'}
             </Button>
           </div>
         </DialogFooter>

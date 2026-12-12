@@ -6,6 +6,7 @@ import {
   applyActionableGapMonthPolicy,
   applyMemberNoteEvidenceToAuditRows,
   buildKaiserT2038ClaimAuditRows,
+  normalizeUnsubmittedClaimCounts,
   claimDocIdFromRecord,
   compactAuditRowForStorage,
   compactClaimRecordForStorage,
@@ -797,7 +798,7 @@ export async function GET(request: NextRequest) {
           lastCaspioRefreshAt: '',
         });
       }
-      let rows = applyActionableGapMonthPolicy(saved.rows || []);
+      let rows = applyActionableGapMonthPolicy(saved.rows || []).map(normalizeUnsubmittedClaimCounts);
       rows = await enrichRowsWithMemberNoteEvidence(adminDb, rows);
       const stateData = (saved.meta || {}) as KaiserT2038ClaimAuditRunMeta & {
         firestoreStoredAt?: string;

@@ -21,11 +21,13 @@ import {
   isClaimableStaffOverride,
   isClaimAuditActiveCalaimStatus,
   isNoWorkJustification,
+  isPushedAwaitingClaimStatusMonth,
   isUnpushedClaimableMonth,
   recomputeKaiserT2038FutureClaimFields,
   summarizeKaiserT2038ClaimAudit,
   T2038_CLAIM_AUDIT_RATE_USD,
   type ClaimAuditActivityEntry,
+  type ClaimPushedLogEntry,
   type KaiserT2038ClaimAuditRow,
   type KaiserT2038ClaimAuditRunMode,
   type MonthDisposition,
@@ -48,6 +50,7 @@ import {
   type ClaimPushResult,
   type ClaimSubmitTarget,
 } from './ClaimableClaimSubmitModal';
+import { dateOfServiceForClaimMonth } from '@/lib/kaiser-t2038-connections-claim-submit';
 
 type CoverageFilter =
   | 'all'
@@ -55,6 +58,7 @@ type CoverageFilter =
   | 'gaps_only'
   | 'no_claims_yet'
   | 'claimable'
+  | 'unsubmitted'
   | 'no_work'
   | 'next_claim_due'
   | 'complete';
@@ -96,6 +100,9 @@ type Summary = {
   claimableAmountUsd?: number;
   noWorkAmountUsd?: number;
   h2022UnsubmittedAmountUsd?: number;
+  unsubmittedClaims?: number;
+  unsubmittedAmountUsd?: number;
+  unsubmittedMemberCount?: number;
   rateUsd?: number;
 };
 
@@ -107,6 +114,44 @@ const formatUsd = (amount: number) =>
   }).format(amount);
 
 const clean = (value: unknown) => String(value || '').trim();
+
+function csvEscape(value: unknown): string {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+  if (/[",]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<unknown>>) {
+  const lines = [
+    headers.map(csvEscape).join(','),
+    ...rows.map((row) => row.map(csvEscape).join(',')),
+  ];
+  const blob = new Blob([`${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+const FILTER_EXPORT_HEADERS = [
+  'Member Name',
+  'First Name',
+  'Last Name',
+  'Client_ID2',
+  'DOB',
+  'MRN',
+  'CalAIM_Status',
+  'Kaiser_Status',
+  'Auth Start',
+  'Auth End',
+  'Date_of_Service',
+  'Month',
+  'Claim_Status',
+  'Queue / Filter',
+  'Notes',
+];
 
 const lastClaimDateFor = (row: KaiserT2038ClaimAuditRow) => {
   if (row.lastClaimDate) return row.lastClaimDate;
@@ -229,6 +274,7 @@ export default function KaiserT2038ClaimAuditPage() {
   const [summaryNoWorkOpen, setSummaryNoWorkOpen] = useState(false);
   const [summaryNextClaimOpen, setSummaryNextClaimOpen] = useState(false);
   const [summaryH2022UnsentOpen, setSummaryH2022UnsentOpen] = useState(false);
+  const [summaryUnsubmittedOpen, setSummaryUnsubmittedOpen] = useState(false);
   const [summaryExAuthOpen, setSummaryExAuthOpen] = useState(false);
   const [savingKey, setSavingKey] = useState('');
   const [memberNotesModal, setMemberNotesModal] = useState(EMPTY_NOTES_MODAL);
@@ -237,6 +283,11 @@ export default function KaiserT2038ClaimAuditPage() {
   const [activityOpenId, setActivityOpenId] = useState('');
   const [activityByClient, setActivityByClient] = useState<Record<string, ClaimAuditActivityEntry[]>>({});
   const [activityLoadingId, setActivityLoadingId] = useState('');
+  const [pushedLog, setPushedLog] = useState<ClaimPushedLogEntry[]>([]);
+  const [pushedLogLoading, setPushedLogLoading] = useState(false);
+  const [pushedLogOpen, setPushedLogOpen] = useState(false);
+  const [selectedPushedLogIds, setSelectedPushedLogIds] = useState<Set<string>>(new Set());
+  const [isBuildingEdi, setIsBuildingEdi] = useState(false);
 
   const loadMemberActivity = useCallback(
     async (clientId2: string, opts?: { force?: boolean }) => {
@@ -577,6 +628,7 @@ export default function KaiserT2038ClaimAuditPage() {
       }
       if (coverageFilter === 'no_claims_yet' && !row.noClaimsYet) return false;
       if (coverageFilter === 'claimable' && claimableCount <= 0) return false;
+      if (coverageFilter === 'unsubmitted' && Number(row.unsubmittedClaimCount || 0) <= 0) return false;
       if (coverageFilter === 'no_work' && noWorkCount <= 0) return false;
       if (coverageFilter === 'next_claim_due' && !row.futureClaimDue) return false;
       if (coverageFilter === 'complete' && (!row.claimsComplete || claimableCount > 0)) return false;
@@ -619,6 +671,11 @@ export default function KaiserT2038ClaimAuditPage() {
     const scoped = rows.filter(matchesStatusAndAuth);
     const claimableMonths = scoped.reduce((sum, row) => sum + Number(row.claimableMonthCount || 0), 0);
     const noWorkMonths = scoped.reduce((sum, row) => sum + Number(row.noWorkMonthCount || 0), 0);
+    const unsubmittedMembers = scoped.filter((row) => Number(row.unsubmittedClaimCount || 0) > 0);
+    const unsubmittedClaims = unsubmittedMembers.reduce(
+      (sum, row) => sum + Number(row.unsubmittedClaimCount || 0),
+      0
+    );
     return {
       rate,
       h2022MemberCount: h2022Rows.length,
@@ -628,6 +685,9 @@ export default function KaiserT2038ClaimAuditPage() {
       claimableAmountUsd: claimableMonths * rate,
       noWorkMonths,
       noWorkAmountUsd: noWorkMonths * rate,
+      unsubmittedClaims,
+      unsubmittedAmountUsd: unsubmittedClaims * rate,
+      unsubmittedMemberCount: unsubmittedMembers.length,
     };
   }, [rows, matchesStatusAndAuth]);
 
@@ -717,15 +777,39 @@ export default function KaiserT2038ClaimAuditPage() {
         unsubmittedClaimCount: row.unsubmittedClaimCount || 0,
       }));
     const gapMembers = scoped.filter((row) => !row.noClaimsYet && row.openMissingMonthCount > 0).map(toGapMember);
-    const claimableMembers = scoped
-      .filter((row) => Number(row.claimableMonthCount || 0) > 0)
+    const monthPushReadyNow = (row: KaiserT2038ClaimAuditRow, monthKey: string) => {
+      const dos = dateOfServiceForClaimMonth(
+        monthKey,
+        row.authorizationStart,
+        row.authorizationEnd,
+        row.lastClaimDate || null
+      );
+      return Boolean(dos.date) && dos.blockers.length === 0;
+    };
+    // Notes-on-file, not yet pushed, and timing-ready — for Caspio push only.
+    const readyToPushMembers = scoped
       .map((row) =>
         toNoteQueueMember(
           row,
-          toMonthList(row, (month) => isUnpushedClaimableMonth(month)),
+          toMonthList(
+            row,
+            (month) => isUnpushedClaimableMonth(month) && monthPushReadyNow(row, month.monthKey)
+          ),
           'claimable'
         )
       )
+      .filter((member) => member.monthCount > 0)
+      .sort((a, b) => b.monthCount - a.monthCount || a.name.localeCompare(b.name));
+    // Claimable-for-preview: pushed to Caspio with blank Claim_Status (leaves when status set).
+    const claimableMembers = scoped
+      .map((row) => {
+        const months = toMonthList(row, (month) => isPushedAwaitingClaimStatusMonth(month));
+        return {
+          ...toNoteQueueMember(row, months, 'claimable'),
+          why: 'Pushed to Caspio · Claim_Status blank → preview / SDS until status set',
+        };
+      })
+      .filter((member) => member.monthCount > 0)
       .sort((a, b) => b.monthCount - a.monthCount || a.name.localeCompare(b.name));
     const noWorkMembers = scoped
       .filter((row) => Number(row.noWorkMonthCount || 0) > 0)
@@ -740,22 +824,28 @@ export default function KaiserT2038ClaimAuditPage() {
         )
       )
       .sort((a, b) => b.monthCount - a.monthCount || a.name.localeCompare(b.name));
+    const toUnsubmittedMember = (row: KaiserT2038ClaimAuditRow) => ({
+      id: row.id,
+      name: row.memberName || row.clientId2 || 'Member',
+      clientId2: row.clientId2,
+      calaimStatus: row.calaimStatus,
+      kaiserStatus: row.kaiserStatus,
+      authorizationStart: row.authorizationStart,
+      authorizationEnd: row.authorizationEnd,
+      unsubmittedClaimCount: Number(row.unsubmittedClaimCount || 0),
+      unsubmittedClaimDates: row.unsubmittedClaimDates || [],
+    });
+    // Inputted in Caspio (any status) with blank Claim_Status — may never have been submitted.
+    const unsubmittedMembers = scoped
+      .filter((row) => Number(row.unsubmittedClaimCount || 0) > 0)
+      .map(toUnsubmittedMember)
+      .sort((a, b) => b.unsubmittedClaimCount - a.unsubmittedClaimCount || a.name.localeCompare(b.name));
     const h2022UnsentMembers = rows
       .filter(
         (row) =>
           normalizeStatus(row.calaimStatus) === 'h2022' && Number(row.unsubmittedClaimCount || 0) > 0
       )
-      .map((row) => ({
-        id: row.id,
-        name: row.memberName || row.clientId2 || 'Member',
-        clientId2: row.clientId2,
-        calaimStatus: row.calaimStatus,
-        kaiserStatus: row.kaiserStatus,
-        authorizationStart: row.authorizationStart,
-        authorizationEnd: row.authorizationEnd,
-        unsubmittedClaimCount: Number(row.unsubmittedClaimCount || 0),
-        unsubmittedClaimDates: row.unsubmittedClaimDates || [],
-      }))
+      .map(toUnsubmittedMember)
       .sort((a, b) => b.unsubmittedClaimCount - a.unsubmittedClaimCount || a.name.localeCompare(b.name));
     // Ongoing claims after past claimables are done — last DOS + ≥30 days.
     const nextClaimDueMembers = scoped
@@ -809,11 +899,18 @@ export default function KaiserT2038ClaimAuditPage() {
       noClaimsMembers,
       gapMembers,
       claimableMembers,
+      readyToPushMembers,
       noWorkMembers,
+      unsubmittedMembers,
       h2022UnsentMembers,
       nextClaimDueMembers,
       claimableMonthTotal: claimableMembers.reduce((sum, member) => sum + member.monthCount, 0),
+      readyToPushMonthTotal: readyToPushMembers.reduce((sum, member) => sum + member.monthCount, 0),
       noWorkMonthTotal: noWorkMembers.reduce((sum, member) => sum + member.monthCount, 0),
+      unsubmittedClaimTotal: unsubmittedMembers.reduce(
+        (sum, member) => sum + member.unsubmittedClaimCount,
+        0
+      ),
       exAuthGapMembers,
       exAuthOpenGapMonths: exAuthGapMembers.reduce((sum, member) => sum + member.openGaps, 0),
       hiddenNoClaims: Array.from(hiddenNoClaimsByStatus.entries()).sort((a, b) => b[1] - a[1]),
@@ -822,22 +919,66 @@ export default function KaiserT2038ClaimAuditPage() {
     };
   }, [rows, matchesStatusAndAuth]);
 
+  /** True when DOS is today-or-earlier and ≥30d after last claimed DOS (ready for Caspio / SDS). */
+  const isMonthPushReadyNow = useCallback((row: KaiserT2038ClaimAuditRow | undefined, monthKey: string) => {
+    if (!row || !monthKey) return false;
+    const dos = dateOfServiceForClaimMonth(
+      monthKey,
+      row.authorizationStart,
+      row.authorizationEnd,
+      row.lastClaimDate || null
+    );
+    return Boolean(dos.date) && dos.blockers.length === 0;
+  }, []);
+
   const openClaimableSubmit = useCallback(
     (
-      members = queueSummary.claimableMembers,
-      opts?: { onlyUnpushed?: boolean; single?: { clientId2: string; monthKey: string; memberName?: string } }
+      members?: typeof queueSummary.claimableMembers,
+      opts?: {
+        onlyUnpushed?: boolean;
+        /** Open pushed blank-Claim_Status months for preview / SDS (default for claimable list Preview). */
+        previewPushed?: boolean;
+        single?: { clientId2: string; monthKey: string; memberName?: string };
+      }
     ) => {
+      const previewPushed = Boolean(opts?.previewPushed);
       if (opts?.single) {
         const row = rows.find((item) => item.clientId2 === opts.single!.clientId2);
         const cell = row?.months?.find((month) => month.monthKey === opts.single!.monthKey);
-        const alreadyPushed = Boolean(cell?.caspioPushedAt);
-        if (alreadyPushed) {
+        const alreadyPushed = Boolean(cell?.caspioPushedAt) || Boolean(cell?.unsubmittedDates?.length);
+        if (previewPushed || alreadyPushed) {
+          if (cell && cell.status === 'claimed') {
+            toast({
+              title: 'Claim_Status already set',
+              description: `${opts.single.memberName || opts.single.clientId2} · ${opts.single.monthKey} left claimable preview (Claim_Status is no longer blank).`,
+            });
+            return;
+          }
+          setClaimSubmitTargets([
+            {
+              ...opts.single,
+              alreadyPushed: true,
+              caspioDateOfService: cell?.caspioDateOfService || cell?.unsubmittedDates?.[0] || '',
+            },
+          ]);
+          setClaimSubmitOpen(true);
+          return;
+        }
+        // Fresh Caspio push path — skip not-yet-ready future / <30d months.
+        if (!isMonthPushReadyNow(row, opts.single.monthKey)) {
+          const dos = row
+            ? dateOfServiceForClaimMonth(
+                opts.single.monthKey,
+                row.authorizationStart,
+                row.authorizationEnd,
+                row.lastClaimDate || null
+              )
+            : null;
           toast({
-            title: 'Already pushed',
-            description: `${opts.single.memberName || opts.single.clientId2} · ${
-              opts.single.monthKey
-            } was already pushed and cannot be pushed again.`,
-            variant: 'destructive',
+            title: 'Not ready to push yet',
+            description:
+              dos?.blockers?.join(' · ') ||
+              `${opts.single.memberName || opts.single.clientId2} · ${opts.single.monthKey} is waiting on the 30-day / DOS date rule.`,
           });
           return;
         }
@@ -851,14 +992,53 @@ export default function KaiserT2038ClaimAuditPage() {
         setClaimSubmitOpen(true);
         return;
       }
+
+      // Preview all pushed blank-Claim_Status months for the selected members.
+      if (previewPushed) {
+        const source = members || queueSummary.claimableMembers;
+        const targets: ClaimSubmitTarget[] = [];
+        for (const member of source) {
+          const row = rows.find((item) => item.id === member.id || item.clientId2 === member.clientId2);
+          for (const month of member.months || []) {
+            if (!member.clientId2 || !month.key) continue;
+            const cell = row?.months?.find((m) => m.monthKey === month.key);
+            if (!cell || !isPushedAwaitingClaimStatusMonth(cell)) continue;
+            targets.push({
+              clientId2: member.clientId2,
+              monthKey: month.key,
+              memberName: member.name,
+              alreadyPushed: true,
+              caspioDateOfService: cell.caspioDateOfService || cell.unsubmittedDates?.[0] || '',
+            });
+          }
+        }
+        if (!targets.length) {
+          toast({
+            title: 'Nothing to preview',
+            description: 'No Caspio-pushed claims with blank Claim_Status for this selection.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        setClaimSubmitTargets(targets);
+        setClaimSubmitOpen(true);
+        return;
+      }
+
+      const source = members || queueSummary.readyToPushMembers;
       const targets: ClaimSubmitTarget[] = [];
+      let skippedNotReady = 0;
       const onlyUnpushed = opts?.onlyUnpushed !== false;
-      for (const member of members) {
+      for (const member of source) {
         const row = rows.find((item) => item.id === member.id || item.clientId2 === member.clientId2);
         for (const month of member.months || []) {
           if (!member.clientId2 || !month.key) continue;
           const cell = row?.months?.find((m) => m.monthKey === month.key);
           if (onlyUnpushed && cell?.caspioPushedAt) continue;
+          if (!cell?.caspioPushedAt && !isMonthPushReadyNow(row, month.key)) {
+            skippedNotReady += 1;
+            continue;
+          }
           targets.push({
             clientId2: member.clientId2,
             monthKey: month.key,
@@ -870,18 +1050,27 @@ export default function KaiserT2038ClaimAuditPage() {
       }
       if (!targets.length) {
         toast({
-          title: onlyUnpushed ? 'Nothing left to push' : 'No claimable months',
-          description: onlyUnpushed
-            ? 'All claimable months for this selection are already pushed to Caspio.'
-            : 'Mark or auto-detect claimable months (notes on file) first.',
+          title: skippedNotReady > 0 ? 'No claims ready to push yet' : onlyUnpushed ? 'Nothing left to push' : 'No claimable months',
+          description:
+            skippedNotReady > 0
+              ? `${skippedNotReady} claimable month${skippedNotReady === 1 ? '' : 's'} still waiting (≥30 days after last claim and DOS on/before today).`
+              : onlyUnpushed
+                ? 'All claimable months for this selection are already pushed to Caspio.'
+                : 'Mark or auto-detect claimable months (notes on file) first.',
           variant: 'destructive',
         });
         return;
       }
+      if (skippedNotReady > 0) {
+        toast({
+          title: 'Skipped not-ready months',
+          description: `${skippedNotReady} month${skippedNotReady === 1 ? '' : 's'} excluded (future DOS or under 30 days since last claim). Opening ${targets.length} ready claim${targets.length === 1 ? '' : 's'}.`,
+        });
+      }
       setClaimSubmitTargets(targets);
       setClaimSubmitOpen(true);
     },
-    [queueSummary.claimableMembers, rows, toast]
+    [isMonthPushReadyNow, queueSummary.claimableMembers, queueSummary.readyToPushMembers, rows, toast]
   );
 
   const markMonthsPushed = useCallback(
@@ -891,6 +1080,29 @@ export default function KaiserT2038ClaimAuditPage() {
       for (const clientId2 of clientIds) {
         void loadMemberActivity(clientId2, { force: true });
       }
+      setPushedLog((prev) => {
+        const additions: ClaimPushedLogEntry[] = results.map((hit, index) => ({
+          id: `local-${hit.clientId2}-${hit.monthKey}-${hit.caspioPushedAt}-${index}`,
+          clientId2: hit.clientId2,
+          monthKey: hit.monthKey,
+          memberName: '',
+          monthLabel: formatMonthLabel(hit.monthKey),
+          caspioPushedAt: hit.caspioPushedAt,
+          caspioClaimPkId: hit.caspioClaimPkId || '',
+          caspioDateOfService: hit.caspioDateOfService || '',
+          table: 'CalAIM_Claim_Submit_T2038',
+          actorName: '',
+          actorEmail: '',
+          actorUid: '',
+          wasRepushOverride: Boolean(hit.alreadyPushed),
+          repushOverrideReason: '',
+        }));
+        const seen = new Set(additions.map((entry) => `${entry.clientId2}__${entry.monthKey}__${entry.caspioPushedAt}`));
+        const kept = prev.filter(
+          (entry) => !seen.has(`${entry.clientId2}__${entry.monthKey}__${entry.caspioPushedAt}`)
+        );
+        return [...additions, ...kept];
+      });
       setRows((prev) =>
         prev.map((row) => {
           const hits = results.filter((result) => result.clientId2 === row.clientId2);
@@ -951,13 +1163,53 @@ export default function KaiserT2038ClaimAuditPage() {
     return targets;
   }, [rows]);
 
-  const [isBuildingEdi, setIsBuildingEdi] = useState(false);
-
-  const downloadPushedClaimsEdi = useCallback(async () => {
-    if (!pushedClaimTargets.length) {
+  const loadPushedLog = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setPushedLogLoading(true);
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'list_pushed' }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body?.success) {
+        throw new Error(String(body?.error || `HTTP ${response.status}`));
+      }
+      const entries = (Array.isArray(body.entries) ? body.entries : []) as ClaimPushedLogEntry[];
+      setPushedLog(entries);
+      setSelectedPushedLogIds(new Set());
+      setPushedLogOpen(true);
+    } catch (err: unknown) {
       toast({
-        title: 'No pushed claims',
-        description: 'Push claimable months to Caspio first, then download SDS EDI.',
+        title: 'Could not load pushed claims log',
+        description: String((err as { message?: string })?.message || err),
+        variant: 'destructive',
+      });
+    } finally {
+      setPushedLogLoading(false);
+    }
+  }, [auth.currentUser, toast]);
+
+  const downloadSelectedPushedClaimsEdi = useCallback(async () => {
+    const selected = pushedLog.filter((entry) => selectedPushedLogIds.has(entry.id));
+    const targets =
+      selected.length > 0
+        ? selected.map((entry) => ({
+            clientId2: entry.clientId2,
+            monthKey: entry.monthKey,
+            memberName: entry.memberName,
+          }))
+        : pushedClaimTargets;
+    if (!targets.length) {
+      toast({
+        title: 'No pushed claims selected',
+        description: 'Load the pushed claims log and check rows, or push claimable months first.',
         variant: 'destructive',
       });
       return;
@@ -975,7 +1227,7 @@ export default function KaiserT2038ClaimAuditPage() {
         },
         body: JSON.stringify({
           action: 'edi_pushed',
-          targets: pushedClaimTargets.map((target) => ({
+          targets: targets.map((target) => ({
             clientId2: target.clientId2,
             monthKey: target.monthKey,
           })),
@@ -998,7 +1250,7 @@ export default function KaiserT2038ClaimAuditPage() {
       URL.revokeObjectURL(url);
       toast({
         title: 'SDS EDI ready',
-        description: `${body.included || pushedClaimTargets.length} claim(s) for SDS 837P — upload the .edi manually in the SDS portal (Sender/Receiver IDs not required yet).`,
+        description: `${body.included || targets.length} claim(s) for SDS 837P test upload — select logged rows to control the batch.`,
       });
     } catch (err: unknown) {
       toast({
@@ -1009,7 +1261,187 @@ export default function KaiserT2038ClaimAuditPage() {
     } finally {
       setIsBuildingEdi(false);
     }
-  }, [auth.currentUser, pushedClaimTargets, toast]);
+  }, [auth.currentUser, pushedClaimTargets, pushedLog, selectedPushedLogIds, toast]);
+
+  const togglePushedLogSelection = useCallback((id: string, checked: boolean) => {
+    setSelectedPushedLogIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const birthdateForRow = useCallback((row: KaiserT2038ClaimAuditRow) => {
+    if (clean(row.birthdate)) return clean(row.birthdate);
+    for (const claim of row.submittedClaims || []) {
+      const raw = claim.raw || {};
+      const fromClaim = clean(
+        raw.Client_Birthdate || raw.Birth_Date || raw.Senior_DOB || raw.DOB || ''
+      );
+      if (fromClaim) return fromClaim;
+    }
+    return '';
+  }, []);
+
+  const exportRowsForMembers = useCallback(
+    (
+      members: KaiserT2038ClaimAuditRow[],
+      opts: { mode: 'unsubmitted' | 'member' | 'months'; label: string; filenameSlug: string }
+    ) => {
+      const out: Array<Array<unknown>> = [];
+      for (const row of members) {
+        const base = [
+          row.memberName || '',
+          row.memberFirstName || '',
+          row.memberLastName || '',
+          row.clientId2 || '',
+          birthdateForRow(row),
+          row.mrn || '',
+          row.calaimStatus || '',
+          row.kaiserStatus || '',
+          row.authorizationStart || '',
+          row.authorizationEnd || '',
+        ];
+        if (opts.mode === 'unsubmitted') {
+          const dates = row.unsubmittedClaimDates || [];
+          if (!dates.length) {
+            out.push([
+              ...base,
+              '',
+              '',
+              '(blank)',
+              opts.label,
+              `${row.unsubmittedClaimCount || 0} blank Claim_Status row(s)`,
+            ]);
+            continue;
+          }
+          for (const dos of dates) {
+            const monthKey = (() => {
+              const match = String(dos || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+              if (!match) return '';
+              return `${match[3]}-${match[1].padStart(2, '0')}`;
+            })();
+            out.push([
+              ...base,
+              dos,
+              monthKey ? formatMonthLabel(monthKey) : '',
+              '(blank)',
+              opts.label,
+              'Inputted in Caspio · Claim_Status blank',
+            ]);
+          }
+          continue;
+        }
+        if (opts.mode === 'months') {
+          const months = (row.months || []).filter((month) => {
+            if (opts.label.includes('claimable for preview')) return isPushedAwaitingClaimStatusMonth(month);
+            if (opts.label.includes('ready to push')) return isUnpushedClaimableMonth(month);
+            if (opts.label.includes('gap')) return month.status === 'missing';
+            if (opts.label.includes('no work')) {
+              return month.status === 'justified' && isNoWorkJustification(month.justificationReason);
+            }
+            return true;
+          });
+          if (!months.length) {
+            out.push([...base, '', '', '', opts.label, '']);
+            continue;
+          }
+          for (const month of months) {
+            out.push([
+              ...base,
+              month.caspioDateOfService || month.unsubmittedDates?.[0] || '',
+              month.label || month.monthKey,
+              month.status === 'claimed' ? 'submitted' : month.caspioPushedAt ? '(blank)' : '',
+              opts.label,
+              month.justificationReason || '',
+            ]);
+          }
+          continue;
+        }
+        out.push([
+          ...base,
+          (row.unsubmittedClaimDates || []).join('; '),
+          '',
+          Number(row.unsubmittedClaimCount || 0) > 0 ? '(blank)' : '',
+          opts.label,
+          row.noClaimsYet
+            ? 'No claims yet'
+            : `${row.openMissingMonthCount || 0} open gaps · ${row.claimableMonthCount || 0} claimable`,
+        ]);
+      }
+      if (!out.length) {
+        toast({
+          title: 'Nothing to download',
+          description: 'No members in this filter set.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      downloadCsv(
+        `kaiser-t2038-${opts.filenameSlug}-${new Date().toISOString().slice(0, 10)}.csv`,
+        FILTER_EXPORT_HEADERS,
+        out
+      );
+      toast({
+        title: 'CSV ready',
+        description: `${out.length} row${out.length === 1 ? '' : 's'} · ${opts.label}`,
+      });
+    },
+    [birthdateForRow, toast]
+  );
+
+  const downloadCurrentFilterCsv = useCallback(() => {
+    if (coverageFilter === 'unsubmitted') {
+      exportRowsForMembers(filteredRows, {
+        mode: 'unsubmitted',
+        label: 'Inputted · no Claim_Status',
+        filenameSlug: 'unsubmitted-blank-claim-status',
+      });
+      return;
+    }
+    if (coverageFilter === 'claimable') {
+      exportRowsForMembers(filteredRows, {
+        mode: 'months',
+        label: 'claimable (notes / preview)',
+        filenameSlug: 'claimable',
+      });
+      return;
+    }
+    if (coverageFilter === 'gaps_only' || coverageFilter === 'incomplete') {
+      exportRowsForMembers(filteredRows, {
+        mode: 'months',
+        label: coverageFilter === 'gaps_only' ? 'gap months' : 'incomplete gaps/claimable',
+        filenameSlug: coverageFilter,
+      });
+      return;
+    }
+    if (coverageFilter === 'no_work') {
+      exportRowsForMembers(filteredRows, {
+        mode: 'months',
+        label: 'not claimable no work',
+        filenameSlug: 'no-work',
+      });
+      return;
+    }
+    exportRowsForMembers(filteredRows, {
+      mode: 'member',
+      label: `coverage ${coverageFilter}`,
+      filenameSlug: `filter-${coverageFilter}`,
+    });
+  }, [coverageFilter, exportRowsForMembers, filteredRows]);
+
+  const downloadUnsubmittedQueueCsv = useCallback(() => {
+    const ids = new Set(queueSummary.unsubmittedMembers.map((m) => m.clientId2 || m.id));
+    const members = rows.filter(
+      (row) => ids.has(row.clientId2) || ids.has(row.id)
+    );
+    exportRowsForMembers(members, {
+      mode: 'unsubmitted',
+      label: 'Inputted · no Claim_Status',
+      filenameSlug: 'unsubmitted-blank-claim-status',
+    });
+  }, [exportRowsForMembers, queueSummary.unsubmittedMembers, rows]);
 
   const saveMonthDisposition = async (
     row: KaiserT2038ClaimAuditRow,
@@ -1305,11 +1737,40 @@ export default function KaiserT2038ClaimAuditPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Value at ${T2038_CLAIM_AUDIT_RATE_USD}/claim</CardTitle>
             <CardDescription>
-              H2022 not-sent is all H2022 members · claimable / no-work follow current CalAIM_Status + auth filters
+              Blank Claim_Status = inputted in Caspio, not submitted · H2022 not-sent is all H2022 · others follow
+              CalAIM_Status + auth filters
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <button
+                type="button"
+                className="rounded border border-amber-200 bg-amber-50/40 px-3 py-2 text-left transition hover:bg-amber-100/60"
+                onClick={() => {
+                  setSummaryUnsubmittedOpen(true);
+                  setCoverageFilter('unsubmitted');
+                  setQuery('');
+                  document
+                    .getElementById('kaiser-t2038-gap-queues')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              >
+                <div className="text-xs font-medium text-amber-950">
+                  Inputted · no Claim_Status
+                </div>
+                <div className="text-2xl font-semibold tabular-nums">
+                  {valueSummary.unsubmittedClaims ?? 0}{' '}
+                  <span className="text-base font-medium text-amber-800/80">rows</span>
+                </div>
+                <div className="text-sm font-medium text-amber-900">
+                  {formatUsd(valueSummary.unsubmittedAmountUsd)} · {valueSummary.unsubmittedMemberCount ?? 0}{' '}
+                  member{(valueSummary.unsubmittedMemberCount ?? 0) === 1 ? '' : 's'}
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Big number = Caspio claim rows with blank Claim_Status · badge below = unique members (e.g. Daniel
+                  Shannon can have many blank-status DOS rows)
+                </p>
+              </button>
               <button
                 type="button"
                 className="rounded border border-violet-200 bg-violet-50/40 px-3 py-2 text-left transition hover:bg-violet-100/60"
@@ -1382,28 +1843,133 @@ export default function KaiserT2038ClaimAuditPage() {
               <Button
                 type="button"
                 size="sm"
-                disabled={queueSummary.claimableMembers.length === 0}
-                onClick={() => openClaimableSubmit()}
+                disabled={queueSummary.readyToPushMembers.length === 0}
+                onClick={() => openClaimableSubmit(queueSummary.readyToPushMembers)}
               >
-                Preview &amp; push claimable to Caspio
+                Preview &amp; push ready to Caspio ({queueSummary.readyToPushMonthTotal})
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={pushedClaimTargets.length === 0 || isBuildingEdi}
-                onClick={() => void downloadPushedClaimsEdi()}
+                disabled={pushedLogLoading}
+                onClick={() => void loadPushedLog()}
+              >
+                {pushedLogLoading ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Pushed claims log / SDS batch
+                {pushedClaimTargets.length ? ` (${pushedClaimTargets.length} in view)` : ''}
+              </Button>
+              <span className="self-center text-[11px] text-muted-foreground">
+                No future DOS · ≥30d after last claim · re-push needs override
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {pushedLogOpen ? (
+        <Card className="border-emerald-200/80">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Pushed claims log → SDS batch</CardTitle>
+            <CardDescription>
+              Every Caspio push is logged. Select rows to build a Smart Data Solutions 837P test file.
+              Already-pushed months stay locked unless staff override with a reason.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!pushedLog.length}
+                onClick={() => setSelectedPushedLogIds(new Set(pushedLog.map((entry) => entry.id)))}
+              >
+                Select all ({pushedLog.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={selectedPushedLogIds.size === 0}
+                onClick={() => setSelectedPushedLogIds(new Set())}
+              >
+                Clear selection
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isBuildingEdi || (selectedPushedLogIds.size === 0 && pushedClaimTargets.length === 0)}
+                onClick={() => void downloadSelectedPushedClaimsEdi()}
               >
                 {isBuildingEdi ? (
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Download className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                SDS EDI for pushed ({pushedClaimTargets.length})
+                SDS EDI for selected ({selectedPushedLogIds.size || 'all in view'})
               </Button>
-              <span className="self-center text-[11px] text-muted-foreground">
-                Or use Preview / Push on each month under the member
-              </span>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void loadPushedLog()}>
+                Refresh log
+              </Button>
+            </div>
+            <div className="max-h-72 overflow-auto rounded border bg-white">
+              {pushedLogLoading ? (
+                <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading pushed claims…
+                </div>
+              ) : pushedLog.length === 0 ? (
+                <p className="px-3 py-6 text-sm text-muted-foreground">
+                  No pushed claims logged yet. Push a claimable month to Caspio first.
+                </p>
+              ) : (
+                <ul className="divide-y text-xs">
+                  {pushedLog.map((entry) => {
+                    const selected = selectedPushedLogIds.has(entry.id);
+                    return (
+                      <li key={entry.id} className="flex items-start gap-2 px-3 py-2">
+                        <Checkbox
+                          checked={selected}
+                          onCheckedChange={(value) =>
+                            togglePushedLogSelection(entry.id, value === true)
+                          }
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium text-slate-900">
+                            {entry.memberName || entry.clientId2} · {entry.monthLabel || entry.monthKey}
+                            {entry.wasRepushOverride ? (
+                              <Badge variant="outline" className="ml-1.5 border-amber-300 bg-amber-50 text-amber-950">
+                                override
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="text-muted-foreground">
+                            {[
+                              entry.clientId2,
+                              entry.caspioDateOfService ? `DOS ${entry.caspioDateOfService}` : '',
+                              entry.caspioClaimPkId ? `PK ${entry.caspioClaimPkId}` : '',
+                              entry.caspioPushedAt
+                                ? new Date(entry.caspioPushedAt).toLocaleString()
+                                : '',
+                              entry.actorName || entry.actorEmail || '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                          {entry.repushOverrideReason ? (
+                            <div className="text-amber-900">Override: {entry.repushOverrideReason}</div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -1419,7 +1985,8 @@ export default function KaiserT2038ClaimAuditPage() {
               {authFilter !== 'all' ? ` · auth ${authFilter}` : ''} · {queueSummary.scopedCount} members ·{' '}
               {queueSummary.totalOpenGapMonths} open gap month
               {queueSummary.totalOpenGapMonths === 1 ? '' : 's'} · {queueSummary.noClaimsMembers.length} no
-              claims yet · {queueSummary.claimableMembers.length} claimable ·{' '}
+              claims yet · {queueSummary.claimableMembers.length} awaiting Claim_Status ·{' '}
+              {queueSummary.readyToPushMembers.length} ready to push ·{' '}
               {queueSummary.noWorkMembers.length} not claimable
             </CardDescription>
           </CardHeader>
@@ -1510,13 +2077,15 @@ export default function KaiserT2038ClaimAuditPage() {
                   ) : (
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className="font-medium text-emerald-950">Claimable · notes on file</span>
+                  <span className="font-medium text-emerald-950">
+                    Claimable for preview · pushed, blank Claim_Status
+                  </span>
                   <Badge variant="outline" className="bg-emerald-50 text-emerald-950 border-emerald-300">
                     {queueSummary.claimableMembers.length}
                   </Badge>
                   <span className="truncate text-xs text-muted-foreground">
                     {queueSummary.claimableMonthTotal} month
-                    {queueSummary.claimableMonthTotal === 1 ? '' : 's'} · click member to see why
+                    {queueSummary.claimableMonthTotal === 1 ? '' : 's'} · leaves when Claim_Status is set
                   </span>
                 </button>
                 <Button
@@ -1525,16 +2094,17 @@ export default function KaiserT2038ClaimAuditPage() {
                   variant="secondary"
                   className="h-7 shrink-0"
                   disabled={queueSummary.claimableMembers.length === 0}
-                  onClick={() => openClaimableSubmit()}
+                  onClick={() => openClaimableSubmit(queueSummary.claimableMembers, { previewPushed: true })}
                 >
-                  Submit claims…
+                  Preview pushed…
                 </Button>
               </div>
               {summaryClaimableOpen ? (
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-emerald-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.claimableMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No claimable months in this filter set (need notes that month).
+                      No Caspio-pushed claims with blank Claim_Status in this filter. They leave this list when
+                      Claim_Status is set in Caspio.
                     </p>
                   ) : (
                     queueSummary.claimableMembers.map((member) => (
@@ -1560,11 +2130,7 @@ export default function KaiserT2038ClaimAuditPage() {
                           </span>
                           <span className="text-emerald-900">{member.why}</span>
                           <span className="ml-auto min-w-0 truncate text-emerald-950">
-                            {member.months
-                              .map((month) =>
-                                month.noteCount > 0 ? `${month.label} (${month.noteCount} notes)` : month.label
-                              )
-                              .join(', ')}
+                            {member.months.map((month) => month.label).join(', ')}
                           </span>
                         </button>
                         <Button
@@ -1572,7 +2138,7 @@ export default function KaiserT2038ClaimAuditPage() {
                           size="sm"
                           variant="outline"
                           className="h-6 shrink-0 px-2 text-[11px]"
-                          onClick={() => openClaimableSubmit([member])}
+                          onClick={() => openClaimableSubmit([member], { previewPushed: true })}
                         >
                           Preview
                         </Button>
@@ -1715,6 +2281,79 @@ export default function KaiserT2038ClaimAuditPage() {
                         <span className="text-slate-700">{member.why}</span>
                         <span className="ml-auto min-w-0 truncate text-slate-900">
                           {member.months.map((month) => month.label).join(', ')}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="rounded border border-amber-200">
+              <div className="flex items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm hover:bg-amber-50/70"
+                  onClick={() => setSummaryUnsubmittedOpen((open) => !open)}
+                >
+                  {summaryUnsubmittedOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="font-medium text-amber-950">Inputted in Caspio · no Claim_Status</span>
+                  <Badge variant="outline" className="bg-amber-50 text-amber-950 border-amber-300">
+                    {queueSummary.unsubmittedMembers.length} members
+                  </Badge>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {queueSummary.unsubmittedClaimTotal} Caspio row
+                    {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status
+                  </span>
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0"
+                  disabled={queueSummary.unsubmittedMembers.length === 0}
+                  onClick={() => downloadUnsubmittedQueueCsv()}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  CSV
+                </Button>
+              </div>
+              {summaryUnsubmittedOpen ? (
+                <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-amber-50/30 px-2 py-1.5 text-xs">
+                  {queueSummary.unsubmittedMembers.length === 0 ? (
+                    <p className="px-1 py-2 text-muted-foreground">
+                      No members with Caspio-inputted claims that still have blank Claim_Status in this filter.
+                    </p>
+                  ) : (
+                    queueSummary.unsubmittedMembers.map((member) => (
+                      <button
+                        key={`unsubmitted-${member.id}`}
+                        type="button"
+                        className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1.5 py-1 text-left hover:bg-amber-100/70"
+                        onClick={() =>
+                          focusMemberInList({
+                            id: member.id,
+                            clientId2: member.clientId2,
+                            name: member.name,
+                            coverage: 'unsubmitted',
+                          })
+                        }
+                      >
+                        <span className="min-w-0 truncate font-medium">{member.name}</span>
+                        <span className="hidden shrink-0 lg:inline">
+                          {statusLine(member.calaimStatus, member.kaiserStatus)}
+                        </span>
+                        <span className="ml-auto min-w-0 truncate text-amber-950">
+                          {member.unsubmittedClaimCount} blank status
+                          {member.unsubmittedClaimDates.length
+                            ? ` · DOS ${member.unsubmittedClaimDates.slice(0, 4).join(', ')}${
+                                member.unsubmittedClaimDates.length > 4 ? '…' : ''
+                              }`
+                            : ''}
                         </span>
                       </button>
                     ))
@@ -1978,6 +2617,7 @@ export default function KaiserT2038ClaimAuditPage() {
               <option value="incomplete">Gaps + claimable + no claims yet</option>
               <option value="gaps_only">Gaps only</option>
               <option value="claimable">Claimable (notes that month)</option>
+              <option value="unsubmitted">Inputted in Caspio · no Claim_Status</option>
               <option value="no_work">Not claimable (no notes / no work)</option>
               <option value="no_claims_yet">No claims only</option>
               <option value="next_claim_due">Next claim due (≥30d since last DOS)</option>
@@ -2028,11 +2668,24 @@ export default function KaiserT2038ClaimAuditPage() {
       </Card>
 
       <Card id="kaiser-t2038-members">
-        <CardHeader>
-          <CardTitle>Members</CardTitle>
-          <CardDescription>
-            Expand a row for the month grid (claimed / not claimed + DOS) and No claim / Claimable checkoffs.
-          </CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+          <div className="space-y-1.5">
+            <CardTitle>Members</CardTitle>
+            <CardDescription>
+              Expand a row for the month grid (claimed / not claimed + DOS) and No claim / Claimable checkoffs.
+              Download exports the current filter (member, DOB, MRN, dates of service, etc.).
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={filteredRows.length === 0}
+            onClick={() => downloadCurrentFilterCsv()}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            Download CSV ({filteredRows.length})
+          </Button>
         </CardHeader>
         <CardContent className="space-y-2">
           {isLoading && rows.length === 0 ? (
@@ -2188,28 +2841,9 @@ export default function KaiserT2038ClaimAuditPage() {
                               } · Justified ${row.justifiedMonthCount} · Open gaps ${row.openMissingMonthCount}`}
                         </div>
                         {row.futureClaimDue && row.nextClaimMonthKey ? (
-                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <span className="text-[11px] font-medium text-sky-950">
-                              Future claim ready · {row.nextClaimMonthKey} (last DOS{' '}
-                              {lastClaimDateFor(row) || '—'}, ≥30 days)
-                            </span>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() =>
-                                openClaimableSubmit(undefined, {
-                                  single: {
-                                    clientId2: row.clientId2,
-                                    monthKey: row.nextClaimMonthKey!,
-                                    memberName: row.memberName,
-                                  },
-                                })
-                              }
-                            >
-                              Preview / Push
-                            </Button>
+                          <div className="pt-0.5 text-[11px] font-medium text-sky-950">
+                            Future claim ready · {row.nextClaimMonthKey} (last DOS{' '}
+                            {lastClaimDateFor(row) || '—'}, ≥30 days)
                           </div>
                         ) : null}
                         {!row.noClaimsYet &&
@@ -2250,6 +2884,26 @@ export default function KaiserT2038ClaimAuditPage() {
                     </div>
                   </button>
                   <div className="flex shrink-0 flex-col justify-center gap-1 py-1 pr-2">
+                    {row.futureClaimDue && row.nextClaimMonthKey ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openClaimableSubmit(undefined, {
+                            single: {
+                              clientId2: row.clientId2,
+                              monthKey: row.nextClaimMonthKey!,
+                              memberName: row.memberName,
+                            },
+                          });
+                        }}
+                      >
+                        Preview / Push
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       size="sm"
@@ -2307,12 +2961,12 @@ export default function KaiserT2038ClaimAuditPage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={isBuildingEdi}
-                            onClick={() => void downloadPushedClaimsEdi()}
-                            title="Download SDS EDI for all pushed claimable months"
+                            disabled={pushedLogLoading}
+                            onClick={() => void loadPushedLog()}
+                            title="Open pushed claims log to select SDS EDI batch"
                           >
                             <Download className="mr-2 h-3.5 w-3.5" />
-                            SDS EDI
+                            SDS log
                           </Button>
                         ) : null}
                       </div>
@@ -2356,7 +3010,13 @@ export default function KaiserT2038ClaimAuditPage() {
                               const isClaimable = month.status === 'claimable';
                               const isPushed = Boolean(month.caspioPushedAt);
                               const noNotes = month.noteEvidence === 'no_notes';
-                              const canPush = isClaimable && !isPushed && !isClaimed && Boolean(row.clientId2);
+                              const pushReady =
+                                isClaimable &&
+                                !isPushed &&
+                                !isClaimed &&
+                                Boolean(row.clientId2) &&
+                                isMonthPushReadyNow(row, month.monthKey);
+                              const canPush = pushReady;
                               const statusLabel = isClaimed
                                 ? 'claimed'
                                 : isPushed
@@ -2452,7 +3112,38 @@ export default function KaiserT2038ClaimAuditPage() {
                                     </label>
                                     <span className="flex w-[7.25rem] items-center justify-end gap-1">
                                       {isPushed ? (
-                                        <span className="text-[11px] text-emerald-800">Pushed</span>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 px-2 text-[11px]"
+                                          title="View pushed claim (override required to re-push)"
+                                          onClick={() =>
+                                            openClaimableSubmit(undefined, {
+                                              single: {
+                                                clientId2: row.clientId2,
+                                                monthKey: month.monthKey,
+                                                memberName: row.memberName,
+                                              },
+                                            })
+                                          }
+                                        >
+                                          Pushed
+                                        </Button>
+                                      ) : isClaimable && !isClaimed && !pushReady ? (
+                                        <span
+                                          className="max-w-[7.25rem] text-right text-[10px] leading-tight text-amber-800"
+                                          title={
+                                            dateOfServiceForClaimMonth(
+                                              month.monthKey,
+                                              row.authorizationStart,
+                                              row.authorizationEnd,
+                                              row.lastClaimDate || null
+                                            ).blockers.join(' · ') || 'Waiting on 30-day / DOS date'
+                                          }
+                                        >
+                                          Not yet
+                                        </span>
                                       ) : canPush ? (
                                         <>
                                           <Button
@@ -2570,10 +3261,10 @@ export default function KaiserT2038ClaimAuditPage() {
                         ) : null}
                       </div>
                       <p className="mt-2 text-[11px] text-muted-foreground">
-                        Claimable months: Preview / Push next to the checkbox opens the Caspio field list, then submit.
-                        After push the month shows <span className="font-medium">pushed</span> and cannot be pushed
-                        again. Use <span className="font-medium">SDS EDI for pushed</span> for Smart Data Solutions
-                        upload. Rate ${T2038_CLAIM_AUDIT_RATE_USD}/claim.
+                        Claimable months: Preview / Push opens the Caspio field list. Push is blocked when DOS is in
+                        the future or &lt;30 days after the last claim. After push the month is locked unless staff
+                        override. Use <span className="font-medium">Pushed claims log / SDS batch</span> to select
+                        logged claims for Smart Data Solutions. Rate ${T2038_CLAIM_AUDIT_RATE_USD}/claim.
                         {noWorkMonths.length > 0
                           ? ` · ${noWorkMonths.length} month${
                               noWorkMonths.length === 1 ? '' : 's'

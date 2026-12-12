@@ -4,6 +4,7 @@
  */
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
+  daysBetween,
   formatCompactDate,
   formatUsDate,
   parseDateOnly,
@@ -130,10 +131,69 @@ function addDays(date: Date, days: number): Date {
 }
 
 /**
+ * Validate a final Date_of_Service for Caspio / SDS push:
+ * - must parse
+ * - ≥ last claimed DOS + 30 days (when a prior claim exists)
+ * - on/before Auth_End (when present)
+ * - on/before today (no future DOS — e.g. wait until 12/30 before pushing that DOS)
+ */
+export function validateConnectionsClaimDateOfService(opts: {
+  dateOfService: string | Date | null | undefined;
+  lastDateOfService?: string | Date | null;
+  authEnd?: string | Date | null;
+  minGapDays?: number;
+  today?: Date;
+}): string[] {
+  const minGapDays = Math.max(1, opts.minGapDays ?? T2038_MIN_DAYS_AFTER_LAST_DOS);
+  const today = startOfToday(opts.today || new Date());
+  const dos =
+    opts.dateOfService instanceof Date
+      ? startOfToday(opts.dateOfService)
+      : parseDateOnly(opts.dateOfService);
+  if (!dos) return ['Missing or invalid Date_of_Service'];
+
+  const blockers: string[] = [];
+  const last =
+    opts.lastDateOfService instanceof Date
+      ? startOfToday(opts.lastDateOfService)
+      : parseDateOnly(opts.lastDateOfService);
+  const lastDosLabel = last ? formatUsDate(last) : '';
+  if (last) {
+    const daysSinceLast = daysBetween(last, today);
+    if (daysSinceLast < minGapDays) {
+      blockers.push(
+        `Only ${daysSinceLast} day${daysSinceLast === 1 ? '' : 's'} since last claimed claim ${lastDosLabel} — need ≥${minGapDays} days before Caspio / SDS push`
+      );
+    }
+    const minDos = addDays(last, minGapDays);
+    if (dos.getTime() < minDos.getTime()) {
+      blockers.push(
+        `Date_of_Service must be ≥${minGapDays} days after last claimed claim ${lastDosLabel} (earliest ${formatUsDate(minDos)})`
+      );
+    }
+  }
+
+  const end =
+    opts.authEnd instanceof Date ? startOfToday(opts.authEnd) : parseDateOnly(opts.authEnd);
+  if (end && dos.getTime() > end.getTime()) {
+    blockers.push(`Date_of_Service falls after Auth_End ${formatUsDate(end)}`);
+  }
+
+  if (dos.getTime() > today.getTime()) {
+    blockers.push(
+      `Date_of_Service ${formatUsDate(dos)} is after today ${formatUsDate(today)} — cannot push to Caspio or SDS until that date`
+    );
+  }
+
+  return blockers;
+}
+
+/**
  * PMPM DOS for a claimable month:
  * - prefer the 1st of the month (clamped into auth start)
  * - never earlier than last *claimed* claim Date_of_Service + 30 days
  * - must still be on/before Auth_End when Auth_End exists
+ * - must be on/before today (future DOS blocks Caspio / SDS push)
  */
 export function dateOfServiceForClaimMonth(
   monthKey: string,
@@ -165,17 +225,20 @@ export function dateOfServiceForClaimMonth(
     }
   }
 
-  const blockers: string[] = [];
-  if (end && dos.getTime() > end.getTime()) {
-    blockers.push(
-      last
-        ? `Date_of_Service must be ≥${minGapDays} days after last claimed claim ${lastDosLabel}, but that falls after Auth_End ${formatUsDate(end)}`
-        : `Date_of_Service falls after Auth_End ${formatUsDate(end)}`
-    );
-    return { date: null, blockers, adjustedForLastDos, lastDosLabel };
-  }
+  const timingBlockers = validateConnectionsClaimDateOfService({
+    dateOfService: dos,
+    lastDateOfService: last,
+    authEnd: end,
+    minGapDays,
+  });
 
-  return { date: dos, blockers, adjustedForLastDos, lastDosLabel };
+  // Keep suggested DOS visible even when blocked (e.g. future 12/30) so staff know when it opens.
+  return {
+    date: dos,
+    blockers: timingBlockers,
+    adjustedForLastDos,
+    lastDosLabel,
+  };
 }
 
 function formatMonthLabel(monthKey: string) {

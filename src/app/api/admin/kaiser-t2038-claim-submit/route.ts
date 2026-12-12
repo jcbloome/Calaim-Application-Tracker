@@ -6,21 +6,27 @@ import {
   buildEdiForConnectionsClaimPreviews,
   CONNECTIONS_CLAIM_SUBMIT_TABLE,
   resolveConnectionsClaimUserIdFk,
+  validateConnectionsClaimDateOfService,
   type ClaimSubmitSubmitter,
   type ConnectionsT2038ClaimPreview,
 } from '@/lib/kaiser-t2038-connections-claim-submit';
 import {
   appendClaimAuditActivity,
+  appendClaimPushedLog,
   collectServiceDatesFromClaimRow,
   DEFAULT_NOTES_CLAIMABLE_REASON,
+  formatMonthLabel,
   isClaimRowSubmitted,
   justificationDocId,
   KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION,
   KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION,
+  KAISER_T2038_CLAIMS_PUSHED_LOG_COLLECTION,
   normalizeClientId2Key,
   parseClaimServiceDate,
+  type ClaimPushedLogEntry,
   type MonthJustification,
 } from '@/lib/kaiser-t2038-claim-audit';
+import { parseDateOnly } from '@/lib/t2038-claims';
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
   sanitizeT2038ClaimSettings,
@@ -459,7 +465,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action || 'preview').trim().toLowerCase();
     const targets = parseTargets(body);
-    if (!targets.length && action !== 'edi_pushed') {
+    if (!targets.length && action !== 'edi_pushed' && action !== 'list_pushed') {
       return NextResponse.json(
         { success: false, error: 'Provide targets: [{ clientId2, monthKey }].' },
         { status: 400 }
@@ -467,6 +473,76 @@ export async function POST(request: NextRequest) {
     }
 
     const { adminDb } = await import('@/firebase-admin');
+
+    if (action === 'list_pushed') {
+      const snap = await adminDb
+        .collection(KAISER_T2038_CLAIMS_PUSHED_LOG_COLLECTION)
+        .limit(2000)
+        .get();
+      const entries: ClaimPushedLogEntry[] = snap.docs.map(
+        (doc: { id: string; data: () => Record<string, unknown> }) => {
+          const data = doc.data() || {};
+          return {
+            id: doc.id,
+            clientId2: String(data.clientId2 || '').trim(),
+            monthKey: String(data.monthKey || '').trim(),
+            memberName: String(data.memberName || '').trim(),
+            monthLabel:
+              String(data.monthLabel || '').trim() ||
+              formatMonthLabel(String(data.monthKey || '').trim()),
+            caspioPushedAt: String(data.caspioPushedAt || '').trim(),
+            caspioClaimPkId: String(data.caspioClaimPkId || '').trim(),
+            caspioDateOfService: String(data.caspioDateOfService || '').trim(),
+            table: String(data.table || CONNECTIONS_CLAIM_SUBMIT_TABLE).trim(),
+            actorName: String(data.actorName || '').trim(),
+            actorEmail: String(data.actorEmail || '').trim(),
+            actorUid: String(data.actorUid || '').trim(),
+            wasRepushOverride: Boolean(data.wasRepushOverride),
+            repushOverrideReason: String(data.repushOverrideReason || '').trim(),
+          };
+        }
+      );
+      entries.sort((a, b) => String(b.caspioPushedAt).localeCompare(String(a.caspioPushedAt)));
+
+      // Fallback: synthesize from justifications when the dedicated log is still empty.
+      if (!entries.length) {
+        const justSnap = await adminDb
+          .collection(KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION)
+          .limit(5000)
+          .get();
+        for (const doc of justSnap.docs as Array<{
+          id: string;
+          data: () => Record<string, unknown>;
+        }>) {
+          const data = doc.data() || {};
+          const pushedAt = String(data.caspioPushedAt || '').trim();
+          if (!pushedAt) continue;
+          const clientId2 = String(data.clientId2 || '').trim();
+          const monthKey = String(data.monthKey || '').trim();
+          if (!clientId2 || !monthKey) continue;
+          entries.push({
+            id: `synth-${doc.id}`,
+            clientId2,
+            monthKey,
+            memberName: String(data.memberName || '').trim(),
+            monthLabel: formatMonthLabel(monthKey),
+            caspioPushedAt: pushedAt,
+            caspioClaimPkId: String(data.caspioClaimPkId || '').trim(),
+            caspioDateOfService: String(data.caspioDateOfService || '').trim(),
+            table: CONNECTIONS_CLAIM_SUBMIT_TABLE,
+            actorName: String(data.justifiedBy || data.justifiedByEmail || '').trim(),
+            actorEmail: String(data.justifiedByEmail || '').trim(),
+            actorUid: String(data.uid || '').trim(),
+            wasRepushOverride: false,
+            repushOverrideReason: '',
+          });
+        }
+        entries.sort((a, b) => String(b.caspioPushedAt).localeCompare(String(a.caspioPushedAt)));
+      }
+
+      return NextResponse.json({ success: true, action: 'list_pushed', entries });
+    }
+
     const [{ byId, credentials }, { settings, edi }, submitter] = await Promise.all([
       loadMembersByClientId2(),
       loadClaimSettingsAndEdi(),
@@ -505,6 +581,17 @@ export async function POST(request: NextRequest) {
     if (action === 'push') {
       // Push one claim at a time when previewId is set; otherwise push all ready claims.
       const previewId = String(body.previewId || '').trim();
+      const allowRepushOverride = body.allowRepushOverride === true;
+      const repushOverrideReason = String(body.repushOverrideReason || '').trim();
+      if (allowRepushOverride && repushOverrideReason.length < 8) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Re-push override requires a reason (at least 8 characters).',
+          },
+          { status: 400 }
+        );
+      }
       let toPush = previewId
         ? previews.filter((row) => row.id === previewId)
         : previews.filter((row) => row.blockers.length === 0);
@@ -512,10 +599,7 @@ export async function POST(request: NextRequest) {
       if (previewId && !toPush.length && targets.length === 1) {
         const target = targets[0];
         toPush = previews.filter(
-          (row) =>
-            row.clientId2 === target.clientId2 &&
-            row.monthKey === target.monthKey &&
-            row.blockers.length === 0
+          (row) => row.clientId2 === target.clientId2 && row.monthKey === target.monthKey
         );
       }
       if (!toPush.length) {
@@ -534,19 +618,7 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      const blocked = toPush.filter((row) => row.blockers.length > 0);
-      if (blocked.length) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Cannot push blocked claim(s): ${blocked.map((row) => row.memberName).join(', ')}`,
-            previews: toPush,
-          },
-          { status: 400 }
-        );
-      }
 
-      const { adminDb } = await import('@/firebase-admin');
       const token = await getCaspioToken(credentials);
       const results: Array<{
         id: string;
@@ -554,6 +626,7 @@ export async function POST(request: NextRequest) {
         monthKey: string;
         ok: boolean;
         alreadyPushed?: boolean;
+        repushOverride?: boolean;
         pkId?: string;
         caspioPushedAt?: string;
         error?: string;
@@ -569,8 +642,8 @@ export async function POST(request: NextRequest) {
           const existing = await ref.get();
           const existingData = (existing.exists ? existing.data() : {}) as Record<string, unknown>;
           const alreadyAt = String(existingData?.caspioPushedAt || '').trim();
-          if (alreadyAt) {
-            // Hard-block re-push — do not treat as success.
+          if (alreadyAt && !allowRepushOverride) {
+            // Hard-block re-push unless staff explicitly overrides.
             results.push({
               id: preview.id,
               clientId2: preview.clientId2,
@@ -579,7 +652,7 @@ export async function POST(request: NextRequest) {
               alreadyPushed: true,
               pkId: String(existingData?.caspioClaimPkId || ''),
               caspioPushedAt: alreadyAt,
-              error: `Already pushed on ${alreadyAt.slice(0, 10)} — cannot push again.`,
+              error: `Already pushed on ${alreadyAt.slice(0, 10)} — cannot push again without override.`,
               caspioBody: preview.caspioBody,
             });
             continue;
@@ -588,6 +661,36 @@ export async function POST(request: NextRequest) {
           const overrideDos =
             toPush.length === 1 && dateOfServiceOverride ? dateOfServiceOverride : '';
           const finalDos = overrideDos || preview.dateOfService;
+          const lastDos =
+            lastDosByClient.get(preview.clientId2) ||
+            lastDosByClient.get(normalizeClientId2(preview.clientId2)) ||
+            lastDosByClient.get(normalizeClientId2Key(preview.clientId2)) ||
+            null;
+          const authEnd = String(preview.caspioBody?.Auth_End || '').trim();
+          // Re-push override of the same month skips the 30-day gap vs its own prior push;
+          // future DOS and Auth_End still apply.
+          const timingBlockers = validateConnectionsClaimDateOfService({
+            dateOfService: finalDos,
+            lastDateOfService: alreadyAt && allowRepushOverride ? null : lastDos,
+            authEnd,
+          });
+          const fieldBlockers = (preview.blockers || []).filter(
+            (msg) =>
+              !/Date_of_Service|after today|days since last|≥\d+\s*days after last/i.test(msg)
+          );
+          const allBlockers = [...timingBlockers, ...fieldBlockers];
+          if (allBlockers.length) {
+            results.push({
+              id: preview.id,
+              clientId2: preview.clientId2,
+              monthKey: preview.monthKey,
+              ok: false,
+              error: allBlockers.join(' · '),
+              caspioBody: preview.caspioBody,
+            });
+            continue;
+          }
+
           const caspioBody = {
             ...preview.caspioBody,
             ...(finalDos ? { Date_of_Service: finalDos } : {}),
@@ -600,6 +703,7 @@ export async function POST(request: NextRequest) {
               ''
           );
           const caspioPushedAt = new Date().toISOString();
+          const wasRepush = Boolean(alreadyAt);
           const payload: MonthJustification = {
             clientId2: preview.clientId2,
             monthKey: preview.monthKey,
@@ -616,6 +720,13 @@ export async function POST(request: NextRequest) {
             {
               ...payload,
               uid: authz.uid,
+              ...(wasRepush
+                ? {
+                    caspioRepushOverrideAt: caspioPushedAt,
+                    caspioRepushOverrideReason: repushOverrideReason,
+                    caspioPriorClaimPkId: String(existingData?.caspioClaimPkId || ''),
+                  }
+                : {}),
             },
             { merge: true }
           );
@@ -623,10 +734,14 @@ export async function POST(request: NextRequest) {
             clientId2: preview.clientId2,
             monthKey: preview.monthKey,
             memberName: preview.memberName || '',
-            action: 'claim_pushed',
-            summary: `Pushed ${preview.monthLabel || preview.monthKey} to Caspio${
-              finalDos ? ` · DOS ${finalDos}` : ''
-            }${pkId ? ` · PK_ID ${pkId}` : ''}`,
+            action: wasRepush ? 'claim_repush_override' : 'claim_pushed',
+            summary: wasRepush
+              ? `Re-pushed ${preview.monthLabel || preview.monthKey} to Caspio (override)${
+                  finalDos ? ` · DOS ${finalDos}` : ''
+                }${pkId ? ` · PK_ID ${pkId}` : ''} · ${repushOverrideReason}`
+              : `Pushed ${preview.monthLabel || preview.monthKey} to Caspio${
+                  finalDos ? ` · DOS ${finalDos}` : ''
+                }${pkId ? ` · PK_ID ${pkId}` : ''}`,
             actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
             actorEmail: String(authz.email || '').trim(),
             actorUid: String(authz.uid || ''),
@@ -635,8 +750,29 @@ export async function POST(request: NextRequest) {
               caspioClaimPkId: pkId,
               caspioDateOfService: finalDos || '',
               table: CONNECTIONS_CLAIM_SUBMIT_TABLE,
+              ...(wasRepush ? { repushOverrideReason, priorPushedAt: alreadyAt } : {}),
             },
           });
+          await appendClaimPushedLog(adminDb, {
+            clientId2: preview.clientId2,
+            monthKey: preview.monthKey,
+            memberName: preview.memberName || '',
+            monthLabel: preview.monthLabel || formatMonthLabel(preview.monthKey),
+            caspioPushedAt,
+            caspioClaimPkId: pkId,
+            caspioDateOfService: finalDos || '',
+            table: CONNECTIONS_CLAIM_SUBMIT_TABLE,
+            actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
+            actorEmail: String(authz.email || '').trim(),
+            actorUid: String(authz.uid || ''),
+            wasRepushOverride: wasRepush,
+            repushOverrideReason: wasRepush ? repushOverrideReason : '',
+          });
+          // Chain 30-day spacing for multi-month batches in the same request.
+          const parsedFinal = parseDateOnly(finalDos);
+          if (parsedFinal) {
+            rememberLastDos(lastDosByClient, preview.clientId2, parsedFinal);
+          }
           results.push({
             id: preview.id,
             clientId2: preview.clientId2,
@@ -645,6 +781,8 @@ export async function POST(request: NextRequest) {
             pkId,
             caspioPushedAt,
             caspioBody,
+            alreadyPushed: wasRepush,
+            repushOverride: wasRepush,
           });
         } catch (err: unknown) {
           results.push({
@@ -658,8 +796,8 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const pushed = results.filter((row) => row.ok && !row.alreadyPushed);
-      const already = results.filter((row) => row.alreadyPushed);
+      const pushed = results.filter((row) => row.ok);
+      const already = results.filter((row) => row.alreadyPushed && !row.ok);
       const failed = results.filter((row) => !row.ok);
       const ediTargets = toPush.filter((preview) =>
         results.some((row) => row.id === preview.id && row.ok)
@@ -695,39 +833,65 @@ export async function POST(request: NextRequest) {
     if (action === 'edi' || action === 'edi_pushed') {
       let ediPreviews = previews.filter((row) => row.blockers.length === 0);
       if (action === 'edi_pushed') {
-        const snap = await adminDb
-          .collection(KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION)
-          .limit(5000)
-          .get();
-        const pushedTargets: ClaimTarget[] = [];
         const pushedDosByKey = new Map<string, string>();
-        snap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
-          const data = doc.data() || {};
-          if (!String(data.caspioPushedAt || '').trim()) return;
-          const clientId2 = String(data.clientId2 || '').trim();
-          const monthKey = String(data.monthKey || '').trim();
-          if (!clientId2 || !/^\d{4}-\d{2}$/.test(monthKey)) return;
-          pushedTargets.push({ clientId2, monthKey });
-          const dos = String(data.caspioDateOfService || '').trim();
-          if (dos) pushedDosByKey.set(`${clientId2}__${monthKey}`, dos);
-        });
+        let pushedTargets: ClaimTarget[] = targets;
+
+        if (!pushedTargets.length) {
+          const snap = await adminDb
+            .collection(KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION)
+            .limit(5000)
+            .get();
+          const discovered: ClaimTarget[] = [];
+          snap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
+            const data = doc.data() || {};
+            if (!String(data.caspioPushedAt || '').trim()) return;
+            const clientId2 = String(data.clientId2 || '').trim();
+            const monthKey = String(data.monthKey || '').trim();
+            if (!clientId2 || !/^\d{4}-\d{2}$/.test(monthKey)) return;
+            discovered.push({ clientId2, monthKey });
+            const dos = String(data.caspioDateOfService || '').trim();
+            if (dos) pushedDosByKey.set(`${clientId2}__${monthKey}`, dos);
+          });
+          pushedTargets = discovered;
+        } else {
+          // Prefer stored DOS from justifications for selected targets.
+          const snap = await adminDb
+            .collection(KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION)
+            .limit(5000)
+            .get();
+          const wanted = new Set(pushedTargets.map((t) => `${t.clientId2}__${t.monthKey}`));
+          snap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
+            const data = doc.data() || {};
+            if (!String(data.caspioPushedAt || '').trim()) return;
+            const clientId2 = String(data.clientId2 || '').trim();
+            const monthKey = String(data.monthKey || '').trim();
+            const key = `${clientId2}__${monthKey}`;
+            if (!wanted.has(key)) return;
+            const dos = String(data.caspioDateOfService || '').trim();
+            if (dos) pushedDosByKey.set(key, dos);
+          });
+        }
+
         const lastDos = await loadLastDosByClientId2(
           adminDb,
           pushedTargets.map((target) => target.clientId2)
         );
         const rebuilt = buildPreviewsForTargets(pushedTargets, byId, submitter, settings, lastDos);
-        ediPreviews = rebuilt.previews
-          .map((preview) => {
-            const storedDos = pushedDosByKey.get(`${preview.clientId2}__${preview.monthKey}`);
-            if (!storedDos) return preview;
-            return {
-              ...preview,
-              dateOfService: storedDos,
-              caspioBody: { ...preview.caspioBody, Date_of_Service: storedDos },
-              blockers: [],
-            };
-          })
-          .filter((row) => Boolean(row.dateOfService));
+        // Already-pushed claims use the stored DOS; skip re-applying "future DOS" / spacing
+        // blockers that would block a brand-new push — these rows already went to Caspio.
+        const ready: ConnectionsT2038ClaimPreview[] = [];
+        for (const preview of rebuilt.previews) {
+          const storedDos = pushedDosByKey.get(`${preview.clientId2}__${preview.monthKey}`);
+          const dateOfService = storedDos || preview.dateOfService;
+          if (!dateOfService) continue;
+          ready.push({
+            ...preview,
+            dateOfService,
+            caspioBody: { ...preview.caspioBody, Date_of_Service: dateOfService },
+            blockers: [],
+          });
+        }
+        ediPreviews = ready;
       }
       const ediBundle = buildEdiForConnectionsClaimPreviews(ediPreviews, byId, edi, settings);
       return NextResponse.json({
@@ -741,7 +905,10 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { success: false, error: `Unknown action "${action}". Use preview | push | edi | edi_pushed.` },
+      {
+        success: false,
+        error: `Unknown action "${action}". Use preview | push | edi | edi_pushed | list_pushed.`,
+      },
       { status: 400 }
     );
   } catch (err: unknown) {
