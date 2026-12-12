@@ -19,12 +19,19 @@ export const KAISER_T2038_CLAIM_AUDIT_ACTIVITY_COLLECTION = 'kaiser_t2038_claim_
 /** Append-only global log of every Connections Claim Submission push (for SDS batch selection). */
 export const KAISER_T2038_CLAIMS_PUSHED_LOG_COLLECTION = 'kaiser_t2038_claims_pushed_log';
 
+/** Append-only log of claims marked Claim Submitted after SDS batch transmit. */
+export const KAISER_T2038_SDS_SUBMIT_LOG_COLLECTION = 'kaiser_t2038_sds_submit_log';
+
+/** Caspio Claim_Status after SDS / clearinghouse transmit. */
+export const CASPIO_CLAIM_STATUS_SUBMITTED = 'Claim Submitted';
+
 export type ClaimAuditActivityAction =
   | 'marked_claimable'
   | 'marked_no_claim'
   | 'cleared'
   | 'claim_pushed'
-  | 'claim_repush_override';
+  | 'claim_repush_override'
+  | 'sds_submitted';
 
 export type ClaimAuditActivityEntry = {
   id: string;
@@ -57,6 +64,23 @@ export type ClaimPushedLogEntry = {
   /** True when staff explicitly overrode the already-pushed lock. */
   wasRepushOverride: boolean;
   repushOverrideReason: string;
+};
+
+/** One Caspio claim row marked Claim Submitted after SDS batch transmit. */
+export type ClaimSdsSubmitLogEntry = {
+  id: string;
+  clientId2: string;
+  monthKey: string;
+  memberName: string;
+  caspioClaimPkId: string;
+  caspioDateOfService: string;
+  claimSubmitToMcp: string;
+  claimStatus: string;
+  submittedAt: string;
+  actorName: string;
+  actorEmail: string;
+  actorUid: string;
+  batchId: string;
 };
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -405,6 +429,34 @@ export async function appendClaimPushedLog(
   } catch (err) {
     console.warn(
       '[kaiser-t2038-claim-audit] pushed-claims log write failed:',
+      String((err as { message?: string })?.message || err)
+    );
+  }
+}
+
+/** Append one row after SDS transmit + Caspio Claim_Status / Claim_Submit_To_MCP update. */
+export async function appendClaimSdsSubmitLog(
+  adminDb: { collection: (name: string) => { add: (data: Record<string, unknown>) => Promise<unknown> } },
+  entry: Omit<ClaimSdsSubmitLogEntry, 'id'>
+): Promise<void> {
+  try {
+    await adminDb.collection(KAISER_T2038_SDS_SUBMIT_LOG_COLLECTION).add({
+      clientId2: entry.clientId2,
+      monthKey: entry.monthKey,
+      memberName: entry.memberName || '',
+      caspioClaimPkId: entry.caspioClaimPkId || '',
+      caspioDateOfService: entry.caspioDateOfService || '',
+      claimSubmitToMcp: entry.claimSubmitToMcp || '',
+      claimStatus: entry.claimStatus || CASPIO_CLAIM_STATUS_SUBMITTED,
+      submittedAt: entry.submittedAt,
+      actorName: entry.actorName || '',
+      actorEmail: entry.actorEmail || '',
+      actorUid: entry.actorUid || '',
+      batchId: entry.batchId || '',
+    });
+  } catch (err) {
+    console.warn(
+      '[kaiser-t2038-claim-audit] SDS submit log write failed:',
       String((err as { message?: string })?.message || err)
     );
   }
@@ -1432,6 +1484,7 @@ export function compactClaimRecordForStorage(row: Record<string, unknown>): Reco
     'Client_First',
     'Client_Last',
     'Claim_Status',
+    'Claim_Submit_To_MCP',
     'MCP',
     'MCP_CIN',
     'Kaiser_MRN',

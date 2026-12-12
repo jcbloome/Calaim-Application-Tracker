@@ -499,7 +499,12 @@ export function ClaimableClaimSubmitModal({
 
               {currentIsPushed ? (
                 <div className="space-y-2 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-950">
-                  <p>Already pushed to Caspio — Push is locked unless you override.</p>
+                  <p>
+                    Already in Caspio — do not insert again. Use{' '}
+                    <span className="font-medium">Already inputted → SDS batch</span> on the audit
+                    page for 837P, then mark Claim Submitted + Claim_Submit_To_MCP. Push stays locked
+                    unless you override (new Caspio row only).
+                  </p>
                   <label className="flex items-start gap-2">
                     <Checkbox
                       checked={allowRepushOverride}
