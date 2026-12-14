@@ -889,17 +889,26 @@ export default function KaiserT2038ClaimAuditPage() {
           Number(b.daysSinceLastClaim || 0) - Number(a.daysSinceLastClaim || 0) ||
           a.name.localeCompare(b.name)
       );
-    // Members we did bill, now off Authorized/H2022, with gaps inside the 3-month window —
-    // ignores the status/auth filters so stopped billing is always visible.
+    // T2038 auth dates ended, but still billed history + remaining open gaps / unpushed
+    // claimable months in the 3-month window (includes H2022 — still claimable for past auth).
+    // Ignores status/auth filters so this queue stays visible.
     const exAuthGapMembers = rows
-      .filter(
-        (row) =>
-          !isClaimAuditActiveCalaimStatus(row.calaimStatus) &&
-          !row.noClaimsYet &&
-          Boolean(row.firstClaimDate) &&
-          row.openMissingMonthCount > 0
-      )
-      .map(toGapMember);
+      .filter((row) => {
+        if (!row.authEnded || row.noClaimsYet || !row.firstClaimDate) return false;
+        if (row.openMissingMonthCount > 0) return true;
+        return (row.months || []).some((month) => isUnpushedClaimableMonth(month));
+      })
+      .map((row) => {
+        const months = toMonthList(
+          row,
+          (month) => month.status === 'missing' || isUnpushedClaimableMonth(month)
+        );
+        return {
+          ...toGapMember(row),
+          openGaps: months.length,
+          months,
+        };
+      });
     const hiddenNoClaimsByStatus = new Map<string, number>();
     for (const row of rows) {
       if (!row.noClaimsYet || matchesStatusAndAuth(row)) continue;
@@ -2852,20 +2861,22 @@ export default function KaiserT2038ClaimAuditPage() {
                 ) : (
                   <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 )}
-                <span className="font-medium text-rose-950">No longer authorized — recent gaps</span>
+                <span className="font-medium text-rose-950">Auth ended — still claimable</span>
                 <Badge variant="outline" className="bg-rose-50 text-rose-950 border-rose-300">
                   {queueSummary.exAuthGapMembers.length}
                 </Badge>
                 <span className="truncate text-xs text-muted-foreground">
-                  Billed before, CalAIM_Status not Authorized · {queueSummary.exAuthOpenGapMonths} gap month
-                  {queueSummary.exAuthOpenGapMonths === 1 ? '' : 's'} (last 3 months, all filters ignored)
+                  T2038 dates ended (incl. H2022) · billed before ·{' '}
+                  {queueSummary.exAuthOpenGapMonths} open/claimable month
+                  {queueSummary.exAuthOpenGapMonths === 1 ? '' : 's'} (last 3 mo, all filters ignored)
                 </span>
               </button>
               {summaryExAuthOpen ? (
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-rose-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.exAuthGapMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No non-Authorized members with recent gaps after their first claim.
+                      No auth-ended members (including H2022) with recent open gaps or unpushed claimable
+                      months. Blank Claim_Status rows still show under H2022 not sent / Inputted.
                     </p>
                   ) : (
                     queueSummary.exAuthGapMembers.map((member) => (
@@ -2898,7 +2909,7 @@ export default function KaiserT2038ClaimAuditPage() {
                           First {member.firstClaimDate || '—'} · Last {member.lastClaimDate || '—'}
                         </span>
                         <span className="ml-auto min-w-0 truncate text-rose-900">
-                          Gaps: {member.months.map((month) => month.label).join(', ') || `${member.openGaps}`}
+                          Still open: {member.months.map((month) => month.label).join(', ') || `${member.openGaps}`}
                         </span>
                       </button>
                     ))
