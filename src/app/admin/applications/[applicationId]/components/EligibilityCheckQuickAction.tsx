@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { QaDoneMeta, toMillisSafe } from './shared';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -28,13 +29,21 @@ import { format } from 'date-fns';
 import { Checkbox } from '@/components/ui/checkbox';
 import { StatusIndicator } from './StaffApplicationTracker';
 import { type Application, type FormStatus } from '@/lib/definitions';
-import { type Dispatch, type SetStateAction, type JSX } from 'react';
+import { type Dispatch, type SetStateAction, type JSX, useEffect, useMemo, useState } from 'react';
 import { type KaiserRegion } from '@/lib/kaiser-region';
 import { getHealthNetTransitionBadgeText, isFormerlyHealthNet } from '@/lib/formerly-health-net';
 import {
   type CommunicationNoteLogEntry,
   type EligibilityScreenshotUpload,
 } from './application-detail-types';
+
+export type McpNormalHousingFields = {
+  normalHousingName: string;
+  normalHousingStreet: string;
+  normalHousingCity: string;
+  normalHousingState: string;
+  normalHousingZip: string;
+};
 
 export interface EligibilityCheckQuickActionProps {
   isCalaimEligible: boolean;
@@ -72,6 +81,56 @@ export interface EligibilityCheckQuickActionProps {
   hasEligibilityUploadsToReset: boolean;
   formStatusMap: Map<string, FormStatus>;
   getFormAction: (req: PathwayRequirement) => JSX.Element | null;
+  /** Kaiser T2038 auth-request path: staff enter MCP mailing address before Caspio push. */
+  showMcpNormalHousingFields?: boolean;
+  saveMcpNormalHousing?: (fields: McpNormalHousingFields) => Promise<void>;
+  isSavingMcpNormalHousing?: boolean;
+}
+
+function readMcpHousingFromApplication(application: Application | null | undefined): McpNormalHousingFields {
+  const app = (application || {}) as Record<string, unknown>;
+  const pick = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = String(app[key] ?? '').trim();
+      if (value) return value;
+    }
+    return '';
+  };
+  return {
+    normalHousingName: pick(
+      'normalHousingName',
+      'Normal_Housing_Name',
+      'mcpHousingName',
+      'customaryLocationName',
+      'memberCustomaryLocation',
+      'customaryLocationType'
+    ),
+    normalHousingStreet: pick(
+      'normalHousingStreet',
+      'Normal_Housing_Street',
+      'Normal_Housing_Address',
+      'memberCustomaryAddress',
+      'customaryAddress'
+    ),
+    normalHousingCity: pick(
+      'normalHousingCity',
+      'Normal_Housing_City',
+      'memberCustomaryCity',
+      'customaryCity'
+    ),
+    normalHousingState: pick(
+      'normalHousingState',
+      'Normal_Housing_State',
+      'memberCustomaryState',
+      'customaryState'
+    ) || 'CA',
+    normalHousingZip: pick(
+      'normalHousingZip',
+      'Normal_Housing_Zip',
+      'memberCustomaryZip',
+      'customaryZip'
+    ),
+  };
 }
 
 export function EligibilityCheckQuickAction({
@@ -110,7 +169,37 @@ export function EligibilityCheckQuickAction({
   hasEligibilityUploadsToReset,
   formStatusMap,
   getFormAction,
+  showMcpNormalHousingFields = false,
+  saveMcpNormalHousing,
+  isSavingMcpNormalHousing = false,
 }: EligibilityCheckQuickActionProps) {
+  const seededHousing = useMemo(
+    () => readMcpHousingFromApplication(application),
+    // Re-seed when application housing fields change (e.g. after save / reload).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      application?.id,
+      (application as any)?.normalHousingName,
+      (application as any)?.normalHousingStreet,
+      (application as any)?.normalHousingCity,
+      (application as any)?.normalHousingState,
+      (application as any)?.normalHousingZip,
+      (application as any)?.memberCustomaryAddress,
+      (application as any)?.customaryAddress,
+    ]
+  );
+  const [mcpHousing, setMcpHousing] = useState<McpNormalHousingFields>(seededHousing);
+  useEffect(() => {
+    setMcpHousing(seededHousing);
+  }, [seededHousing]);
+  const mcpHousingComplete = Boolean(
+    mcpHousing.normalHousingName.trim() &&
+      mcpHousing.normalHousingStreet.trim() &&
+      mcpHousing.normalHousingCity.trim() &&
+      mcpHousing.normalHousingState.trim() &&
+      mcpHousing.normalHousingZip.trim()
+  );
+
   return (
     <div className="order-[1]">
     <Dialog>
@@ -142,7 +231,12 @@ export function EligibilityCheckQuickAction({
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-auto">
         <DialogHeader>
           <DialogTitle>Eligibility check</DialogTitle>
-          <DialogDescription>Track CalAIM eligibility status and supporting uploads.</DialogDescription>
+          <DialogDescription>
+            Track CalAIM eligibility status and supporting uploads.
+            {showMcpNormalHousingFields
+              ? ' For T2038 auth requests, enter the managed care plan (Normal Housing) address before Push to Caspio.'
+              : ''}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -186,6 +280,129 @@ export function EligibilityCheckQuickAction({
               </div>
             </div>
           </div>
+
+          {showMcpNormalHousingFields ? (
+            <div className="space-y-3 rounded-md border border-sky-200 bg-sky-50/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium text-sky-950">
+                    Managed care plan address (Normal Housing)
+                  </div>
+                  <p className="text-xs text-sky-900/80">
+                    Required before Caspio push for T2038 auth requests. Maps to Caspio{' '}
+                    <span className="font-mono">Normal_Housing_Name</span>,{' '}
+                    <span className="font-mono">Street</span>,{' '}
+                    <span className="font-mono">City</span>,{' '}
+                    <span className="font-mono">State</span>,{' '}
+                    <span className="font-mono">Zip</span> (used later for claims). Not filled
+                    automatically when we submit the auth request.
+                  </p>
+                </div>
+                <Badge
+                  variant="outline"
+                  className={
+                    mcpHousingComplete
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-300 bg-amber-50 text-amber-900'
+                  }
+                >
+                  {mcpHousingComplete ? 'Saved for push' : 'Needed for claims'}
+                </Badge>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="mcp-normal-housing-name">Normal_Housing_Name</Label>
+                  <Input
+                    id="mcp-normal-housing-name"
+                    value={mcpHousing.normalHousingName}
+                    onChange={(event) =>
+                      setMcpHousing((prev) => ({
+                        ...prev,
+                        normalHousingName: event.target.value,
+                      }))
+                    }
+                    placeholder="Name on MCP / mailing address"
+                    disabled={isSavingMcpNormalHousing}
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="mcp-normal-housing-street">Normal_Housing_Street</Label>
+                  <Input
+                    id="mcp-normal-housing-street"
+                    value={mcpHousing.normalHousingStreet}
+                    onChange={(event) =>
+                      setMcpHousing((prev) => ({
+                        ...prev,
+                        normalHousingStreet: event.target.value,
+                      }))
+                    }
+                    placeholder="Street address"
+                    disabled={isSavingMcpNormalHousing}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="mcp-normal-housing-city">Normal_Housing_City</Label>
+                  <Input
+                    id="mcp-normal-housing-city"
+                    value={mcpHousing.normalHousingCity}
+                    onChange={(event) =>
+                      setMcpHousing((prev) => ({
+                        ...prev,
+                        normalHousingCity: event.target.value,
+                      }))
+                    }
+                    placeholder="City"
+                    disabled={isSavingMcpNormalHousing}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="mcp-normal-housing-state">Normal_Housing_State</Label>
+                    <Input
+                      id="mcp-normal-housing-state"
+                      value={mcpHousing.normalHousingState}
+                      onChange={(event) =>
+                        setMcpHousing((prev) => ({
+                          ...prev,
+                          normalHousingState: event.target.value.toUpperCase(),
+                        }))
+                      }
+                      placeholder="CA"
+                      maxLength={2}
+                      disabled={isSavingMcpNormalHousing}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="mcp-normal-housing-zip">Normal_Housing_Zip</Label>
+                    <Input
+                      id="mcp-normal-housing-zip"
+                      value={mcpHousing.normalHousingZip}
+                      onChange={(event) =>
+                        setMcpHousing((prev) => ({
+                          ...prev,
+                          normalHousingZip: event.target.value,
+                        }))
+                      }
+                      placeholder="ZIP"
+                      disabled={isSavingMcpNormalHousing}
+                    />
+                  </div>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isSavingMcpNormalHousing || !saveMcpNormalHousing}
+                onClick={() => void saveMcpNormalHousing?.(mcpHousing)}
+              >
+                {isSavingMcpNormalHousing ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                Save MCP / Normal Housing address
+              </Button>
+            </div>
+          ) : null}
+
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-sm font-medium">CalAIM Status</label>

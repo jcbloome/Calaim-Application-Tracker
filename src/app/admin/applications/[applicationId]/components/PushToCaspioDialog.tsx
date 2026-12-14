@@ -509,6 +509,57 @@ export function PushToCaspioDialog({
         ready: eligibilityCheckComplete,
       },
       {
+        key: 'mcpNormalHousing',
+        label:
+          'MCP / Normal Housing address (Eligibility check → Name, Street, City, State, ZIP)',
+        // Auth-request Kaiser pushes need these for claims; auth-received intake usually already has them from Kaiser.
+        required:
+          isKaiserHealthPlan &&
+          !isKaiserAuthReceivedIntake &&
+          !skeletonPushEnabled,
+        ready: (() => {
+          const pick = (...keys: string[]) => {
+            for (const key of keys) {
+              if (toClean((application as any)?.[key])) return true;
+            }
+            return false;
+          };
+          const hasName = pick(
+            'normalHousingName',
+            'Normal_Housing_Name',
+            'mcpHousingName',
+            'customaryLocationName',
+            'memberCustomaryLocation',
+            'customaryLocationType'
+          );
+          const hasStreet = pick(
+            'normalHousingStreet',
+            'Normal_Housing_Street',
+            'memberCustomaryAddress',
+            'customaryAddress'
+          );
+          const hasCity = pick(
+            'normalHousingCity',
+            'Normal_Housing_City',
+            'memberCustomaryCity',
+            'customaryCity'
+          );
+          const hasState = pick(
+            'normalHousingState',
+            'Normal_Housing_State',
+            'memberCustomaryState',
+            'customaryState'
+          );
+          const hasZip = pick(
+            'normalHousingZip',
+            'Normal_Housing_Zip',
+            'memberCustomaryZip',
+            'customaryZip'
+          );
+          return hasName && hasStreet && hasCity && hasState && hasZip;
+        })(),
+      },
+      {
         key: 'csSummaryComplete',
         label: 'CS Summary complete',
         required: isKaiserHealthPlan && !skeletonPushEnabled && !isDraftLikeForPush,

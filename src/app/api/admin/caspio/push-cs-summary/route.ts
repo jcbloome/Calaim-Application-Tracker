@@ -520,6 +520,59 @@ const canonicalizeApplicationData = (raw: Record<string, any>) => {
     ]) || fromNormalized('current location name') || fromNormalized('name where residing')
   );
 
+  // MCP / Normal Housing (claims mailing) — filled at eligibility for T2038 auth-request pushes.
+  const normalHousingNameValue = pickFirstNonEmpty(app, [
+    'normalHousingName',
+    'Normal_Housing_Name',
+    'mcpHousingName',
+    'customaryLocationName',
+    'memberCustomaryLocation',
+    'customaryLocationType',
+  ]) || fromNormalized('normal housing name') || fromNormalized('customary location name');
+  const normalHousingStreetValue = pickFirstNonEmpty(app, [
+    'normalHousingStreet',
+    'Normal_Housing_Street',
+    'Normal_Housing_Address',
+    'memberCustomaryAddress',
+    'customaryAddress',
+  ]) || fromNormalized('customary address') || fromNormalized('normal housing street');
+  const normalHousingCityValue = pickFirstNonEmpty(app, [
+    'normalHousingCity',
+    'Normal_Housing_City',
+    'memberCustomaryCity',
+    'customaryCity',
+  ]) || fromNormalized('customary city') || fromNormalized('normal housing city');
+  const normalHousingStateValue = pickFirstNonEmpty(app, [
+    'normalHousingState',
+    'Normal_Housing_State',
+    'memberCustomaryState',
+    'customaryState',
+  ]) || fromNormalized('customary state') || fromNormalized('normal housing state');
+  const normalHousingZipValue = pickFirstNonEmpty(app, [
+    'normalHousingZip',
+    'Normal_Housing_Zip',
+    'memberCustomaryZip',
+    'customaryZip',
+  ]) || fromNormalized('customary zip') || fromNormalized('normal housing zip');
+  setIfMissing('normalHousingName', normalHousingNameValue);
+  setIfMissing('Normal_Housing_Name', normalHousingNameValue);
+  setIfMissing('normalHousingStreet', normalHousingStreetValue);
+  setIfMissing('Normal_Housing_Street', normalHousingStreetValue);
+  setIfMissing('customaryAddress', normalHousingStreetValue);
+  setIfMissing('memberCustomaryAddress', normalHousingStreetValue);
+  setIfMissing('normalHousingCity', normalHousingCityValue);
+  setIfMissing('Normal_Housing_City', normalHousingCityValue);
+  setIfMissing('customaryCity', normalHousingCityValue);
+  setIfMissing('memberCustomaryCity', normalHousingCityValue);
+  setIfMissing('normalHousingState', normalHousingStateValue);
+  setIfMissing('Normal_Housing_State', normalHousingStateValue);
+  setIfMissing('customaryState', normalHousingStateValue);
+  setIfMissing('memberCustomaryState', normalHousingStateValue);
+  setIfMissing('normalHousingZip', normalHousingZipValue);
+  setIfMissing('Normal_Housing_Zip', normalHousingZipValue);
+  setIfMissing('customaryZip', normalHousingZipValue);
+  setIfMissing('memberCustomaryZip', normalHousingZipValue);
+
   return app;
 };
 let adminDb: any = null;
@@ -2279,6 +2332,64 @@ export async function POST(request: NextRequest) {
     setIfMissingField(snfDiversionTransitionFieldName, UNKNOWN_REQUIRED_VALUE);
     setIfMissingField(eligibilitySourceFieldName, UNKNOWN_REQUIRED_VALUE);
     setIfMissingField(normalHousingFieldName, UNKNOWN_REQUIRED_VALUE);
+    // MCP / Normal Housing address (used on claims). Prefer staff-entered eligibility values.
+    const mcpHousingName = clean(
+      pickFirstNonEmpty(applicationData as Record<string, any>, [
+        'normalHousingName',
+        'Normal_Housing_Name',
+        'mcpHousingName',
+        'customaryLocationName',
+        'memberCustomaryLocation',
+        'customaryLocationType',
+      ])
+    );
+    const mcpHousingStreet = clean(
+      pickFirstNonEmpty(applicationData as Record<string, any>, [
+        'normalHousingStreet',
+        'Normal_Housing_Street',
+        'Normal_Housing_Address',
+        'memberCustomaryAddress',
+        'customaryAddress',
+      ])
+    );
+    const mcpHousingCity = clean(
+      pickFirstNonEmpty(applicationData as Record<string, any>, [
+        'normalHousingCity',
+        'Normal_Housing_City',
+        'memberCustomaryCity',
+        'customaryCity',
+      ])
+    );
+    const mcpHousingState = clean(
+      pickFirstNonEmpty(applicationData as Record<string, any>, [
+        'normalHousingState',
+        'Normal_Housing_State',
+        'memberCustomaryState',
+        'customaryState',
+      ])
+    );
+    const mcpHousingZip = clean(
+      pickFirstNonEmpty(applicationData as Record<string, any>, [
+        'normalHousingZip',
+        'Normal_Housing_Zip',
+        'memberCustomaryZip',
+        'customaryZip',
+      ])
+    );
+    const writeMcpHousingField = (candidates: string[], value: string) => {
+      if (!value) return;
+      const fieldName = resolveTableField(candidates);
+      if (!fieldName) return;
+      memberData[fieldName] = value;
+    };
+    writeMcpHousingField(['Normal_Housing_Name', 'NormalHousingName'], mcpHousingName);
+    writeMcpHousingField(
+      ['Normal_Housing_Street', 'Normal_Housing_Address', 'NormalHousingStreet'],
+      mcpHousingStreet
+    );
+    writeMcpHousingField(['Normal_Housing_City', 'NormalHousingCity'], mcpHousingCity);
+    writeMcpHousingField(['Normal_Housing_State', 'NormalHousingState'], mcpHousingState);
+    writeMcpHousingField(['Normal_Housing_Zip', 'NormalHousingZip'], mcpHousingZip);
     if (diagnosticIcd1FieldName) {
       const existingDiagnostic = clean(memberData[diagnosticIcd1FieldName]);
       if (!existingDiagnostic || existingDiagnostic === '00' || existingDiagnostic === '0') {

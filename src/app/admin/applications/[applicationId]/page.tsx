@@ -620,6 +620,7 @@ function ApplicationDetailPageContent() {
 
   const [isUpdatingProgression, setIsUpdatingProgression] = useState(false);
   const [isUpdatingTracking, setIsUpdatingTracking] = useState(false);
+  const [isSavingMcpNormalHousing, setIsSavingMcpNormalHousing] = useState(false);
   const [isUpdatingCaspioStatus, setIsUpdatingCaspioStatus] = useState(false);
   const [isCheckingCaspioStatus, setIsCheckingCaspioStatus] = useState(false);
   const [isUpdatingSocialWorkerHold, setIsUpdatingSocialWorkerHold] = useState(false);
@@ -1337,6 +1338,23 @@ function ApplicationDetailPageContent() {
     Boolean((application as any)?.kaiserAuthReceivedViaIls) ||
     String((application as any)?.status || '').trim().toLowerCase() === 'authorization received (doc collection)';
   const isKaiserPlan = planLower.includes('kaiser') || hasKaiserAuthorizationSignals;
+  const kaiserAuthorizationMode = String((application as any)?.kaiserAuthorizationMode || '')
+    .trim()
+    .toLowerCase();
+  /** T2038 auth request (not auth-already-received) — staff must enter MCP / Normal Housing before Caspio. */
+  const isKaiserAuthRequestPathway =
+    isKaiserPlan &&
+    (kaiserAuthorizationMode === 'authorization_needed'
+      ? true
+      : kaiserAuthorizationMode === 'authorization_received'
+        ? false
+        : !(
+            Boolean((application as any)?.kaiserAuthReceivedViaIls) ||
+            String((application as any)?.intakeType || '').trim().toLowerCase() ===
+              'kaiser_auth_received_via_ils' ||
+            String((application as any)?.status || '').trim().toLowerCase() ===
+              'authorization received (doc collection)'
+          ));
   const isHealthNetPlan =
     planLower.includes('health net') ||
     planLower.includes('healthnet') ||
@@ -6998,7 +7016,6 @@ function ApplicationDetailPageContent() {
   };
   const kaiserReferralSubmission = (application as any)?.kaiserReferralSubmission || null;
   const kaiserReferralStep5 = (application as any)?.kaiserReferralStep5 || null;
-  const kaiserAuthorizationMode = String((application as any)?.kaiserAuthorizationMode || '').trim().toLowerCase();
   const isKaiserAuthReceivedIntake =
     kaiserAuthorizationMode === 'authorization_received'
       ? true
@@ -7953,6 +7970,73 @@ function ApplicationDetailPageContent() {
       });
     } finally {
       setIsUpdatingProgression(false);
+    }
+  };
+
+  const saveMcpNormalHousing = async (fields: {
+    normalHousingName: string;
+    normalHousingStreet: string;
+    normalHousingCity: string;
+    normalHousingState: string;
+    normalHousingZip: string;
+  }) => {
+    if (!docRef || !application) return;
+    const name = String(fields.normalHousingName || '').trim();
+    const street = String(fields.normalHousingStreet || '').trim();
+    const city = String(fields.normalHousingCity || '').trim();
+    const state = String(fields.normalHousingState || '').trim().toUpperCase() || 'CA';
+    const zip = String(fields.normalHousingZip || '').trim();
+    if (!name || !street || !city || !state || !zip) {
+      toast({
+        variant: 'destructive',
+        title: 'MCP address incomplete',
+        description: 'Enter Normal Housing name, street, city, state, and ZIP before saving.',
+      });
+      return;
+    }
+    setIsSavingMcpNormalHousing(true);
+    try {
+      const patch: Record<string, unknown> = {
+        normalHousingName: name,
+        normalHousingStreet: street,
+        normalHousingCity: city,
+        normalHousingState: state,
+        normalHousingZip: zip,
+        // Aliases used by locked Draft3 Caspio mapping + claims tooling.
+        customaryAddress: street,
+        customaryCity: city,
+        customaryState: state,
+        customaryZip: zip,
+        memberCustomaryAddress: street,
+        memberCustomaryCity: city,
+        memberCustomaryState: state,
+        memberCustomaryZip: zip,
+        memberCustomaryLocation: name,
+        customaryLocationType: name,
+        customaryLocationName: name,
+        Normal_Housing_Name: name,
+        Normal_Housing_Street: street,
+        Normal_Housing_City: city,
+        Normal_Housing_State: state,
+        Normal_Housing_Zip: zip,
+        mcpNormalHousingSavedAt: new Date().toISOString(),
+        lastUpdated: serverTimestamp(),
+      };
+      await setDoc(docRef, patch, { merge: true });
+      setApplication((prev) => (prev ? ({ ...prev, ...patch } as any) : prev));
+      toast({
+        title: 'MCP / Normal Housing saved',
+        description: 'Address will push to Caspio Normal_Housing_* on the next Push to Caspio.',
+      });
+    } catch (error: unknown) {
+      console.error('Failed to save MCP Normal Housing address:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Save failed',
+        description: 'Could not save managed care plan address. Try again.',
+      });
+    } finally {
+      setIsSavingMcpNormalHousing(false);
     }
   };
 
@@ -11448,6 +11532,9 @@ function ApplicationDetailPageContent() {
               hasEligibilityUploadsToReset={hasEligibilityUploadsToReset}
               formStatusMap={formStatusMap}
               getFormAction={getFormAction}
+              showMcpNormalHousingFields={isKaiserAuthRequestPathway}
+              saveMcpNormalHousing={saveMcpNormalHousing}
+              isSavingMcpNormalHousing={isSavingMcpNormalHousing}
             />
 
             <AssignedStaffQuickAction
