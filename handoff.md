@@ -17,7 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **Assigned staff — full Kaiser/HN staff list for reassignment:** Dropdown was Admin/Super Admin ∩ plan-staff only (often empty / missing Melissa). Now lists **all** users marked Kaiser staff (or Health Net staff), shows current assignee, reassign via dropdown, re-notify same staff. Files: `StaffAssignmentDropdown.tsx`, `AssignedStaffQuickAction.tsx`, `handoff.md`.
+- **Commit `0ab8c51d` — Assigned staff full Kaiser/HN list for reassignment:** Dropdown was Admin/Super Admin ∩ plan-staff only (often empty / missing Melissa). Now lists **all** users marked Kaiser staff (or Health Net staff), shows current assignee, reassign via dropdown, re-notify same staff. Files: `StaffAssignmentDropdown.tsx`, `AssignedStaffQuickAction.tsx`, `handoff.md`.
 
 - **Commit `04f03fe1` — Assigned staff dropdown blank + H2022 Requested column order:** When `assignedStaffId` was set but the person was no longer in the eligible Admin + Kaiser/HN staff list, Radix Select rendered empty — keep the current assignee in the options (and allow re-notify). Also moved **H2022 Requested** (and per-row Caspio refresh) immediately after **Kaiser Status**. Files: `StaffAssignmentDropdown.tsx`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
