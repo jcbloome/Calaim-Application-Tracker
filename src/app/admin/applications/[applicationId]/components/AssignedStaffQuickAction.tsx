@@ -74,9 +74,10 @@ export function AssignedStaffQuickAction({
         <DialogHeader>
           <DialogTitle>Assigned staff</DialogTitle>
           <DialogDescription>
-            Assign primary staff for this application. Kaiser pathways only list active{' '}
-            <span className="font-medium">Admin / Super Admin</span> accounts that are also marked{' '}
-            <span className="font-medium">Kaiser staff</span> in Staff Access &amp; Settings.
+            Assign or reassign primary staff. The dropdown lists all users marked{' '}
+            <span className="font-medium">Kaiser staff</span> (or Health Net staff for HN pathways) in
+            Staff Access &amp; Settings — pick another name to reassign, or re-notify the current
+            assignee.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
