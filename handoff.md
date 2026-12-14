@@ -17,9 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **Assigned staff dropdown blank:** When `assignedStaffId` was set but the person was no longer in the eligible Admin + Kaiser/HN staff list, Radix Select rendered empty. Keep the current assignee in the options (and allow re-notify) so the dropdown always shows the name (e.g. Melissa Marte). File: `StaffAssignmentDropdown.tsx`, `handoff.md`.
-
-- **H2022 Status — column order:** Moved **H2022 Requested** (and the per-row Caspio refresh) to sit immediately after **Kaiser Status**. File: `h2022-claim-checker/page.tsx`, `handoff.md`.
+- **Commit `04f03fe1` — Assigned staff dropdown blank + H2022 Requested column order:** When `assignedStaffId` was set but the person was no longer in the eligible Admin + Kaiser/HN staff list, Radix Select rendered empty — keep the current assignee in the options (and allow re-notify). Also moved **H2022 Requested** (and per-row Caspio refresh) immediately after **Kaiser Status**. Files: `StaffAssignmentDropdown.tsx`, `h2022-claim-checker/page.tsx`, `handoff.md`.
 
 - **Commit `23c990b2` — Kaiser T2038 Auth ended / H2022 still claimable queue:** “No longer authorized” previously excluded **H2022** (treated as active), so auth-ended H2022 with remaining gaps were hidden. Queue is now **Auth ended — still claimable**: T2038 auth dates ended (includes H2022), billed before, with open gaps or unpushed claimable months in the last 3 months. Blank Claim_Status still under H2022 not sent / Inputted. File: `kaiser-t2038-claim-audit/page.tsx`, `handoff.md`.
 
