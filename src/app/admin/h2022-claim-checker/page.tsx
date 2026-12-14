@@ -2050,8 +2050,8 @@ export default function H2022ClaimCheckerPage() {
             <strong>H2022 Requested</strong> column shows renewal requests — use the{' '}
             <strong>H2022 already requested</strong> filter (or the Already requested card) to show only those.
             Filter by <strong>Kaiser_User_Assignment</strong> or <strong>Kaiser_H2022_Status</strong> in the
-            column headers. Kaiser Status highlights On Hold. Use the refresh icon after H2022 Requested to update
-            that row only from Caspio.
+            column headers. Kaiser Status highlights On Hold. H2022 Requested sits after Kaiser Status — use the
+            refresh icon beside it to update that row only from Caspio.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -2188,6 +2188,10 @@ export default function H2022ClaimCheckerPage() {
                         </select>
                       </TableHead>
                       <SortableHead label="Kaiser Status" sortKey="kaiser_status" />
+                      <SortableHead label="H2022 Requested" sortKey="h2022_requested" />
+                      <TableHead className="w-10 px-1" title="Refresh member from Caspio">
+                        <span className="sr-only">Update</span>
+                      </TableHead>
                       <TableHead className="whitespace-nowrap align-bottom min-w-[150px]">
                         <button
                           type="button"
@@ -2224,10 +2228,6 @@ export default function H2022ClaimCheckerPage() {
                       </TableHead>
                       <SortableHead label="H2022 Start" sortKey="h2022_start" />
                       <SortableHead label="H2022 End" sortKey="h2022_end" />
-                      <SortableHead label="H2022 Requested" sortKey="h2022_requested" />
-                      <TableHead className="w-10 px-1" title="Refresh member from Caspio">
-                        <span className="sr-only">Update</span>
-                      </TableHead>
                       <SortableHead label="T2038 End" sortKey="t2038_end" />
                       <SortableHead label="RCFE / County" sortKey="rcfe" />
                       <SortableHead label="Status" sortKey="status" />
@@ -2281,6 +2281,38 @@ export default function H2022ClaimCheckerPage() {
                           )}
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
+                          {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
+                            <>
+                              <div className="text-sm font-mono tabular-nums text-sky-800">
+                                {row.kaiserH2022RequestedDate
+                                  ? formatDate(row.kaiserH2022RequestedDate)
+                                  : 'Requested'}
+                              </div>
+                              <div className="text-[11px] text-sky-700">already requested</div>
+                            </>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Not requested</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top px-1 pr-4">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-600 hover:text-sky-700"
+                            disabled={loading || isRefreshing || !row.clientId2}
+                            title="Refresh this member only from Caspio"
+                            aria-label="Update from Caspio"
+                            onClick={() => void refreshMemberFromCaspio(row)}
+                          >
+                            {isRefreshing ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </TableCell>
+                        <TableCell className="align-top whitespace-nowrap">
                           <span
                             className={cn(
                               'text-sm',
@@ -2319,38 +2351,6 @@ export default function H2022ClaimCheckerPage() {
                           {row.h2022EndSource === 'next_auth' ? (
                             <div className="text-[11px] text-muted-foreground">next auth</div>
                           ) : null}
-                        </TableCell>
-                        <TableCell className="align-top whitespace-nowrap">
-                          {row.kaiserH2022RequestedDate || row.kaiserH2022Requested ? (
-                            <>
-                              <div className="text-sm font-mono tabular-nums text-sky-800">
-                                {row.kaiserH2022RequestedDate
-                                  ? formatDate(row.kaiserH2022RequestedDate)
-                                  : 'Requested'}
-                              </div>
-                              <div className="text-[11px] text-sky-700">already requested</div>
-                            </>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Not requested</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="align-top px-1 pr-4">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-slate-600 hover:text-sky-700"
-                            disabled={loading || isRefreshing || !row.clientId2}
-                            title="Refresh this member only from Caspio"
-                            aria-label="Update from Caspio"
-                            onClick={() => void refreshMemberFromCaspio(row)}
-                          >
-                            {isRefreshing ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-4 w-4" />
-                            )}
-                          </Button>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
                           <div className="text-sm font-mono tabular-nums">{formatDate(row.t2038EndDate)}</div>

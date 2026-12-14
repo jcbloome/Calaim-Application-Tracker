@@ -168,6 +168,7 @@ export function StaffAssignmentDropdown({
                 setStaffFilterLabel(label);
             } catch (error) {
                 console.warn('Error loading staff list:', error);
+                setStaffFilterLabel('Could not load staff list — current assignee still shown when set.');
             } finally {
                 setStaffList(staff);
                 setIsLoadingStaff(false);
@@ -188,7 +189,23 @@ export function StaffAssignmentDropdown({
       staffId: string,
       options?: { forceResend?: boolean }
     ) => {
-        const selectedStaff = staffList.find(staff => staff.uid === staffId);
+        const fromList = staffList.find((staff) => staff.uid === staffId);
+        const currentId = String((application as any)?.assignedStaffId || '').trim();
+        const currentName = String((application as any)?.assignedStaffName || '').trim();
+        const currentEmail = String((application as any)?.assignedStaffEmail || '').trim();
+        // Allow re-notify when the current assignee is no longer in the eligible Kaiser/HN list.
+        const selectedStaff: StaffCandidate | undefined =
+          fromList ||
+          (staffId && staffId === currentId && currentName
+            ? {
+                uid: currentId,
+                role: 'Staff',
+                firstName: currentName.split(/\s+/)[0] || currentName,
+                lastName: currentName.split(/\s+/).slice(1).join(' '),
+                email: currentEmail || '',
+                displayName: currentName,
+              }
+            : undefined);
         if (!selectedStaff || !firestore) return;
         if (!application?.id) return;
 
@@ -413,22 +430,57 @@ export function StaffAssignmentDropdown({
 
     const currentAssignedStaffId = String((application as any)?.assignedStaffId || '').trim();
     const currentAssignedStaffName = String((application as any)?.assignedStaffName || '').trim();
+    const currentAssignedStaffEmail = String((application as any)?.assignedStaffEmail || '').trim();
+    // Radix Select shows blank when value is set but no matching SelectItem — keep the
+    // current assignee visible even if they no longer pass Admin + Kaiser/HN staff filters.
+    const assignedInEligibleList = Boolean(
+      currentAssignedStaffId && staffList.some((staff) => staff.uid === currentAssignedStaffId)
+    );
+    const selectStaffList: StaffCandidate[] =
+      currentAssignedStaffId && !assignedInEligibleList
+        ? [
+            {
+              uid: currentAssignedStaffId,
+              role: 'Staff',
+              firstName: currentAssignedStaffName.split(/\s+/)[0] || currentAssignedStaffName,
+              lastName: currentAssignedStaffName.split(/\s+/).slice(1).join(' '),
+              email: currentAssignedStaffEmail || currentAssignedStaffId,
+              displayName: currentAssignedStaffName || 'Assigned staff',
+            },
+            ...staffList,
+          ]
+        : staffList;
+    const selectFilterLabel =
+      currentAssignedStaffId && !assignedInEligibleList && !isLoadingStaff
+        ? `${staffFilterLabel} · current assignee kept in list`
+        : staffFilterLabel;
 
     return (
       <div className="space-y-2">
-        <div className="text-xs text-muted-foreground">{staffFilterLabel}</div>
+        <div className="text-xs text-muted-foreground">{selectFilterLabel}</div>
         <Select
-          value={currentAssignedStaffId || ''}
+          value={currentAssignedStaffId || undefined}
           onValueChange={(value) => void handleStaffAssignment(value)}
           disabled={isLoading || isLoadingStaff}
         >
           <SelectTrigger>
-            <SelectValue placeholder={isLoadingStaff ? 'Loading staff…' : 'Assign a staff member...'} />
+            <SelectValue
+              placeholder={
+                isLoadingStaff
+                  ? 'Loading staff…'
+                  : currentAssignedStaffName
+                    ? currentAssignedStaffName
+                    : 'Assign a staff member...'
+              }
+            />
           </SelectTrigger>
           <SelectContent>
-            {staffList.map((staff) => (
+            {selectStaffList.map((staff) => (
               <SelectItem key={staff.uid} value={staff.uid}>
                 {staff.displayName}
+                {staff.uid === currentAssignedStaffId && !assignedInEligibleList
+                  ? ' (current)'
+                  : ''}
               </SelectItem>
             ))}
           </SelectContent>
