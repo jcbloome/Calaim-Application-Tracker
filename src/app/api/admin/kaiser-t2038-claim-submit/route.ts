@@ -1298,17 +1298,23 @@ export async function POST(request: NextRequest) {
         }
         claimTargets.push({ clientId2: row.clientId2, monthKey: row.monthKey });
       }
-      const lastDos = await loadLastDosByClientId2(
-        adminDb,
-        claimTargets.map((target) => target.clientId2)
+      // Already-in-Caspio SDS: do not re-apply 30-day last-DOS push spacing when rebuilding
+      // identity fields — inventory DOS is authoritative.
+      const rebuilt = buildPreviewsForTargets(
+        claimTargets,
+        byId,
+        submitter,
+        settings,
+        new Map<string, Date>()
       );
-      const rebuilt = buildPreviewsForTargets(claimTargets, byId, submitter, settings, lastDos);
       const dosByKey = new Map(
         selectedWithMonth.map((row) => [`${row.clientId2}__${row.monthKey}`, row.caspioDateOfService])
       );
       const ediPreviews: ConnectionsT2038ClaimPreview[] = [];
+      const seenPreview = new Set<string>();
       for (const preview of rebuilt.previews) {
-        const storedDos = dosByKey.get(`${preview.clientId2}__${preview.monthKey}`);
+        const key = `${preview.clientId2}__${preview.monthKey}`;
+        const storedDos = dosByKey.get(key);
         const dateOfService = storedDos || preview.dateOfService;
         if (!dateOfService) {
           skippedPrep.push({
@@ -1318,11 +1324,41 @@ export async function POST(request: NextRequest) {
           });
           continue;
         }
+        seenPreview.add(key);
         // Already in Caspio — use inventory DOS; clear push-time blockers (future/30d) for SDS rebuild.
         ediPreviews.push({
           ...preview,
           dateOfService,
           caspioBody: { ...preview.caspioBody, Date_of_Service: dateOfService },
+          blockers: [],
+        });
+      }
+      // If rebuild skipped a selected row (member miss), still attempt with inventory DOS alone.
+      for (const row of selectedWithMonth) {
+        const key = `${row.clientId2}__${row.monthKey}`;
+        if (!row.clientId2 || !row.monthKey || seenPreview.has(key)) continue;
+        if (!row.caspioDateOfService) continue;
+        const raw =
+          byId.get(row.clientId2) || byId.get(normalizeClientId2(row.clientId2)) || null;
+        if (!raw) {
+          skippedPrep.push({
+            id: row.caspioClaimPkId,
+            memberName: row.memberName || row.clientId2,
+            reason: `Member Client_ID2 ${row.clientId2} not found for SDS EDI`,
+          });
+          continue;
+        }
+        const fallback = buildConnectionsT2038ClaimPreview({
+          rawMember: raw,
+          monthKey: row.monthKey,
+          submitter,
+          settings,
+          lastDateOfService: null,
+        });
+        ediPreviews.push({
+          ...fallback,
+          dateOfService: row.caspioDateOfService,
+          caspioBody: { ...fallback.caspioBody, Date_of_Service: row.caspioDateOfService },
           blockers: [],
         });
       }

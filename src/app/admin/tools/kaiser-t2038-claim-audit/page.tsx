@@ -121,18 +121,27 @@ function csvEscape(value: unknown): string {
   return text;
 }
 
+/** Trigger a browser file download (append to DOM — detached anchors often do nothing). */
+function downloadBlobFile(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<unknown>>) {
   const lines = [
     headers.map(csvEscape).join(','),
     ...rows.map((row) => row.map(csvEscape).join(',')),
   ];
   const blob = new Blob([`${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadBlobFile(filename, blob);
 }
 
 const FILTER_EXPORT_HEADERS = [
@@ -739,6 +748,45 @@ export default function KaiserT2038ClaimAuditPage() {
     []
   );
 
+  /** Click a summary / value / queue card → set coverage filter + scroll to filtered members. */
+  const selectAuditCard = useCallback(
+    (opts: {
+      coverage: CoverageFilter;
+      status?: StatusFilter;
+      auth?: AuthFilter;
+      openQueue?:
+        | 'gaps'
+        | 'claimable'
+        | 'noWork'
+        | 'nextClaim'
+        | 'unsubmitted'
+        | 'h2022'
+        | 'noClaims'
+        | 'exAuth';
+      scrollTo?: 'queues' | 'members';
+    }) => {
+      if (opts.status !== undefined) setStatusFilter(opts.status);
+      if (opts.auth !== undefined) setAuthFilter(opts.auth);
+      setCoverageFilter(opts.coverage);
+      setQuery('');
+      setExpandedId('');
+      if (opts.openQueue === 'gaps') setSummaryGapsOpen(true);
+      if (opts.openQueue === 'claimable') setSummaryClaimableOpen(true);
+      if (opts.openQueue === 'noWork') setSummaryNoWorkOpen(true);
+      if (opts.openQueue === 'nextClaim') setSummaryNextClaimOpen(true);
+      if (opts.openQueue === 'unsubmitted') setSummaryUnsubmittedOpen(true);
+      if (opts.openQueue === 'h2022') setSummaryH2022UnsentOpen(true);
+      if (opts.openQueue === 'noClaims') setSummaryNoClaimsOpen(true);
+      if (opts.openQueue === 'exAuth') setSummaryExAuthOpen(true);
+      const targetId =
+        opts.scrollTo === 'members' ? 'kaiser-t2038-members' : 'kaiser-t2038-gap-queues';
+      requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    },
+    []
+  );
+
   const queueSummary = useMemo(() => {
     const scoped = rows.filter(matchesStatusAndAuth);
     const toMonthList = (
@@ -1278,12 +1326,10 @@ export default function KaiserT2038ClaimAuditPage() {
         throw new Error('EDI builder returned an empty file.');
       }
       const blob = new Blob([edi], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(
+        `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`,
+        blob
+      );
       toast({
         title: 'SDS EDI ready',
         description: `${body.included || targets.length} claim(s) for SDS 837P test upload — select logged rows to control the batch.`,
@@ -1480,7 +1526,12 @@ export default function KaiserT2038ClaimAuditPage() {
   }, [exportRowsForMembers, queueSummary.unsubmittedMembers, rows]);
 
   const loadUnsubmittedSdsBatch = useCallback(
-    async (opts?: { preferClientId2?: string; preferMemberId?: string; selectAll?: boolean }) => {
+    async (opts?: {
+      preferClientId2?: string;
+      preferClientId2s?: string[];
+      preferMemberId?: string;
+      selectAll?: boolean;
+    }) => {
       const user = auth.currentUser;
       if (!user) return;
       setUnsubmittedSdsLoading(true);
@@ -1501,19 +1552,23 @@ export default function KaiserT2038ClaimAuditPage() {
         const entries = (Array.isArray(body.entries) ? body.entries : []) as UnsubmittedSdsRow[];
         setUnsubmittedSdsRows(entries);
         const preferId = clean(opts?.preferClientId2 || '');
+        const preferIds = new Set(
+          (opts?.preferClientId2s || []).map((id) => clean(id)).filter(Boolean)
+        );
+        if (preferId) preferIds.add(preferId);
         const preferMemberId = clean(opts?.preferMemberId || '');
-        if (preferId || preferMemberId) {
+        if (preferIds.size || preferMemberId) {
           const matched = entries.filter(
             (row) =>
-              (preferId && clean(row.clientId2) === preferId) ||
+              preferIds.has(clean(row.clientId2)) ||
               (preferMemberId && clean(row.id) === preferMemberId)
           );
           setSelectedUnsubmittedPkIds(new Set(matched.map((row) => row.caspioClaimPkId)));
           if (!matched.length) {
             toast({
-              title: 'No SDS rows for this member',
+              title: 'No SDS rows for this selection',
               description:
-                'Inventory has no blank Claim_Status claims for them under the current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS). Try Refresh from Caspio, then SDS batch again.',
+                'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS). Members with no Caspio rows need Preview & push first.',
             });
           }
         } else if (opts?.selectAll !== false) {
@@ -1598,13 +1653,14 @@ export default function KaiserT2038ClaimAuditPage() {
             : String(body.error || body.message || 'EDI builder returned an empty file.')
         );
       }
+      if (Number(body.included || 0) <= 0 && !edi.trim()) {
+        throw new Error('EDI builder returned an empty file.');
+      }
       const blob = new Blob([edi], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `kaiser-t2038-sds-unsubmitted-${new Date().toISOString().slice(0, 10)}.edi`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(
+        `kaiser-t2038-sds-unsubmitted-${new Date().toISOString().slice(0, 10)}.edi`,
+        blob
+      );
       toast({
         title: 'SDS EDI ready',
         description: `${body.included || pkIds.length} already-in-Caspio claim(s) — upload in SDS, then mark Claim Submitted below.`,
@@ -1929,48 +1985,85 @@ export default function KaiserT2038ClaimAuditPage() {
       <KaiserMrnMcoMismatchCard enabled={!isAdminLoading && isAdmin} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Kaiser members in scope</CardDescription>
-            <CardTitle>{cardSummary?.total ?? '—'}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
+        <button
+          type="button"
+          className={`rounded-lg border bg-card text-left shadow-sm transition hover:bg-muted/40 ${
+            coverageFilter === 'all' ? 'ring-2 ring-slate-400' : ''
+          }`}
+          onClick={() => selectAuditCard({ coverage: 'all', scrollTo: 'members' })}
+        >
+          <div className="p-4 pb-2">
+            <div className="text-sm text-muted-foreground">Kaiser members in scope</div>
+            <div className="text-2xl font-semibold tracking-tight">{cardSummary?.total ?? '—'}</div>
+          </div>
+          <div className="px-4 pb-4 text-xs text-muted-foreground">
             Open auth {cardSummary?.openAuth ?? 0} · Ended {cardSummary?.authEnded ?? 0}
             {summary && cardSummary && cardSummary.total !== summary.total
               ? ` · ${summary.total} total before CalAIM_Status / auth filters`
               : ''}
-          </CardContent>
-        </Card>
-        <Card className={cardSummary?.incomplete ? 'border-amber-400' : undefined}>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1">
+            <span className="mt-1 block text-[11px]">Click to show all members</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          className={`rounded-lg border bg-card text-left shadow-sm transition hover:bg-amber-50/60 ${
+            cardSummary?.incomplete ? 'border-amber-400' : ''
+          } ${coverageFilter === 'incomplete' ? 'ring-2 ring-amber-400' : ''}`}
+          onClick={() =>
+            selectAuditCard({ coverage: 'incomplete', openQueue: 'gaps', scrollTo: 'members' })
+          }
+        >
+          <div className="p-4 pb-2">
+            <div className="flex items-center gap-1 text-sm text-muted-foreground">
               <AlertTriangle className="h-3.5 w-3.5 text-amber-600" /> Incomplete claims
-            </CardDescription>
-            <CardTitle>{cardSummary?.incomplete ?? '—'}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {cardSummary?.openMissingMonths ?? 0} gap month{cardSummary?.openMissingMonths === 1 ? '' : 's'} after
-            first claim · {cardSummary?.noClaimsYet ?? 0} with no claims yet
-          </CardContent>
-        </Card>
-        <Card className={cardSummary?.noClaimsYet ? 'border-sky-300' : undefined}>
-          <CardHeader className="pb-2">
-            <CardDescription>No claims yet</CardDescription>
-            <CardTitle>{cardSummary?.noClaimsYet ?? '—'}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Auth on file, zero rows in CalAIM_Claim_Submit_T2038
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Claims complete</CardDescription>
-            <CardTitle>{cardSummary?.complete ?? '—'}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
+            </div>
+            <div className="text-2xl font-semibold tracking-tight">{cardSummary?.incomplete ?? '—'}</div>
+          </div>
+          <div className="px-4 pb-4 text-xs text-muted-foreground">
+            {cardSummary?.openMissingMonths ?? 0} gap month
+            {cardSummary?.openMissingMonths === 1 ? '' : 's'} after first claim ·{' '}
+            {cardSummary?.noClaimsYet ?? 0} with no claims yet
+            <span className="mt-1 block text-[11px]">Click to filter member list</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          className={`rounded-lg border bg-card text-left shadow-sm transition hover:bg-sky-50/60 ${
+            cardSummary?.noClaimsYet ? 'border-sky-300' : ''
+          } ${coverageFilter === 'no_claims_yet' ? 'ring-2 ring-sky-400' : ''}`}
+          onClick={() =>
+            selectAuditCard({
+              coverage: 'no_claims_yet',
+              openQueue: 'noClaims',
+              scrollTo: 'queues',
+            })
+          }
+        >
+          <div className="p-4 pb-2">
+            <div className="text-sm text-muted-foreground">No claims yet</div>
+            <div className="text-2xl font-semibold tracking-tight">{cardSummary?.noClaimsYet ?? '—'}</div>
+          </div>
+          <div className="px-4 pb-4 text-xs text-muted-foreground">
+            Auth on file, zero clearinghouse-submitted rows — blank Claim_Status Caspio rows can still SDS
+            <span className="mt-1 block text-[11px]">Click to filter · use SDS prepare in queue</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          className={`rounded-lg border bg-card text-left shadow-sm transition hover:bg-muted/40 ${
+            coverageFilter === 'complete' ? 'ring-2 ring-emerald-400' : ''
+          }`}
+          onClick={() => selectAuditCard({ coverage: 'complete', scrollTo: 'members' })}
+        >
+          <div className="p-4 pb-2">
+            <div className="text-sm text-muted-foreground">Claims complete</div>
+            <div className="text-2xl font-semibold tracking-tight">{cardSummary?.complete ?? '—'}</div>
+          </div>
+          <div className="px-4 pb-4 text-xs text-muted-foreground">
             Every month claimed or no-work · claimable months stay in the member table
-          </CardContent>
-        </Card>
+            <span className="mt-1 block text-[11px]">Click to filter member list</span>
+          </div>
+        </button>
       </div>
 
       {hasSavedRun ? (
@@ -1986,15 +2079,16 @@ export default function KaiserT2038ClaimAuditPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <button
                 type="button"
-                className="rounded border border-amber-200 bg-amber-50/40 px-3 py-2 text-left transition hover:bg-amber-100/60"
-                onClick={() => {
-                  setSummaryUnsubmittedOpen(true);
-                  setCoverageFilter('unsubmitted');
-                  setQuery('');
-                  document
-                    .getElementById('kaiser-t2038-gap-queues')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
+                className={`rounded border border-amber-200 bg-amber-50/40 px-3 py-2 text-left transition hover:bg-amber-100/60 ${
+                  coverageFilter === 'unsubmitted' ? 'ring-2 ring-amber-400' : ''
+                }`}
+                onClick={() =>
+                  selectAuditCard({
+                    coverage: 'unsubmitted',
+                    openQueue: 'unsubmitted',
+                    scrollTo: 'queues',
+                  })
+                }
               >
                 <div className="text-xs font-medium text-amber-950">
                   Inputted · no Claim_Status
@@ -2015,15 +2109,14 @@ export default function KaiserT2038ClaimAuditPage() {
               <button
                 type="button"
                 className="rounded border border-violet-200 bg-violet-50/40 px-3 py-2 text-left transition hover:bg-violet-100/60"
-                onClick={() => {
-                  setSummaryH2022UnsentOpen(true);
-                  setStatusFilter('H2022');
-                  setCoverageFilter('all');
-                  setQuery('');
-                  document
-                    .getElementById('kaiser-t2038-gap-queues')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
+                onClick={() =>
+                  selectAuditCard({
+                    coverage: 'all',
+                    status: 'H2022',
+                    openQueue: 'h2022',
+                    scrollTo: 'queues',
+                  })
+                }
               >
                 <div className="text-xs font-medium text-violet-950">H2022 not sent</div>
                 <div className="text-2xl font-semibold tabular-nums">
@@ -2040,14 +2133,13 @@ export default function KaiserT2038ClaimAuditPage() {
               <button
                 type="button"
                 className="rounded border border-sky-200 bg-sky-50/40 px-3 py-2 text-left transition hover:bg-sky-100/60"
-                onClick={() => {
-                  setSummaryNoWorkOpen(true);
-                  setCoverageFilter('no_work');
-                  setQuery('');
-                  document
-                    .getElementById('kaiser-t2038-gap-queues')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
+                onClick={() =>
+                  selectAuditCard({
+                    coverage: 'no_work',
+                    openQueue: 'noWork',
+                    scrollTo: 'queues',
+                  })
+                }
               >
                 <div className="text-xs font-medium text-sky-950">Not claimable · no work</div>
                 <div className="text-2xl font-semibold tabular-nums">{valueSummary.noWorkMonths}</div>
@@ -2061,14 +2153,13 @@ export default function KaiserT2038ClaimAuditPage() {
               <button
                 type="button"
                 className="rounded border border-emerald-200 bg-emerald-50/40 px-3 py-2 text-left transition hover:bg-emerald-100/60"
-                onClick={() => {
-                  setSummaryClaimableOpen(true);
-                  setCoverageFilter('claimable');
-                  setQuery('');
-                  document
-                    .getElementById('kaiser-t2038-gap-queues')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
+                onClick={() =>
+                  selectAuditCard({
+                    coverage: 'claimable',
+                    openQueue: 'claimable',
+                    scrollTo: 'queues',
+                  })
+                }
               >
                 <div className="text-xs font-medium text-emerald-950">Claimable · notes on file</div>
                 <div className="text-2xl font-semibold tabular-nums">{valueSummary.claimableMonths}</div>
@@ -2820,25 +2911,70 @@ export default function KaiserT2038ClaimAuditPage() {
               ) : null}
             </div>
 
-            <div className="rounded border border-sky-200">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-sky-50/70"
-                onClick={() => setSummaryNoClaimsOpen((open) => !open)}
-              >
-                {summaryNoClaimsOpen ? (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                )}
-                <span className="font-medium text-sky-950">No claims yet</span>
-                <Badge variant="outline" className="bg-sky-50 text-sky-950 border-sky-300">
-                  {queueSummary.noClaimsMembers.length}
-                </Badge>
-                <span className="truncate text-xs text-muted-foreground">
-                  Authorized / H2022 with no clearinghouse claims on file
-                </span>
-              </button>
+            <div
+              className={`rounded border border-sky-200 ${
+                coverageFilter === 'no_claims_yet' ? 'ring-2 ring-sky-300' : ''
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm hover:bg-sky-50/70"
+                  onClick={() => {
+                    const next = !summaryNoClaimsOpen;
+                    setSummaryNoClaimsOpen(next);
+                    if (next) {
+                      selectAuditCard({
+                        coverage: 'no_claims_yet',
+                        openQueue: 'noClaims',
+                        scrollTo: 'members',
+                      });
+                    }
+                  }}
+                >
+                  {summaryNoClaimsOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="font-medium text-sky-950">No claims yet</span>
+                  <Badge variant="outline" className="bg-sky-50 text-sky-950 border-sky-300">
+                    {queueSummary.noClaimsMembers.length}
+                  </Badge>
+                  <span className="truncate text-xs text-muted-foreground">
+                    Authorized / H2022 with no clearinghouse claims on file
+                  </span>
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 shrink-0"
+                  disabled={
+                    unsubmittedSdsLoading ||
+                    !queueSummary.noClaimsMembers.some((m) => Number(m.unsubmittedClaimCount || 0) > 0)
+                  }
+                  title="Prepare SDS 837P for no-claims-yet members who already have blank Claim_Status in Caspio"
+                  onClick={() => {
+                    selectAuditCard({
+                      coverage: 'no_claims_yet',
+                      openQueue: 'noClaims',
+                      scrollTo: 'queues',
+                    });
+                    const clientIds = queueSummary.noClaimsMembers
+                      .filter((m) => Number(m.unsubmittedClaimCount || 0) > 0)
+                      .map((m) => m.clientId2)
+                      .filter(Boolean) as string[];
+                    void loadUnsubmittedSdsBatch({ preferClientId2s: clientIds });
+                  }}
+                >
+                  {unsubmittedSdsLoading ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  SDS prepare
+                </Button>
+              </div>
               {summaryNoClaimsOpen ? (
                 <div className="max-h-56 space-y-0.5 overflow-y-auto border-t bg-sky-50/40 px-2 py-1.5 text-xs">
                   {queueSummary.noClaimsMembers.length === 0 ? (
@@ -2851,14 +2987,18 @@ export default function KaiserT2038ClaimAuditPage() {
                         key={member.id}
                         type="button"
                         className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-sky-100/80"
-                        onClick={() =>
-                          focusMemberInList({
-                            id: member.id,
-                            clientId2: member.clientId2,
-                            name: member.name,
-                            coverage: 'no_claims_yet',
-                          })
-                        }
+                        onClick={() => {
+                          if (Number(member.unsubmittedClaimCount || 0) > 0) {
+                            openSdsSelectionForMember(member);
+                          } else {
+                            focusMemberInList({
+                              id: member.id,
+                              clientId2: member.clientId2,
+                              name: member.name,
+                              coverage: 'no_claims_yet',
+                            });
+                          }
+                        }}
                       >
                         <span className="min-w-0 truncate font-medium">{member.name}</span>
                         <span className="hidden shrink-0 text-muted-foreground sm:inline">

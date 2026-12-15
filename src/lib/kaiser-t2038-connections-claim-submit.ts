@@ -589,31 +589,69 @@ export function buildEdiForConnectionsClaimPreviews(
       rawMembersByClientId2.get(preview.clientId2) ||
       rawMembersByClientId2.get(normalizeId(preview.clientId2)) ||
       {};
+    const body = preview.caspioBody || {};
+    const memberFirstName = String(
+      body.Client_First || pickFirst(raw.Senior_First, raw.Client_First, raw.memberFirstName) || ''
+    );
+    const memberLastName = String(
+      body.Client_Last || pickFirst(raw.Senior_Last, raw.Client_Last, raw.memberLastName) || ''
+    );
+    const dateOfBirth = String(
+      body.Client_Birthdate ||
+        formatUsDate(
+          parseDateOnly(
+            pickFirst(
+              raw.Birth_Date,
+              raw.Senior_DOB,
+              raw.Client_Birthdate,
+              raw.DOB,
+              raw.Date_of_Birth,
+              raw.Member_DOB
+            )
+          )
+        ) ||
+        ''
+    );
+    const memberId = String(
+      body.Kaiser_MRN ||
+        body.MCP_CIN ||
+        pickFirst(
+          raw.Kaiser_MRN,
+          raw.Member_MRN,
+          raw.MRN,
+          raw.MCP_CIN,
+          raw.MediCal_Number,
+          raw.Medi_Cal_Number,
+          raw.Medical_Number,
+          raw.CIN
+        ) ||
+        ''
+    ).replace(/\s+/g, '');
     const mapped = {
       id: preview.clientId2,
       plan: 'Kaiser' as const,
-      memberName: preview.memberName,
-      memberFirstName: String(preview.caspioBody.Client_First || ''),
-      memberLastName: String(preview.caspioBody.Client_Last || ''),
-      dateOfBirth: String(preview.caspioBody.Client_Birthdate || ''),
-      gender: String(preview.caspioBody.Sex || ''),
-      memberId: String(
-        preview.caspioBody.Kaiser_MRN || preview.caspioBody.MCP_CIN || ''
-      ).replace(/\s+/g, ''),
+      memberName: preview.memberName || [memberLastName, memberFirstName].filter(Boolean).join(', '),
+      memberFirstName,
+      memberLastName,
+      dateOfBirth,
+      gender: String(body.Sex || pickFirst(raw.Gender, raw.Sex, raw.Member_Gender) || ''),
+      memberId,
       clientId2: preview.clientId2,
-      address: String(preview.caspioBody.RCFE_Address || ''),
-      city: String(preview.caspioBody.RCFE_City || ''),
-      state: String(preview.caspioBody.RCFE_State || 'CA'),
-      zip: String(preview.caspioBody.RCFE_Zip || ''),
+      address: String(
+        body.RCFE_Address || pickFirst(raw.RCFE_Address, raw.RCFE_Street, raw.Normal_Housing_Street) || ''
+      ),
+      city: String(body.RCFE_City || pickFirst(raw.RCFE_City, raw.Normal_Housing_City) || ''),
+      state: String(body.RCFE_State || pickFirst(raw.RCFE_State, raw.Normal_Housing_State, 'CA') || 'CA'),
+      zip: String(body.RCFE_Zip || pickFirst(raw.RCFE_Zip, raw.Normal_Housing_Zip) || ''),
       authorizationNumber: pickFirst(raw.Authorization_Number_T2038, raw.Authorization_Number_T038),
       authorizationStart: '',
-      authorizationEnd: String(preview.caspioBody.Auth_End || ''),
+      authorizationEnd: String(body.Auth_End || ''),
       authorizationStartIso: '',
       authorizationEndIso: '',
       daysUntilEnd: null,
       window: 'in_window' as const,
       calaimStatus: pickFirst(raw.CalAIM_Status),
-      diagnosisCode: String(preview.caspioBody.Diagnostic_Code_1 || settings.diag1 || 'R69'),
+      diagnosisCode: String(body.Diagnostic_Code_1 || settings.diag1 || 'R69'),
       lastClaimDate: '',
       daysSinceLastClaim: null,
       claimDue: true,
@@ -628,11 +666,23 @@ export function buildEdiForConnectionsClaimPreviews(
     // Prefer member ICD from Caspio claim body for EDI when present; else R69.
     const claimSettings: T2038ClaimSettings = {
       ...settings,
-      diag1: String(preview.caspioBody.Diagnostic_Code_1 || settings.diag1 || 'R69'),
+      diag1: String(body.Diagnostic_Code_1 || settings.diag1 || 'R69'),
     };
     const input = to837ClaimInput(sdsRow, claimSettings, dos);
     if (!input) {
-      skipped.push({ id: preview.id, memberName: preview.memberName, reason: 'Could not build 837 claim line' });
+      const missing = [
+        !dos ? 'DOS' : '',
+        !dateOfBirth ? 'DOB' : '',
+        !memberId ? 'MRN/CIN' : '',
+        !preview.clientId2 ? 'Client_ID2' : '',
+      ].filter(Boolean);
+      skipped.push({
+        id: preview.id,
+        memberName: preview.memberName,
+        reason: missing.length
+          ? `Could not build 837 claim line (missing ${missing.join(', ')})`
+          : 'Could not build 837 claim line',
+      });
       continue;
     }
     claims.push(input);
