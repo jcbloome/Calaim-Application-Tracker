@@ -283,6 +283,9 @@ const HIGH_USE_LINKS = [
   { href: '/admin/tools/h2022-claim-checker', label: 'H2022 Status' },
 ] as const;
 
+/** Defer heavy Action Items / badge listeners so the admin shell paints first after sign-in. */
+const ACTION_ITEMS_LISTENER_DEFER_MS = 1500;
+
 function AdminHeader() {
   const { user, isAdmin, isSuperAdmin, canAccessAllTools, canAccessIlsPackagePortal, isIlsStaff } = useAdmin();
   const { isSocialWorker } = useSocialWorker();
@@ -524,154 +527,179 @@ function AdminHeader() {
     return () => unsubscribe();
   }, [isAdmin ? firestore : null, user?.uid, user?.email]);
 
-  // Action item counter: pending Eligibility Checks
+  // Action item counter: pending Eligibility Checks (deferred so shell paints first)
   useEffect(() => {
     if (!isAdmin || !firestore) return;
-    const q = query(collection(firestore, 'eligibilityChecks'), where('status', '==', 'pending'));
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        setEligibilityPendingCount(snap.size || 0);
-      },
-      () => {
-        setEligibilityPendingCount(0);
-      }
-    );
-    return () => unsubscribe();
-  }, [isAdmin ? firestore : null]);
-
-  // Action item counter: Kaiser Tier updates entered by ILS (show until Kaiser status changes).
-  useEffect(() => {
-    if (!isAdmin || !firestore) return;
-    // Only "Tier Level Requested" rows can count, so listen to that slice instead of every Kaiser member.
-    const tierStatusVariants = ['Tier Level Requested', 'Tier level requested', 'Tier Level requested'];
-    const byStatus = query(
-      collection(firestore, 'caspio_members_cache'),
-      where('Kaiser_Status', 'in', tierStatusVariants),
-      limit(1000)
-    );
-    const byIdStatus = query(
-      collection(firestore, 'caspio_members_cache'),
-      where('Kaiser_ID_Status', 'in', tierStatusVariants),
-      limit(1000)
-    );
-    const normalize = (value: unknown) =>
-      String(value ?? '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
-    const hasDate = (value: unknown) => {
-      const s = String(value ?? '').trim().toLowerCase();
-      return Boolean(s) && s !== 'null' && s !== 'undefined' && s !== 'n/a';
-    };
-    const rowsBySource: [Map<string, any>, Map<string, any>] = [new Map(), new Map()];
-    const recompute = () => {
-      const merged = new Map<string, any>([...rowsBySource[0], ...rowsBySource[1]]);
-      let next = 0;
-      merged.forEach((row) => {
-        if (normalize(row?.CalAIM_MCO) !== 'kaiser') return;
-        const status = normalize(row?.Kaiser_Status || row?.Kaiser_ID_Status || '');
-        if (status !== 'tier level requested') return;
-        if (hasDate(row?.Kaiser_Tier_Level_Received_Date || row?.Kaiser_Tier_Level_Received)) next += 1;
-      });
-      setKTierCount(next);
-    };
-    const listen = (qy: typeof byStatus, idx: 0 | 1) =>
-      onSnapshot(
-        qy,
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const q = query(collection(firestore, 'eligibilityChecks'), where('status', '==', 'pending'));
+      unsubscribe = onSnapshot(
+        q,
         (snap) => {
-          const rows = new Map<string, any>();
-          snap.forEach((docSnap) => rows.set(docSnap.id, docSnap.data()));
-          rowsBySource[idx] = rows;
-          recompute();
+          setEligibilityPendingCount(snap.size || 0);
         },
         () => {
-          rowsBySource[idx] = new Map();
-          recompute();
+          setEligibilityPendingCount(0);
         }
       );
-    const unsubA = listen(byStatus, 0);
-    const unsubB = listen(byIdStatus, 1);
+    }, ACTION_ITEMS_LISTENER_DEFER_MS);
     return () => {
-      unsubA();
-      unsubB();
+      cancelled = true;
+      window.clearTimeout(timer);
+      unsubscribe?.();
     };
   }, [isAdmin ? firestore : null]);
 
-  // Keep Action items counts aligned with the Electron pill summary (Chat + Priority Notes).
+  // Action item counter: Kaiser Tier updates entered by ILS (deferred so shell paints first).
+  useEffect(() => {
+    if (!isAdmin || !firestore) return;
+    let cancelled = false;
+    let unsubA: (() => void) | undefined;
+    let unsubB: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      // Only "Tier Level Requested" rows can count, so listen to that slice instead of every Kaiser member.
+      const tierStatusVariants = ['Tier Level Requested', 'tier level requested', 'Tier Level requested'];
+      const byStatus = query(
+        collection(firestore, 'caspio_members_cache'),
+        where('Kaiser_Status', 'in', tierStatusVariants),
+        limit(1000)
+      );
+      const byIdStatus = query(
+        collection(firestore, 'caspio_members_cache'),
+        where('Kaiser_ID_Status', 'in', tierStatusVariants),
+        limit(1000)
+      );
+      const normalize = (value: unknown) =>
+        String(value ?? '')
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      const hasDate = (value: unknown) => {
+        const s = String(value ?? '').trim().toLowerCase();
+        return Boolean(s) && s !== 'null' && s !== 'undefined' && s !== 'n/a';
+      };
+      const rowsBySource: [Map<string, any>, Map<string, any>] = [new Map(), new Map()];
+      const recompute = () => {
+        const merged = new Map<string, any>([...rowsBySource[0], ...rowsBySource[1]]);
+        let next = 0;
+        merged.forEach((row) => {
+          if (normalize(row?.CalAIM_MCO) !== 'kaiser') return;
+          const status = normalize(row?.Kaiser_Status || row?.Kaiser_ID_Status || '');
+          if (status !== 'tier level requested') return;
+          if (hasDate(row?.Kaiser_Tier_Level_Received_Date || row?.Kaiser_Tier_Level_Received)) next += 1;
+        });
+        setKTierCount(next);
+      };
+      const listen = (qy: typeof byStatus, idx: 0 | 1) =>
+        onSnapshot(
+          qy,
+          (snap) => {
+            const rows = new Map<string, any>();
+            snap.forEach((docSnap) => rows.set(docSnap.id, docSnap.data()));
+            rowsBySource[idx] = rows;
+            recompute();
+          },
+          () => {
+            rowsBySource[idx] = new Map();
+            recompute();
+          }
+        );
+      unsubA = listen(byStatus, 0);
+      unsubB = listen(byIdStatus, 1);
+    }, ACTION_ITEMS_LISTENER_DEFER_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      unsubA?.();
+      unsubB?.();
+    };
+  }, [isAdmin ? firestore : null]);
+
+  // Keep Action items counts aligned with the Electron pill summary (deferred so shell paints first).
   useEffect(() => {
     if (!isAdmin || !firestore || !user?.uid) return;
     if (INTEROFFICE_NOTES_MOTHBALLED) {
       setPriorityNotesCount(0);
       return;
     }
-    const isDesktopNotifiable = (data: any) => {
-      const type = String(data?.type || '').toLowerCase();
-      const source = String(data?.source || '').toLowerCase();
-      const interoffice = Boolean(data?.isGeneral) || type.includes('interoffice');
-      const priority = normalizePriorityLabel(String(data?.priority || ''));
-      const isPriority = priority === 'Priority' || priority === 'Urgent' || isPriorityOrUrgent(priority);
-      const caspioAssigned =
-        !SUSPEND_WEBHOOK_NOTE_ACTION_ITEMS &&
-        (source === 'caspio' || type.includes('note_assignment'));
-      return interoffice || caspioAssigned || isPriority;
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const isDesktopNotifiable = (data: any) => {
+        const type = String(data?.type || '').toLowerCase();
+        const source = String(data?.source || '').toLowerCase();
+        const interoffice = Boolean(data?.isGeneral) || type.includes('interoffice');
+        const priority = normalizePriorityLabel(String(data?.priority || ''));
+        const isPriority = priority === 'Priority' || priority === 'Urgent' || isPriorityOrUrgent(priority);
+        const caspioAssigned =
+          !SUSPEND_WEBHOOK_NOTE_ACTION_ITEMS &&
+          (source === 'caspio' || type.includes('note_assignment'));
+        return interoffice || caspioAssigned || isPriority;
+      };
+      const qy = query(
+        collection(firestore, 'staff_notifications'),
+        where('userId', '==', user.uid),
+        limit(500)
+      );
+      unsub = onSnapshot(
+        qy,
+        (snap) => {
+          let nextPriority = 0;
+          let nextChat = 0;
+          let nextAssignments = 0;
+          snap.forEach((docSnap) => {
+            const data = docSnap.data() as any;
+            const isRead = Boolean(data?.isRead);
+            const noteType = String(data?.type || '').toLowerCase();
+            const isChatOnly = Boolean(data?.isChatOnly) || noteType.includes('chat');
+            const hiddenFromInbox = Boolean(data?.hiddenFromInbox);
+            const isSoftDeleted = isNotificationSoftDeleted(data);
+            const isClosedLike = isNotificationClosedLike(data);
+            if (isClosedLike || isSoftDeleted) return;
+            if (isChatOnly) {
+              if (!isRead) nextChat += 1;
+              return;
+            }
+            const type = String(data?.type || '').trim().toLowerCase();
+            const source = String(data?.source || '').trim().toLowerCase();
+            const plan = String(data?.healthPlan || '').trim().toLowerCase();
+            const isKaiserOrHealthNet =
+              plan.includes('kaiser') || plan.includes('health net') || plan.includes('healthnet');
+            const webhookDrivenNote = source === 'caspio' || type.includes('note_assignment');
+            if (SUSPEND_WEBHOOK_NOTE_ACTION_ITEMS && webhookDrivenNote) return;
+            const isAssignmentAlert =
+              type.includes('assignment') ||
+              (Boolean(data?.requiresStaffAction) && source === 'application-pathway' && isKaiserOrHealthNet);
+            const isKaiserProcessReminder =
+              type.includes('kaiser_process_inactivity') && Boolean(data?.requiresStaffAction);
+            if (!isRead && !hiddenFromInbox && (isAssignmentAlert || isKaiserProcessReminder)) {
+              nextAssignments += 1;
+            }
+            if (!isRead && !hiddenFromInbox && isDesktopNotifiable(data)) {
+              nextPriority += 1;
+            }
+          });
+          setPriorityNotesCount(nextPriority);
+          setAssignmentAlertCount(nextAssignments);
+          setChatUnreadCount(nextChat);
+        },
+        () => {
+          setPriorityNotesCount(0);
+          setAssignmentAlertCount(0);
+          setChatUnreadCount(0);
+        }
+      );
+    }, ACTION_ITEMS_LISTENER_DEFER_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      unsub?.();
     };
-    const qy = query(
-      collection(firestore, 'staff_notifications'),
-      where('userId', '==', user.uid),
-      limit(500)
-    );
-    const unsub = onSnapshot(
-      qy,
-      (snap) => {
-        let nextPriority = 0;
-        let nextChat = 0;
-        let nextAssignments = 0;
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as any;
-          const isRead = Boolean(data?.isRead);
-          const noteType = String(data?.type || '').toLowerCase();
-          const isChatOnly = Boolean(data?.isChatOnly) || noteType.includes('chat');
-          const hiddenFromInbox = Boolean(data?.hiddenFromInbox);
-          const isSoftDeleted = isNotificationSoftDeleted(data);
-          const isClosedLike = isNotificationClosedLike(data);
-          if (isClosedLike || isSoftDeleted) return;
-          if (isChatOnly) {
-            if (!isRead) nextChat += 1;
-            return;
-          }
-          const type = String(data?.type || '').trim().toLowerCase();
-          const source = String(data?.source || '').trim().toLowerCase();
-          const plan = String(data?.healthPlan || '').trim().toLowerCase();
-          const isKaiserOrHealthNet = plan.includes('kaiser') || plan.includes('health net') || plan.includes('healthnet');
-          const webhookDrivenNote = source === 'caspio' || type.includes('note_assignment');
-          if (SUSPEND_WEBHOOK_NOTE_ACTION_ITEMS && webhookDrivenNote) return;
-          const isAssignmentAlert =
-            type.includes('assignment') ||
-            (Boolean(data?.requiresStaffAction) && source === 'application-pathway' && isKaiserOrHealthNet);
-          const isKaiserProcessReminder =
-            type.includes('kaiser_process_inactivity') &&
-            Boolean(data?.requiresStaffAction);
-          if (!isRead && !hiddenFromInbox && (isAssignmentAlert || isKaiserProcessReminder)) {
-            nextAssignments += 1;
-          }
-          // Keep Action Item count aligned with what Electron can actually alert on.
-          if (!isRead && !hiddenFromInbox && isDesktopNotifiable(data)) {
-            nextPriority += 1;
-          }
-        });
-        setPriorityNotesCount(nextPriority);
-        setAssignmentAlertCount(nextAssignments);
-        setChatUnreadCount(nextChat);
-      },
-      () => {
-        setPriorityNotesCount(0);
-        setAssignmentAlertCount(0);
-        setChatUnreadCount(0);
-      }
-    );
-    return () => unsub();
   }, [isAdmin ? firestore : null, user?.uid]);
 
   const handleSignOut = async () => {
@@ -736,6 +764,11 @@ function AdminHeader() {
 
   useEffect(() => {
     if (!isAdmin || !firestore || !user?.uid) return;
+    let cancelled = false;
+    let unsubUserApps: (() => void) | undefined;
+    let unsubStandaloneUploads: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
     // Collection-group query also returns top-level /applications docs (with no owner uid),
     // so a separate root-collection listener would only download the same docs twice.
     const userAppsQuery = collectionGroup(firestore, 'applications');
@@ -1374,7 +1407,7 @@ function AdminHeader() {
       }
     };
 
-    const unsubUserApps = onSnapshot(
+    unsubUserApps = onSnapshot(
       userAppsQuery,
       (snapshot) => {
         userApps = snapshot.docs.map((docSnap) => ({
@@ -1391,7 +1424,7 @@ function AdminHeader() {
       }
     );
 
-    const unsubStandaloneUploads = onSnapshot(
+    unsubStandaloneUploads = onSnapshot(
       standaloneUploadsQuery,
       (snapshot) => {
         standaloneUploads = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
@@ -1404,9 +1437,12 @@ function AdminHeader() {
       }
     );
 
+    }, ACTION_ITEMS_LISTENER_DEFER_MS);
     return () => {
-      unsubUserApps();
-      unsubStandaloneUploads();
+      cancelled = true;
+      window.clearTimeout(timer);
+      unsubUserApps?.();
+      unsubStandaloneUploads?.();
     };
   }, [
     isAdmin ? firestore : null,

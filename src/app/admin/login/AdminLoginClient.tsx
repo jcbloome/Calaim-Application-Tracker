@@ -166,14 +166,12 @@ export default function AdminLoginClient() {
         }
       }
 
-      // Force refresh to pick up custom claims (admin)
+      // One forced refresh after admin-session sets claims; layout/useAdmin also re-check on hard nav.
       await userCredential.user.getIdToken(true);
       setLoginPhase('bootstrap');
 
-      // Ensure the freshly-set admin claim is actually visible before redirecting.
-      // Without this, the admin layout guard can briefly see a non-admin token and bounce back to /admin/login.
-      const claimDeadlineMs = Date.now() + 8000;
-      let hasPortalClaim = false;
+      // Brief claim wait only when the first refresh missed propagation (was up to 8s).
+      const claimDeadlineMs = Date.now() + 2500;
       while (Date.now() < claimDeadlineMs) {
         try {
           const tokenResult = await userCredential.user.getIdTokenResult();
@@ -183,61 +181,40 @@ export default function AdminLoginClient() {
             Boolean(claims.superAdmin) ||
             Boolean(claims.ilsPackagePortal)
           ) {
-            hasPortalClaim = true;
             break;
           }
         } catch {
           // ignore and retry
         }
-        // Nudge token refresh + give Firebase a moment to propagate custom claims.
-        await userCredential.user.getIdToken(true);
-        await new Promise((r) => setTimeout(r, 600));
+        await userCredential.user.getIdToken(true).catch(() => null);
+        await new Promise((r) => setTimeout(r, 350));
       }
-      void hasPortalClaim;
-
-      // Wait briefly for auth state to be observable in the app before redirecting.
-      // This is best-effort only; do not block sign-in completion if the observer is delayed.
-      await new Promise<void>((resolve) => {
-        const timeout = setTimeout(() => {
-          try {
-            unsubscribe();
-          } catch {
-            // ignore
-          }
-          resolve();
-        }, 2000);
-        const unsubscribe = onAuthStateChanged(auth, (u) => {
-          if (u) {
-            clearTimeout(timeout);
-            unsubscribe();
-            resolve();
-          }
-        });
-      });
 
       const tokenResult = await userCredential.user.getIdTokenResult().catch(() => null);
       const role = Boolean((tokenResult?.claims as any)?.superAdmin) ? 'Super Admin' : 'Admin';
-      try {
-        await trackLoginActivityClient(firestore, {
-          uid: userCredential.user.uid,
-          email: userCredential.user.email,
-          displayName: userCredential.user.displayName,
-          role,
-          action: 'login',
-          portal: 'admin',
-        });
-        await setPortalSessionOnlineClient(firestore, {
-          uid: userCredential.user.uid,
-          email: userCredential.user.email,
-          displayName: userCredential.user.displayName,
-          role,
-          portal: 'admin',
-          sessionType: 'admin',
-        });
-      } catch (activityError) {
-        // Do not fail login for activity/audit writes; user is already authenticated.
-        console.warn('[ADMIN_LOGIN] Non-blocking activity tracking failure:', activityError);
-      }
+      // Activity writes must not delay redirect.
+      void (async () => {
+        try {
+          await trackLoginActivityClient(firestore, {
+            uid: userCredential.user.uid,
+            email: userCredential.user.email,
+            displayName: userCredential.user.displayName,
+            role,
+            action: 'login',
+            portal: 'admin',
+          });
+          await setPortalSessionOnlineClient(firestore, {
+            uid: userCredential.user.uid,
+            email: userCredential.user.email,
+            displayName: userCredential.user.displayName,
+            role,
+            portal: 'admin',
+            sessionType: 'admin',
+          });
+        } catch (activityError) {
+          console.warn('[ADMIN_LOGIN] Non-blocking activity tracking failure:', activityError);
+        }
+      })();
 
       toast({
         title: 'Sign In Successful!',

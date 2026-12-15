@@ -388,7 +388,10 @@ export default function KaiserT2038ClaimAuditPage() {
   }, []);
 
   const load = useCallback(
-    async (mode: KaiserT2038ClaimAuditRunMode, opts?: { silent?: boolean }) => {
+    async (
+      mode: KaiserT2038ClaimAuditRunMode,
+      opts?: { silent?: boolean; forceCaspio?: boolean }
+    ) => {
       const user = auth.currentUser;
       if (!user) {
         setError('Sign in required.');
@@ -399,7 +402,10 @@ export default function KaiserT2038ClaimAuditPage() {
       setError('');
       try {
         const idToken = await user.getIdToken();
-        const response = await fetch(`/api/admin/kaiser-t2038-claim-audit?mode=${mode}`, {
+        const params = new URLSearchParams({ mode });
+        // Refresh from Caspio must re-scrape live rows — otherwise inventory blanks stay stale.
+        if (opts?.forceCaspio || mode === 'full') params.set('forceCaspio', 'true');
+        const response = await fetch(`/api/admin/kaiser-t2038-claim-audit?${params.toString()}`, {
           headers: { Authorization: `Bearer ${idToken}` },
           cache: 'no-store',
         });
@@ -418,8 +424,8 @@ export default function KaiserT2038ClaimAuditPage() {
             });
           } else if (mode === 'full') {
             toast({
-              title: 'Full rebuild saved',
-              description: `${Number(body.claimRowsFetched || 0) || 0} claim rows · run stored in Firestore`,
+              title: 'Live Caspio refresh saved',
+              description: `${Number(body.claimRowsLive || body.claimRowsFetched || 0) || 0} live claim rows · blank Claim_Status recalculated`,
             });
           }
         }
@@ -2505,8 +2511,8 @@ export default function KaiserT2038ClaimAuditPage() {
                   </Badge>
                   <span className="truncate text-xs text-muted-foreground">
                     {queueSummary.unsubmittedClaimTotal} Caspio row
-                    {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status · SDS
-                    only (no new Caspio insert)
+                    {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status · last 3
+                    months only · SDS only (no new Caspio insert)
                   </span>
                 </button>
                 <Button
@@ -2539,7 +2545,7 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-amber-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.unsubmittedMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No members with Caspio-inputted claims that still have blank Claim_Status in this filter.
+                      No members with blank Claim_Status in the last 3 months for this filter.
                     </p>
                   ) : (
                     queueSummary.unsubmittedMembers.map((member) => (

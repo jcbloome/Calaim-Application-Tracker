@@ -13,6 +13,7 @@ import {
   KAISER_T2038_CLAIM_STORAGE_SCHEMA,
   indexClaimsByClientId2,
   isClaimRowSubmitted,
+  isUnlinkedBlankClaimOrphan,
   justificationDocId,
   KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION,
   KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION,
@@ -21,6 +22,8 @@ import {
   KAISER_T2038_CLAIM_AUDIT_STATE_DOC_ID,
   maxClaimPkFromRecords,
   monthKeyFromDate,
+  mrnKeysNearMatch,
+  normalizeClientId2Key,
   normalizeMrnKey,
   findKaiserMrnNonKaiserMcoMembers,
   appendClaimAuditActivity,
@@ -153,6 +156,58 @@ function mergeClaimRecords(
     }
   }
   return out;
+}
+
+/** True when a stored claim row belongs to the member being refreshed. */
+function claimMatchesMemberRef(
+  row: Record<string, unknown>,
+  opts: { clientId2?: string; mrn?: string; memberFirstName?: string; memberLastName?: string }
+): boolean {
+  const clientKey = normalizeClientId2Key(opts.clientId2) || String(opts.clientId2 || '').trim();
+  const rowClient =
+    normalizeClientId2Key(row.Client_ID2 || row.client_ID2 || row.clientId2) ||
+    String(row.Client_ID2 || row.client_ID2 || row.clientId2 || '').trim();
+  if (clientKey && rowClient && clientKey === rowClient) return true;
+
+  const mrnKey = normalizeMrnKey(opts.mrn);
+  if (mrnKey) {
+    const rowMrn = normalizeMrnKey(row.MCP_CIN || row.Kaiser_MRN || row.Member_MRN || row.MRN);
+    if (rowMrn && (rowMrn === mrnKey || mrnKeysNearMatch(rowMrn, mrnKey))) return true;
+  }
+
+  const first = String(opts.memberFirstName || '')
+    .trim()
+    .toLowerCase();
+  const last = String(opts.memberLastName || '')
+    .trim()
+    .toLowerCase();
+  if (first && last) {
+    const rowFirst = String(row.Client_First || row.Senior_First || '')
+      .trim()
+      .toLowerCase();
+    const rowLast = String(row.Client_Last || row.Senior_Last || '')
+      .trim()
+      .toLowerCase();
+    if (rowFirst === first && rowLast === last) return true;
+  }
+  return false;
+}
+
+async function softDeleteStoredClaims(adminDb: any, rows: Array<Record<string, unknown>>, nowIso: string) {
+  let deleted = 0;
+  for (let i = 0; i < rows.length; i += FIRESTORE_BATCH_LIMIT) {
+    const chunk = rows.slice(i, i + FIRESTORE_BATCH_LIMIT);
+    const batch = adminDb.batch();
+    for (const row of chunk) {
+      const docId = claimDocIdFromRecord(row);
+      if (!docId) continue;
+      const ref = adminDb.collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION).doc(docId);
+      batch.set(ref, { deleted: true, updatedAt: nowIso }, { merge: true });
+      deleted += 1;
+    }
+    await batch.commit();
+  }
+  return deleted;
 }
 
 function combineWhere(...parts: Array<string | undefined | null>) {
@@ -832,9 +887,11 @@ export async function GET(request: NextRequest) {
     const fetchedAt = new Date().toISOString();
     const isIncremental = mode === 'incremental';
     const isRefreshMember = mode === 'refresh_member';
-    // Rare escape hatch: ?mode=full&forceCaspio=true rescrapes the whole claims table.
-    const forceCaspio =
+    // Refresh from Caspio (mode=full) always re-scrapes live claim rows so Claim_Status
+    // updates (Payment Received / Claim Submitted) replace stale Firestore blanks.
+    const forceCaspioParam =
       String(request.nextUrl.searchParams.get('forceCaspio') || '').trim() === 'true';
+    const forceCaspio = forceCaspioParam || (!isIncremental && !isRefreshMember && mode === 'full');
 
     // Per-member live Caspio pull — merge into inventory and rebuild the saved run.
     if (isRefreshMember) {
@@ -868,8 +925,25 @@ export async function GET(request: NextRequest) {
       console.log(
         `[kaiser-t2038-claim-audit] refresh_member clientId2=${clientId2 || '—'} mrn=${mrn || '—'} name=${memberLastName},${memberFirstName} → ${targeted.length} row(s)`
       );
-      const claims = mergeClaimRecords(targeted, filterKaiserClaims(baseInventory));
+      // Drop this member's prior inventory rows before merge so stale blank Claim_Status
+      // orphans (updated/deleted in Caspio) cannot keep counting as "blank status".
+      const memberRef = { clientId2, mrn, memberFirstName, memberLastName };
+      const priorMemberClaims = filterKaiserClaims(baseInventory).filter((row) =>
+        claimMatchesMemberRef(row, memberRef)
+      );
+      const liveKeys = new Set(targeted.map((row) => claimRecordKey(row)));
+      const orphanMemberClaims = priorMemberClaims.filter((row) => !liveKeys.has(claimRecordKey(row)));
+      const otherInventory = filterKaiserClaims(baseInventory).filter(
+        (row) => !claimMatchesMemberRef(row, memberRef)
+      );
+      const claims = mergeClaimRecords(targeted, otherInventory);
       if (targeted.length) await upsertStoredClaims(adminDb, targeted, fetchedAt);
+      if (orphanMemberClaims.length) {
+        const removed = await softDeleteStoredClaims(adminDb, orphanMemberClaims, fetchedAt);
+        console.log(
+          `[kaiser-t2038-claim-audit] refresh_member soft-deleted ${removed} stale inventory row(s) for member`
+        );
+      }
 
       const cachedMembers = (
         Array.isArray(membersResult.rawMembers) ? membersResult.rawMembers : membersResult.members || []
@@ -995,19 +1069,25 @@ export async function GET(request: NextRequest) {
     }
 
     // Rows stored with blank Claim_Status get marked submitted later — re-read them by PK_ID.
+    // Always do this (even after scrapeAll) so inventory blanks cannot survive a failed/partial scrape.
     let refreshedClaims: Array<Record<string, unknown>> = [];
-    if (!scrapeAll) {
-      const blankPks = baseInventory
-        .filter((row) => !isClaimRowSubmitted(row))
-        .map((row) => String(row.PK_ID || '').trim())
-        .filter((pk) => /^\d+$/.test(pk));
-      if (blankPks.length) {
-        refreshedClaims = await fetchClaimsByPks(credentials, blankPks);
-        newClaims = mergeClaimRecords(refreshedClaims, newClaims);
-      }
+    const blankPks = baseInventory
+      .filter((row) => !isClaimRowSubmitted(row))
+      .map((row) => String(row.PK_ID || '').trim())
+      .filter((pk) => /^\d+$/.test(pk));
+    if (blankPks.length) {
+      refreshedClaims = await fetchClaimsByPks(credentials, blankPks);
+      console.log(
+        `[kaiser-t2038-claim-audit] blank Claim_Status PK refresh: asked ${blankPks.length} · got ${refreshedClaims.length}`
+      );
+      newClaims = mergeClaimRecords(refreshedClaims, newClaims);
     }
 
-    let claims = mergeClaimRecords(newClaims, baseInventory);
+    // When we fully scraped (or refreshed blanks), prefer live/new over inventory so stale
+    // blank Claim_Status copies of the same PK never win.
+    let claims = scrapeAll
+      ? mergeClaimRecords(newClaims, [])
+      : mergeClaimRecords(newClaims, baseInventory);
     const cachedMembers = (
       Array.isArray(membersResult.rawMembers) ? membersResult.rawMembers : membersResult.members || []
     ) as Array<Record<string, unknown>>;
@@ -1083,6 +1163,24 @@ export async function GET(request: NextRequest) {
     // First seed: inventory was thin — write the merged set so incremental works next time.
     const seedWrite = !forceCaspio && baseInventory.length < 100 ? claims : claimsToUpsert;
     await upsertStoredClaims(adminDb, seedWrite, fetchedAt);
+
+    // After a live scrape, drop inventory blanks that no longer appear in the live set
+    // (stale DOS explosions / replaced rows) so the next open doesn't resurrect them.
+    // Also drop unlinked blank orphans (no Client_ID2 / MCP) that duplicate paid rows.
+    if (scrapeAll) {
+      const liveKeys = new Set(claims.map((row) => claimRecordKey(row)));
+      const staleBlanks = baseInventory.filter(
+        (row) =>
+          isUnlinkedBlankClaimOrphan(row) ||
+          (!isClaimRowSubmitted(row) && !liveKeys.has(claimRecordKey(row)))
+      );
+      if (staleBlanks.length) {
+        const removed = await softDeleteStoredClaims(adminDb, staleBlanks, fetchedAt);
+        console.log(
+          `[kaiser-t2038-claim-audit] soft-deleted ${removed} stale/orphan blank Claim_Status inventory row(s)`
+        );
+      }
+    }
 
     const saved = await saveAuditRun({
       adminDb,

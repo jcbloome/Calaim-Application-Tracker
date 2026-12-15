@@ -123,38 +123,40 @@ export function useAdmin(): AdminStatus {
         }
         if (hasAdminClaim || hasSuperAdminClaim) {
           const nextSuper = Boolean(isEmailAdmin || hasSuperAdminClaim);
-          let toolsFlag = true;
-          let claimsFlag = nextSuper;
-          let kaiserMgr = Boolean((claims as any)?.kaiserManager);
-          let ilsStaff = nextSuper;
-          let ilsPortal = nextSuper;
-          if (firestore) {
-            try {
-              const userDoc = await getDoc(doc(firestore, 'users', user.uid));
-              const userData = userDoc.exists() ? (userDoc.data() as any) : null;
-              if (userData) {
-                claimsFlag = Boolean(nextSuper || userData?.isClaimsStaff);
-                kaiserMgr = Boolean(userData?.isKaiserManager || kaiserMgr);
-                ilsStaff = Boolean(nextSuper || userData?.isIlsStaff);
-                ilsPortal = Boolean(
-                  nextSuper || userData?.canAccessIlsPackagePortal || userData?.isIlsStaff
-                );
-                toolsFlag = true;
-              }
-            } catch {
-              // ignore
-            }
-          }
+          // Release shell immediately on claims; enrich staff flags from users/{uid} after.
           applyRoleState({
             isAdmin: true,
             isSuperAdmin: nextSuper,
-            isKaiserManager: kaiserMgr,
-            isClaimsStaff: claimsFlag,
-            isIlsStaff: ilsStaff,
-            canAccessAllTools: toolsFlag,
-            canAccessIlsPackagePortal: ilsPortal,
+            isKaiserManager: Boolean((claims as any)?.kaiserManager),
+            isClaimsStaff: nextSuper,
+            isIlsStaff: nextSuper,
+            canAccessAllTools: true,
+            canAccessIlsPackagePortal: nextSuper,
           });
           setIsLoading(false);
+          if (firestore) {
+            const enrichUid = user.uid;
+            void getDoc(doc(firestore, 'users', enrichUid))
+              .then((userDoc) => {
+                if (user.uid !== enrichUid) return;
+                const userData = userDoc.exists() ? (userDoc.data() as any) : null;
+                if (!userData) return;
+                applyRoleState({
+                  isAdmin: true,
+                  isSuperAdmin: nextSuper,
+                  isKaiserManager: Boolean(userData?.isKaiserManager || (claims as any)?.kaiserManager),
+                  isClaimsStaff: Boolean(nextSuper || userData?.isClaimsStaff),
+                  isIlsStaff: Boolean(nextSuper || userData?.isIlsStaff),
+                  canAccessAllTools: true,
+                  canAccessIlsPackagePortal: Boolean(
+                    nextSuper || userData?.canAccessIlsPackagePortal || userData?.isIlsStaff
+                  ),
+                });
+              })
+              .catch(() => {
+                // ignore enrichment failures; claims already granted access
+              });
+          }
           return;
         }
 

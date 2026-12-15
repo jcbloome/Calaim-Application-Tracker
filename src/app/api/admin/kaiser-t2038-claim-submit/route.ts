@@ -19,7 +19,9 @@ import {
   compactClaimRecordForStorage,
   DEFAULT_NOTES_CLAIMABLE_REASON,
   formatMonthLabel,
+  isBlankStatusQueueDos,
   isClaimRowSubmitted,
+  isUnlinkedBlankClaimOrphan,
   justificationDocId,
   KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION,
   KAISER_T2038_CLAIM_AUDIT_JUSTIFICATIONS_COLLECTION,
@@ -426,34 +428,124 @@ type UnsubmittedClaimRow = {
   claimStatus: string;
 };
 
+async function fetchCaspioClaimsByPks(
+  credentials: ReturnType<typeof getCaspioCredentialsFromEnv>,
+  pks: string[]
+): Promise<Array<Record<string, unknown>>> {
+  if (!pks.length) return [];
+  const token = await getCaspioToken(credentials);
+  const out: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < pks.length; i += 100) {
+    const chunk = pks.slice(i, i + 100).filter((pk) => /^\d+$/.test(pk));
+    if (!chunk.length) continue;
+    const params = new URLSearchParams();
+    params.set('q.where', `PK_ID IN (${chunk.join(',')})`);
+    params.set('q.limit', '1000');
+    const url = `${credentials.baseUrl}/integrations/rest/v3/tables/${CONNECTIONS_CLAIM_SUBMIT_TABLE}/records?${params.toString()}`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      console.warn(
+        `[kaiser-t2038-claim-submit] blank-PK refresh failed (HTTP ${response.status}): ${text.slice(0, 160)}`
+      );
+      continue;
+    }
+    const json = (await response.json().catch(() => ({}))) as { Result?: Array<Record<string, unknown>> };
+    if (Array.isArray(json.Result)) out.push(...json.Result);
+  }
+  return out;
+}
+
+/**
+ * Blank Claim_Status inventory for SDS. Re-reads those PK rows from Caspio first so statuses
+ * updated outside the tracker (Payment Received / Claim Submitted) drop out of the queue.
+ */
 async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedClaimRow[]> {
   const snap = await adminDb.collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION).limit(20000).get();
-  const out: UnsubmittedClaimRow[] = [];
+  const blankDocs: Array<{
+    ref: { set: (data: Record<string, unknown>, opts: { merge: boolean }) => Promise<unknown> };
+    pkId: string;
+    record: Record<string, unknown>;
+    data: Record<string, unknown>;
+  }> = [];
   const seenPk = new Set<string>();
-  snap.docs.forEach((doc: { id: string; data: () => Record<string, unknown> }) => {
-    const data = doc.data() || {};
-    if (data.deleted === true) return;
-    const record =
-      data.record && typeof data.record === 'object'
-        ? (data.record as Record<string, unknown>)
-        : data;
-    if (isClaimRowSubmitted(record)) return;
-    const pkId = String(record.PK_ID || data.pkId || '').trim();
-    if (!pkId || seenPk.has(pkId)) return;
-    seenPk.add(pkId);
+  snap.docs.forEach(
+    (doc: {
+      ref: { set: (data: Record<string, unknown>, opts: { merge: boolean }) => Promise<unknown> };
+      data: () => Record<string, unknown>;
+    }) => {
+      const data = doc.data() || {};
+      if (data.deleted === true) return;
+      const record =
+        data.record && typeof data.record === 'object'
+          ? (data.record as Record<string, unknown>)
+          : data;
+      if (isClaimRowSubmitted(record)) return;
+      // Junk duplicates with no Client_ID2 / MCP (e.g. Ganguet 6058–6060) — not SDS targets.
+      if (isUnlinkedBlankClaimOrphan(record)) return;
+      const pkId = String(record.PK_ID || data.pkId || '').trim();
+      if (!pkId || seenPk.has(pkId)) return;
+      seenPk.add(pkId);
+      blankDocs.push({ ref: doc.ref, pkId, record, data });
+    }
+  );
+
+  const liveByPk = new Map<string, Record<string, unknown>>();
+  try {
+    const credentials = getCaspioCredentialsFromEnv();
+    const liveRows = await fetchCaspioClaimsByPks(
+      credentials,
+      blankDocs.map((row) => row.pkId)
+    );
+    for (const row of liveRows) {
+      const pk = String(row.PK_ID || '').trim();
+      if (pk) liveByPk.set(pk, row);
+    }
+  } catch (err) {
+    console.warn('[kaiser-t2038-claim-submit] live blank-status sync failed; using inventory only', err);
+  }
+
+  const nowIso = new Date().toISOString();
+  const out: UnsubmittedClaimRow[] = [];
+  for (const blank of blankDocs) {
+    const live = liveByPk.get(blank.pkId);
+    const record = live ? { ...blank.record, ...live, PK_ID: blank.pkId } : blank.record;
+    if (live) {
+      const compact = compactClaimRecordForStorage(record);
+      try {
+        await blank.ref.set(
+          {
+            record: compact,
+            pkId: blank.pkId,
+            clientId2: String(compact.Client_ID2 || blank.data.clientId2 || ''),
+            updatedAt: nowIso,
+            deleted: false,
+          },
+          { merge: true }
+        );
+      } catch {
+        // keep going — UI still uses in-memory record
+      }
+    }
+    if (isClaimRowSubmitted(record)) continue;
     const clientId2 = String(
-      record.Client_ID2 || record.client_ID2 || data.clientId2 || ''
+      record.Client_ID2 || record.client_ID2 || blank.data.clientId2 || ''
     ).trim();
     const first = String(record.Client_First || '').trim();
     const last = String(record.Client_Last || '').trim();
-    const memberName = [last, first].filter(Boolean).join(', ') || clientId2 || pkId;
+    const memberName = [last, first].filter(Boolean).join(', ') || clientId2 || blank.pkId;
     const dates = collectServiceDatesFromClaimRow(record);
     const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
     const caspioDateOfService = dosDate ? formatUsDate(dosDate) : '';
     const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
+    // SDS / blank-status queue: last 3 months only (no future DOS).
+    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service)) continue;
     out.push({
-      id: pkId,
-      caspioClaimPkId: pkId,
+      id: blank.pkId,
+      caspioClaimPkId: blank.pkId,
       clientId2,
       memberName,
       monthKey,
@@ -461,7 +553,7 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
       caspioDateOfService,
       claimStatus: '',
     });
-  });
+  }
   out.sort((a, b) => {
     const byName = a.memberName.localeCompare(b.memberName, undefined, { sensitivity: 'base' });
     if (byName) return byName;

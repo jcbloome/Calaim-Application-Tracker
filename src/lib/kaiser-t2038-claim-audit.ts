@@ -163,12 +163,21 @@ function dedupeSubmittedClaims(claims: SubmittedClaimRow[]): SubmittedClaimRow[]
     const pk = claimRecordPk(claim.raw);
     // Prefer Caspio row identity — dual Client_ID2 / name indexes create duplicate objects
     // for the same row (Daniel Shannon blank Claim_Status was counting 14 instead of 7).
+    // Do NOT put submitted in the key — blank + paid copies of one row must collapse.
     const key = pk
       ? `pk:${pk}`
-      : `${normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2)}|${claim.dateOfServiceIso}|${normalize(claim.clientLast)}|${normalize(claim.clientFirst)}|${claim.submitted ? '1' : '0'}`;
+      : `${normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2)}|${claim.dateOfServiceIso}|${normalize(claim.clientLast)}|${normalize(claim.clientFirst)}`;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, claim);
+      continue;
+    }
+    // Prefer non-blank Claim_Status so a stale inventory blank cannot beat a live paid row.
+    if (existing.submitted === false && claim.submitted !== false) {
+      byKey.set(key, claim);
+      continue;
+    }
+    if (existing.submitted !== false && claim.submitted === false) {
       continue;
     }
     // Prefer the copy that still has a real Client_ID2 over name:/mrn: placeholders.
@@ -510,6 +519,26 @@ export function isActionableClaimAuditMonth(monthKey: string, today = startOfTod
   return monthStart.getTime() >= cutoff.getTime();
 }
 
+/**
+ * Blank Claim_Status / SDS queue window: same 3-month lookback as gaps, but not future months.
+ * Example (today Dec 2026): keep Sep–Dec 2026; drop Aug 2026 and Jan 2027+.
+ */
+export function isBlankStatusQueueMonth(monthKey: string, today = startOfToday()): boolean {
+  if (!isActionableClaimAuditMonth(monthKey, today)) return false;
+  const match = String(monthKey || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (!match) return false;
+  const monthStart = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  const currentMonthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  return monthStart.getTime() <= currentMonthStart.getTime();
+}
+
+/** True when a blank-status DOS falls in the 3-month lookback window (not future). */
+export function isBlankStatusQueueDos(value: unknown, today = startOfToday()): boolean {
+  const date = parseClaimServiceDate(value);
+  if (!date) return false;
+  return isBlankStatusQueueMonth(monthKeyFromDate(date), today);
+}
+
 export function filterActionableClaimAuditMonths(
   monthKeys: string[],
   today = startOfToday()
@@ -548,14 +577,23 @@ export function collectServiceDatesFromClaimRow(row: Record<string, unknown>): D
     }
     return dates;
   };
-  // PMPM T2038 rows are one claim = one Date_of_Service. Prefer primary DOS fields so
-  // Days_of_Service_Last* / First* do not explode one Caspio row into many audit rows.
+  // PMPM T2038 rows are one claim = one Date_of_Service. Never fall through to
+  // Days_of_Service_Last*/First* — that exploded one blank Claim_Status row into
+  // 4 "blank status" DOS dates (e.g. Margaret Ganguet).
   const primary = collect([...PRIMARY_CLAIM_DOS_FIELDS]);
-  if (primary.length) return primary;
-  const serviceDates = collect(Object.keys(row || {}).filter(isClaimServiceDateField));
-  if (serviceDates.length) return serviceDates;
+  if (primary.length) return primary.slice(0, 1);
+  const secondary = collect(
+    Object.keys(row || {}).filter((field) => {
+      if (!isClaimServiceDateField(field)) return false;
+      const nk = field.toLowerCase().replace(/[^a-z0-9]/g, '');
+      // Exclude history arrays (Days_of_Service_Last1, First2, …).
+      if (nk.startsWith('daysofservice')) return false;
+      return true;
+    })
+  );
+  if (secondary.length) return secondary.slice(0, 1);
   // Claim_Date is the submission date, not DOS — only a fallback for rows with no service date.
-  return collect(Array.from(CLAIM_SUBMIT_DATE_FIELDS));
+  return collect(Array.from(CLAIM_SUBMIT_DATE_FIELDS)).slice(0, 1);
 }
 
 /**
@@ -568,7 +606,27 @@ export function collectServiceDatesFromClaimRow(row: Record<string, unknown>): D
  */
 export function isClaimRowSubmitted(raw: Record<string, unknown>): boolean {
   if (!raw) return false;
-  return clean(raw.Claim_Status) !== '';
+  return (
+    clean(raw.Claim_Status) !== '' ||
+    clean((raw as any).claim_Status) !== '' ||
+    clean((raw as any).ClaimStatus) !== ''
+  );
+}
+
+/**
+ * Junk duplicate claim rows seen in CalAIM_Claim_Submit_T2038 (e.g. Margaret Ganguet
+ * PK 6058–6060): blank Claim_Status, no Client_ID2, no MCP — while a later linked row
+ * for the same person/DOS already has Claim Submitted / Payment Received.
+ * Claim Search by Client_ID2 hides these; name-matching in the audit was attaching them.
+ */
+export function isUnlinkedBlankClaimOrphan(raw: Record<string, unknown>): boolean {
+  if (!raw || isClaimRowSubmitted(raw)) return false;
+  const clientId2 =
+    normalizeClientId2Key(pickFirst(raw.Client_ID2, raw.client_ID2, raw.clientId2, raw.ClientId2)) ||
+    clean(pickFirst(raw.Client_ID2, raw.client_ID2, raw.clientId2, raw.ClientId2));
+  if (clientId2 && !isPlaceholderClientId2(clientId2)) return false;
+  const mcp = clean(raw.MCP ?? raw.Mcp ?? raw.mcp ?? '');
+  return !mcp;
 }
 
 /** CalAIM_Status values that should surface “no claims during auth” (Authorized or on H2022). */
@@ -582,6 +640,8 @@ export function indexClaimsByClientId2(
 ): Map<string, SubmittedClaimRow[]> {
   const byClient = new Map<string, SubmittedClaimRow[]>();
   for (const raw of Array.isArray(records) ? records : []) {
+    // Skip unlinked blank orphans — they only pollute name-matching (Ganguet duplicates).
+    if (isUnlinkedBlankClaimOrphan(raw)) continue;
     const clientId2Raw = pickFirst(raw.Client_ID2, raw.client_ID2, raw.clientId2, raw.ClientId2);
     const clientFirst = pickFirst(raw.Client_First, raw.Senior_First);
     const clientLast = pickFirst(raw.Client_Last, raw.Senior_Last);
@@ -863,7 +923,27 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
     // Any DOS counts for "has this member ever been billed" / noClaimsYet (Buchanan pattern:
     // new Dec auth must not hide Jan–Nov Payment Received rows).
     const submittedClaims = matchedClaims.filter((claim) => claim.submitted !== false);
-    const unsubmittedClaims = matchedClaims.filter((claim) => claim.submitted === false);
+    const submittedDosKey = (claim: SubmittedClaimRow) => {
+      if (clean(claim.dateOfServiceIso)) return clean(claim.dateOfServiceIso);
+      const parsed = parseClaimServiceDate(claim.dateOfService);
+      if (parsed) {
+        return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+      }
+      return clean(claim.dateOfService);
+    };
+    const submittedDosKeys = new Set(
+      submittedClaims.map(submittedDosKey).filter(Boolean)
+    );
+    // If a linked row already has status for that DOS, ignore blank duplicates.
+    // Blank-status queue only looks back 3 months (no future DOS).
+    const unsubmittedClaims = matchedClaims.filter((claim) => {
+      if (claim.submitted !== false) return false;
+      if (isUnlinkedBlankClaimOrphan(claim.raw || {})) return false;
+      const dosKey = submittedDosKey(claim);
+      if (dosKey && submittedDosKeys.has(dosKey)) return false;
+      if (!claim.monthKey || !isBlankStatusQueueMonth(claim.monthKey, today)) return false;
+      return true;
+    });
     const unsubmittedByMonth = new Map<string, string[]>();
     for (const claim of unsubmittedClaims) {
       if (!claim.monthKey || !claim.dateOfService) continue;
@@ -1282,18 +1362,23 @@ export function applyActionableGapMonthPolicy(
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow[] {
   return rows.map((row) => {
-    if (row.noClaimsYet) return row;
+    if (row.noClaimsYet) {
+      return normalizeUnsubmittedClaimCounts(row, today);
+    }
     const months = (row.months || []).filter((month) =>
       isActionableClaimAuditMonth(month.monthKey, today)
     );
     const counts = monthCountsFromCells(months, false);
-    return {
-      ...row,
-      months,
-      gapStartMonthKey: months[0]?.monthKey || row.gapStartMonthKey,
-      expectedMonthCount: months.length,
-      ...counts,
-    };
+    return normalizeUnsubmittedClaimCounts(
+      {
+        ...row,
+        months,
+        gapStartMonthKey: months[0]?.monthKey || row.gapStartMonthKey,
+        expectedMonthCount: months.length,
+        ...counts,
+      },
+      today
+    );
   });
 }
 
@@ -1542,24 +1627,22 @@ export function compactAuditRowForStorage(row: KaiserT2038ClaimAuditRow) {
  * Prefer unique DOS dates (and month.unsubmittedDates) so UI matches Caspio row counts.
  */
 export function normalizeUnsubmittedClaimCounts(
-  row: KaiserT2038ClaimAuditRow
+  row: KaiserT2038ClaimAuditRow,
+  today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
   const dates = new Set<string>();
   for (const dos of row.unsubmittedClaimDates || []) {
     const value = clean(dos);
-    if (value) dates.add(value);
+    if (value && isBlankStatusQueueDos(value, today)) dates.add(value);
   }
   for (const month of row.months || []) {
+    if (!isBlankStatusQueueMonth(month.monthKey, today)) continue;
     for (const dos of month.unsubmittedDates || []) {
       const value = clean(dos);
-      if (value) dates.add(value);
+      if (value && isBlankStatusQueueDos(value, today)) dates.add(value);
     }
   }
   const uniqueDates = Array.from(dates);
-  if (!uniqueDates.length) return row;
-  const prior = Number(row.unsubmittedClaimCount || 0);
-  // Only shrink inflated counts (e.g. 14 → 7). Never invent zeros when dates exist.
-  if (prior > 0 && uniqueDates.length >= prior) return { ...row, unsubmittedClaimDates: uniqueDates };
   return {
     ...row,
     unsubmittedClaimCount: uniqueDates.length,
