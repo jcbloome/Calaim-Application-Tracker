@@ -17,11 +17,7 @@
 
 ## Changes 2026-11-25
 
-- **Kaiser Status On-Hold on application pathway:** Added **On-Hold** to pre-push Kaiser Status options (and push gate), so staff can select it before Push to Caspio. Files: `shared.tsx`, `KaiserStatusQuickAction.tsx`, `PushToCaspioDialog.tsx`, `page.tsx`, `handoff.md`.
-
-- **MCP address section polish:** Renamed to **MCP Address, City, State, Zip**; starts blank (no customary/facility prefill); **Name optional**; street/city/state/ZIP required after eligibility before Caspio push. Files: `EligibilityCheckQuickAction.tsx`, `PushToCaspioDialog.tsx`, `page.tsx`, `handoff.md`.
-
-- **Admin high-use submenu:** Removed **SW ISP Assignments**; added **Applications** (`/admin/applications`) immediately after **Create Application**. File: `layout.tsx`, `handoff.md`.
+- **Commit `cab24062` — MCP address polish + Applications submenu + Kaiser On-Hold:** MCP section renamed **MCP Address, City, State, Zip** (blank until staff enter; Name optional). High-use submenu: **Applications** after Create Application; removed SW ISP Assignments. Kaiser Status pre-push includes **On-Hold**. Files: `EligibilityCheckQuickAction.tsx`, `PushToCaspioDialog.tsx`, `shared.tsx`, `KaiserStatusQuickAction.tsx`, `page.tsx`, `layout.tsx`, `handoff.md`.
 
 - **Commit `950ccfef` — Kaiser auth-request MCP / Normal Housing at eligibility:** For T2038 **auth request** apps (not auth-already-received), Eligibility check lets staff manually enter managed care plan address before Caspio push: `Normal_Housing_Name`, `Street`, `City`, `State`, `Zip`. Saved on the application (also customary aliases), required on Push to Caspio (non-skeleton), and push-cs-summary writes those Caspio fields for claims. Auth-from-Kaiser intake still uses values from the auth packet. Files: `EligibilityCheckQuickAction.tsx`, `page.tsx` (application detail), `PushToCaspioDialog.tsx`, `push-cs-summary/route.ts`, `handoff.md`.
 
