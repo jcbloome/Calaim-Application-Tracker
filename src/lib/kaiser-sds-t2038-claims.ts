@@ -55,6 +55,10 @@ export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P
     billState: settings.billState,
     billZip: settings.billZip,
     billTaxonomy: settings.billTaxonomy,
+    // SDS requires Loop 1000A PER (Submitter EDI Contact Information).
+    billContactPhone: '800-330-5993',
+    billContactName: settings.billName,
+    billContactEmail: 'calaim@carehomefinders.com',
   };
 }
 

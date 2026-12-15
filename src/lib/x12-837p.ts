@@ -39,6 +39,15 @@ export type X12_837P_Billing = {
   billState: string;
   billZip: string;
   billTaxonomy: string;
+  /**
+   * Loop 1000A PER (Submitter EDI Contact Information) — required by SDS.
+   * Digits-only preferred; non-digits are stripped for TE.
+   */
+  billContactPhone?: string;
+  /** Optional PER02 contact name (defaults to billing org name). */
+  billContactName?: string;
+  /** Optional email for PER EM qualifier. */
+  billContactEmail?: string;
 };
 
 const clean = (value: string, max: number) =>
@@ -69,9 +78,39 @@ export function missing837Settings(edi: Edi270Settings, billing: X12_837P_Billin
   if (!billing.billTaxonomy.trim()) missing.push('Billing taxonomy');
   if (!/^\d{10}$/.test(billing.billNpi.trim())) missing.push('Billing NPI (10 digits)');
   if (!/^\d{9}$/.test(billing.billTaxId.trim().replace(/\D/g, ''))) missing.push('Billing tax ID (9 digits)');
+  // SDS rejects 837P without Loop 1000A PER (Submitter EDI Contact Information).
+  const contactPhone = String(billing.billContactPhone || '')
+    .replace(/\D/g, '')
+    .slice(0, 10);
+  if (contactPhone.length < 10) missing.push('Submitter contact phone (PER)');
   const amount = Number(charge);
   if (!Number.isFinite(amount) || amount <= 0) missing.push('T2038 charge amount');
   return missing;
+}
+
+/** Connections main line used on Caspio claim Payee_Telephone / SDS PER*IC. */
+export const DEFAULT_837P_SUBMITTER_PHONE = '8003305993';
+
+/**
+ * Loop 1000A PER — Submitter EDI Contact Information (required by SDS / 005010X222A1).
+ * PER*IC*[name]*TE*[phone][*EM*[email]]
+ */
+export function buildSubmitterPerSegment(billing: X12_837P_Billing): string {
+  const phone = String(billing.billContactPhone || DEFAULT_837P_SUBMITTER_PHONE)
+    .replace(/\D/g, '')
+    .slice(0, 10);
+  const name = clean(billing.billContactName || billing.billName || 'CONNECTIONS', 60);
+  // Do not run email through clean() — that uppercases; SDS accepts lowercase emails.
+  const email = String(billing.billContactEmail || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[*~^:|\\\r\n]/g, '')
+    .slice(0, 80);
+  const parts = ['PER', 'IC', name, 'TE', phone || DEFAULT_837P_SUBMITTER_PHONE];
+  if (email) {
+    parts.push('EM', email);
+  }
+  return parts.join('*');
 }
 
 /** SDS said dedicated Sender/Receiver IDs are optional for now — fill ISA/GS with NPI/tax ID + SDS. */
@@ -167,7 +206,9 @@ export function build837P(
       const seg: string[] = [];
       seg.push(`ST*837*${stControl}*005010X222A1`);
       seg.push(`BHT*0019*00*${batchId}*${yyyymmdd}*${hhmm}*CH`);
+      // Loop 1000A — Submitter Name + required Submitter EDI Contact Information (PER).
       seg.push(`NM1*41*2*${billName}*****46*${clean(envelope.senderId, 80)}`);
+      seg.push(buildSubmitterPerSegment(billing));
       seg.push(
         `NM1*40*2*${clean(edi.payerName || 'SMART DATA SOLUTIONS', 60)}*****46*${clean(envelope.receiverId, 80)}`
       );
