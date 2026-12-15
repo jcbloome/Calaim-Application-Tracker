@@ -17,11 +17,7 @@
 
 ## Changes 2026-12-15
 
-- **Blank Claim_Status queue = last 3 months only:** “Inputted in Caspio · no Claim_Status” / SDS list now only includes blank-status DOS in the same 3-month lookback as gaps (and excludes future months). Files: `kaiser-t2038-claim-audit.ts`, `kaiser-t2038-claim-submit/route.ts`, `kaiser-t2038-claim-audit/page.tsx`, `handoff.md`.
-
-- **T2038 blank Claim_Status false positives (Ganguet):** Live Caspio has duplicate junk rows (e.g. PK 6058–6060) with blank `Claim_Status`, null `Client_ID2`, blank `MCP` for the same DOS as real Kaiser rows that already show Claim Submitted / Payment Received. Claim Search by Client_ID2 hides the junk; the audit was name-matching them onto the member. Now unlinked blank orphans are ignored for indexing/SDS, blank DOS is dropped when a submitted row exists for that DOS, Refresh from Caspio force-scrapes live claims, and orphan inventory is soft-deleted. Files: `kaiser-t2038-claim-audit.ts`, `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-claim-audit/route.ts`, `kaiser-t2038-claim-submit/route.ts`, `handoff.md`.
-
-- **Staff sign-in speed:** Cut login wait before redirect (claim poll capped ~2.5s / 350ms, dropped 2s auth-state wait, activity writes no longer block redirect). `/api/auth/admin-session` reuses one `users/{uid}` read, skips `setCustomUserClaims` when claims already match, and parallelizes role sync writes. `useAdmin` clears loading as soon as admin claims are present (user-doc flags enrich after). Admin shell defers heavy Action Items / badge `onSnapshot`s ~1.5s so nav paints first (badges may fill a moment later). Files: `AdminLoginClient.tsx`, `admin-session/route.ts`, `use-admin.ts`, `layout.tsx`, `handoff.md`.
+- **Commit `fe05cf4b` — Staff sign-in speed + T2038 blank Claim_Status fixes:** Faster admin login (shorter claim wait, lighter admin-session, deferred Action Items listeners). Blank-status queue ignores unlinked Caspio orphans (e.g. Ganguet), force-scrapes on Refresh from Caspio, and limits blank Claim_Status / SDS to the last 3 months. Files: `AdminLoginClient.tsx`, `admin-session/route.ts`, `use-admin.ts`, `layout.tsx`, `kaiser-t2038-claim-audit.ts`, `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-claim-audit/route.ts`, `kaiser-t2038-claim-submit/route.ts`, `handoff.md`.
 
 ## Changes 2026-11-25
 
