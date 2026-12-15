@@ -21,6 +21,7 @@ import {
   formatMonthLabel,
   isBlankStatusQueueDos,
   isClaimRowSubmitted,
+  isKaiserT2038ClaimRecord,
   isUnlinkedBlankClaimOrphan,
   justificationDocId,
   KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION,
@@ -30,6 +31,7 @@ import {
   monthKeyFromDate,
   normalizeClientId2Key,
   parseClaimServiceDate,
+  pickClaimMcpPlan,
   type ClaimPushedLogEntry,
   type MonthJustification,
 } from '@/lib/kaiser-t2038-claim-audit';
@@ -459,9 +461,69 @@ async function fetchCaspioClaimsByPks(
   return out;
 }
 
+type MemberCacheLite = {
+  mco: string;
+  firstName: string;
+  lastName: string;
+};
+
+/** CalAIM_MCO (+ name) from Firestore members cache — used to drop Health Net from Kaiser SDS. */
+async function loadMemberCacheLiteByClientId2(
+  adminDb: any,
+  clientIds: string[]
+): Promise<Map<string, MemberCacheLite>> {
+  const out = new Map<string, MemberCacheLite>();
+  const unique = [
+    ...new Set(
+      clientIds
+        .map((id) => normalizeClientId2Key(id) || String(id || '').trim())
+        .filter(Boolean)
+    ),
+  ];
+  const chunkSize = 40;
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    const chunk = unique.slice(i, i + chunkSize);
+    await Promise.all(
+      chunk.map(async (clientId2) => {
+        try {
+          const direct = await adminDb.collection('caspio_members_cache').doc(clientId2).get();
+          let data: Record<string, unknown> | null = direct.exists ? direct.data() || {} : null;
+          if (!data && /^\d+$/.test(clientId2)) {
+            const snap = await adminDb
+              .collection('caspio_members_cache')
+              .where('Client_ID2', '==', clientId2)
+              .limit(1)
+              .get();
+            if (!snap.empty) data = snap.docs[0].data() || {};
+          }
+          if (!data) return;
+          const mco = pickClaimMcpPlan(data);
+          const firstName = String(
+            data.Senior_First || data.memberFirstName || data.Client_First || ''
+          ).trim();
+          const lastName = String(
+            data.Senior_Last || data.memberLastName || data.Client_Last || ''
+          ).trim();
+          out.set(clientId2, { mco, firstName, lastName });
+          const rawId = String(data.Client_ID2 || data.client_ID2 || '').trim();
+          const normalized = normalizeClientId2Key(rawId);
+          if (normalized && normalized !== clientId2) {
+            out.set(normalized, { mco, firstName, lastName });
+          }
+        } catch {
+          // best-effort — missing cache still filtered by claim MCP when present
+        }
+      })
+    );
+  }
+  return out;
+}
+
 /**
  * Blank Claim_Status inventory for SDS. Re-reads those PK rows from Caspio first so statuses
  * updated outside the tracker (Payment Received / Claim Submitted) drop out of the queue.
+ * Only DOS on/before today, last 3 months, and ≥30 days after that member's last claimed DOS.
+ * Kaiser T2038 only — Health Net (claim MCP or member CalAIM_MCO) is excluded.
  */
 async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedClaimRow[]> {
   const snap = await adminDb.collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION).limit(20000).get();
@@ -471,6 +533,7 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     record: Record<string, unknown>;
     data: Record<string, unknown>;
   }> = [];
+  const lastClaimedByClient = new Map<string, Date>();
   const seenPk = new Set<string>();
   snap.docs.forEach(
     (doc: {
@@ -483,14 +546,35 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
         data.record && typeof data.record === 'object'
           ? (data.record as Record<string, unknown>)
           : data;
+      const clientId2 = normalizeClientId2Key(
+        record.Client_ID2 || record.client_ID2 || data.clientId2 || ''
+      );
+      if (isClaimRowSubmitted(record) && clientId2) {
+        const dates = collectServiceDatesFromClaimRow(record);
+        const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
+        if (dosDate) {
+          const prev = lastClaimedByClient.get(clientId2);
+          if (!prev || dosDate.getTime() > prev.getTime()) lastClaimedByClient.set(clientId2, dosDate);
+        }
+        return;
+      }
       if (isClaimRowSubmitted(record)) return;
       // Junk duplicates with no Client_ID2 / MCP (e.g. Ganguet 6058–6060) — not SDS targets.
       if (isUnlinkedBlankClaimOrphan(record)) return;
+      // Explicit non-Kaiser MCP on the claim row — never SDS for this Kaiser tool.
+      if (!isKaiserT2038ClaimRecord(record, { allowUnknown: true })) return;
       const pkId = String(record.PK_ID || data.pkId || '').trim();
       if (!pkId || seenPk.has(pkId)) return;
       seenPk.add(pkId);
       blankDocs.push({ ref: doc.ref, pkId, record, data });
     }
+  );
+
+  const memberCache = await loadMemberCacheLiteByClientId2(
+    adminDb,
+    blankDocs.map((row) =>
+      String(row.record.Client_ID2 || row.record.client_ID2 || row.data.clientId2 || '')
+    )
   );
 
   const liveByPk = new Map<string, Record<string, unknown>>();
@@ -510,6 +594,7 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
 
   const nowIso = new Date().toISOString();
   const out: UnsubmittedClaimRow[] = [];
+  let droppedHealthNet = 0;
   for (const blank of blankDocs) {
     const live = liveByPk.get(blank.pkId);
     const record = live ? { ...blank.record, ...live, PK_ID: blank.pkId } : blank.record;
@@ -534,15 +619,45 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     const clientId2 = String(
       record.Client_ID2 || record.client_ID2 || blank.data.clientId2 || ''
     ).trim();
-    const first = String(record.Client_First || '').trim();
-    const last = String(record.Client_Last || '').trim();
+    const clientKey = normalizeClientId2Key(clientId2) || clientId2;
+    const memberLite = clientKey ? memberCache.get(clientKey) : undefined;
+    // Kaiser T2038 SDS only — drop Health Net by claim MCP or member CalAIM_MCO (e.g. 10979).
+    // allowUnknown: keep blank-MCP Kaiser rows when members cache has no hit.
+    if (
+      !isKaiserT2038ClaimRecord(record, {
+        memberMco: memberLite?.mco,
+        allowUnknown: true,
+      })
+    ) {
+      droppedHealthNet += 1;
+      try {
+        await blank.ref.set(
+          {
+            deleted: true,
+            deletedReason: 'non_kaiser_mcp',
+            deletedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } catch {
+        // skip soft-delete failures
+      }
+      continue;
+    }
+    const first =
+      String(record.Client_First || '').trim() || memberLite?.firstName || '';
+    const last = String(record.Client_Last || '').trim() || memberLite?.lastName || '';
     const memberName = [last, first].filter(Boolean).join(', ') || clientId2 || blank.pkId;
     const dates = collectServiceDatesFromClaimRow(record);
     const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
     const caspioDateOfService = dosDate ? formatUsDate(dosDate) : '';
     const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
-    // SDS / blank-status queue: last 3 months only (no future DOS).
-    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service)) continue;
+    const lastClaimed = clientKey ? lastClaimedByClient.get(clientKey) || null : null;
+    // SDS / blank-status: last 3 months, DOS on/before today, ≥30 days after last claimed DOS.
+    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service, undefined, lastClaimed)) {
+      continue;
+    }
     out.push({
       id: blank.pkId,
       caspioClaimPkId: blank.pkId,
@@ -553,6 +668,11 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
       caspioDateOfService,
       claimStatus: '',
     });
+  }
+  if (droppedHealthNet > 0) {
+    console.info(
+      `[kaiser-t2038-claim-submit] SDS inventory dropped ${droppedHealthNet} non-Kaiser / Health Net blank Claim_Status row(s)`
+    );
   }
   out.sort((a, b) => {
     const byName = a.memberName.localeCompare(b.memberName, undefined, { sensitivity: 'base' });
@@ -1148,22 +1268,57 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      const claimTargets: ClaimTarget[] = selected
-        .filter((row) => row.clientId2 && row.monthKey)
-        .map((row) => ({ clientId2: row.clientId2, monthKey: row.monthKey }));
+      // Derive monthKey from stored DOS when inventory rows lack it (otherwise they vanish from EDI).
+      const selectedWithMonth = selected.map((row) => {
+        let monthKey = String(row.monthKey || '').trim();
+        if (!monthKey && row.caspioDateOfService) {
+          const dos = parseClaimServiceDate(row.caspioDateOfService);
+          if (dos) monthKey = monthKeyFromDate(dos);
+        }
+        return { ...row, monthKey };
+      });
+      const claimTargets: ClaimTarget[] = [];
+      const skippedPrep: Array<{ id: string; memberName: string; reason: string }> = [];
+      for (const row of selectedWithMonth) {
+        if (!row.clientId2) {
+          skippedPrep.push({
+            id: row.caspioClaimPkId,
+            memberName: row.memberName || row.caspioClaimPkId,
+            reason: 'Missing Client_ID2 on blank Claim_Status row',
+          });
+          continue;
+        }
+        if (!row.monthKey) {
+          skippedPrep.push({
+            id: row.caspioClaimPkId,
+            memberName: row.memberName || row.clientId2,
+            reason: `Missing Date_of_Service (PK ${row.caspioClaimPkId})`,
+          });
+          continue;
+        }
+        claimTargets.push({ clientId2: row.clientId2, monthKey: row.monthKey });
+      }
       const lastDos = await loadLastDosByClientId2(
         adminDb,
         claimTargets.map((target) => target.clientId2)
       );
       const rebuilt = buildPreviewsForTargets(claimTargets, byId, submitter, settings, lastDos);
       const dosByKey = new Map(
-        selected.map((row) => [`${row.clientId2}__${row.monthKey}`, row.caspioDateOfService])
+        selectedWithMonth.map((row) => [`${row.clientId2}__${row.monthKey}`, row.caspioDateOfService])
       );
       const ediPreviews: ConnectionsT2038ClaimPreview[] = [];
       for (const preview of rebuilt.previews) {
         const storedDos = dosByKey.get(`${preview.clientId2}__${preview.monthKey}`);
         const dateOfService = storedDos || preview.dateOfService;
-        if (!dateOfService) continue;
+        if (!dateOfService) {
+          skippedPrep.push({
+            id: preview.id,
+            memberName: preview.memberName,
+            reason: 'No Date_of_Service for SDS line',
+          });
+          continue;
+        }
+        // Already in Caspio — use inventory DOS; clear push-time blockers (future/30d) for SDS rebuild.
         ediPreviews.push({
           ...preview,
           dateOfService,
@@ -1172,12 +1327,28 @@ export async function POST(request: NextRequest) {
         });
       }
       const ediBundle = buildEdiForConnectionsClaimPreviews(ediPreviews, byId, edi, settings);
+      const skipped = [...skippedPrep, ...(ediBundle.skipped || [])];
+      if (!ediBundle.edi) {
+        return NextResponse.json(
+          {
+            success: false,
+            action: 'edi_unsubmitted',
+            error:
+              skipped[0]?.reason ||
+              'EDI builder returned an empty file for the selected blank Claim_Status claims.',
+            skipped,
+            selectedCount: selected.length,
+            included: 0,
+          },
+          { status: 400 }
+        );
+      }
       return NextResponse.json({
         success: true,
         action: 'edi_unsubmitted',
         edi: ediBundle.edi,
         included: ediBundle.included,
-        skipped: ediBundle.skipped,
+        skipped,
         selectedCount: selected.length,
         message:
           'SDS 837P for claims already in Caspio (blank Claim_Status). After portal transmit, mark Claim Submitted.',

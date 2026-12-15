@@ -572,6 +572,10 @@ export function buildEdiForConnectionsClaimPreviews(
 ) {
   const claims = [];
   const skipped: Array<{ id: string; memberName: string; reason: string }> = [];
+  const normalizeId = (value: unknown) =>
+    String(value ?? '')
+      .trim()
+      .replace(/^0+(?=\d)/, '');
   for (const preview of previews) {
     if (preview.blockers.length) {
       skipped.push({
@@ -581,7 +585,10 @@ export function buildEdiForConnectionsClaimPreviews(
       });
       continue;
     }
-    const raw = rawMembersByClientId2.get(preview.clientId2) || {};
+    const raw =
+      rawMembersByClientId2.get(preview.clientId2) ||
+      rawMembersByClientId2.get(normalizeId(preview.clientId2)) ||
+      {};
     const mapped = {
       id: preview.clientId2,
       plan: 'Kaiser' as const,

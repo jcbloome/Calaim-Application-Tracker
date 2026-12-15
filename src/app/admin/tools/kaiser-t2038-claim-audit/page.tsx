@@ -1479,39 +1479,82 @@ export default function KaiserT2038ClaimAuditPage() {
     });
   }, [exportRowsForMembers, queueSummary.unsubmittedMembers, rows]);
 
-  const loadUnsubmittedSdsBatch = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) return;
-    setUnsubmittedSdsLoading(true);
-    try {
-      const idToken = await user.getIdToken();
-      const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ action: 'list_unsubmitted' }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok || !body?.success) {
-        throw new Error(String(body?.error || `HTTP ${response.status}`));
+  const loadUnsubmittedSdsBatch = useCallback(
+    async (opts?: { preferClientId2?: string; preferMemberId?: string; selectAll?: boolean }) => {
+      const user = auth.currentUser;
+      if (!user) return;
+      setUnsubmittedSdsLoading(true);
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'list_unsubmitted' }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || !body?.success) {
+          throw new Error(String(body?.error || `HTTP ${response.status}`));
+        }
+        const entries = (Array.isArray(body.entries) ? body.entries : []) as UnsubmittedSdsRow[];
+        setUnsubmittedSdsRows(entries);
+        const preferId = clean(opts?.preferClientId2 || '');
+        const preferMemberId = clean(opts?.preferMemberId || '');
+        if (preferId || preferMemberId) {
+          const matched = entries.filter(
+            (row) =>
+              (preferId && clean(row.clientId2) === preferId) ||
+              (preferMemberId && clean(row.id) === preferMemberId)
+          );
+          setSelectedUnsubmittedPkIds(new Set(matched.map((row) => row.caspioClaimPkId)));
+          if (!matched.length) {
+            toast({
+              title: 'No SDS rows for this member',
+              description:
+                'Inventory has no blank Claim_Status claims for them under the current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS). Try Refresh from Caspio, then SDS batch again.',
+            });
+          }
+        } else if (opts?.selectAll !== false) {
+          // Default: pre-check all so SDS EDI download works without an extra Select-all click.
+          setSelectedUnsubmittedPkIds(new Set(entries.map((row) => row.caspioClaimPkId)));
+        } else {
+          setSelectedUnsubmittedPkIds(new Set());
+        }
+        setUnsubmittedSdsOpen(true);
+        setSummaryUnsubmittedOpen(true);
+      } catch (err: unknown) {
+        toast({
+          title: 'Could not load blank Claim_Status claims',
+          description: String((err as { message?: string })?.message || err),
+          variant: 'destructive',
+        });
+      } finally {
+        setUnsubmittedSdsLoading(false);
       }
-      const entries = (Array.isArray(body.entries) ? body.entries : []) as UnsubmittedSdsRow[];
-      setUnsubmittedSdsRows(entries);
-      setSelectedUnsubmittedPkIds(new Set());
-      setUnsubmittedSdsOpen(true);
-      setSummaryUnsubmittedOpen(true);
-    } catch (err: unknown) {
-      toast({
-        title: 'Could not load blank Claim_Status claims',
-        description: String((err as { message?: string })?.message || err),
-        variant: 'destructive',
+    },
+    [auth.currentUser, toast]
+  );
+
+  /** Open SDS checkbox selection for one queue member (blank Claim_Status already in Caspio). */
+  const openSdsSelectionForMember = useCallback(
+    (member: { id: string; clientId2?: string; name?: string }) => {
+      // Use 'all' so pushed-awaiting members still expand even when claimableMonthCount is 0
+      // (old 'claimable' coverage hid everyone except members who also had unpushed months).
+      focusMemberInList({
+        id: member.id,
+        clientId2: member.clientId2,
+        name: member.name,
+        coverage: 'all',
       });
-    } finally {
-      setUnsubmittedSdsLoading(false);
-    }
-  }, [auth.currentUser, toast]);
+      void loadUnsubmittedSdsBatch({
+        preferClientId2: member.clientId2,
+        preferMemberId: member.id,
+      });
+    },
+    [focusMemberInList, loadUnsubmittedSdsBatch]
+  );
 
   const downloadUnsubmittedSdsEdi = useCallback(async () => {
     const pkIds = [...selectedUnsubmittedPkIds];
@@ -1541,7 +1584,20 @@ export default function KaiserT2038ClaimAuditPage() {
         throw new Error(String(body?.error || `HTTP ${response.status}`));
       }
       const edi = String(body.edi || '');
-      if (!edi) throw new Error('EDI builder returned an empty file.');
+      if (!edi) {
+        const skipped = Array.isArray(body.skipped) ? body.skipped : [];
+        const reasons = skipped
+          .slice(0, 4)
+          .map((row: { memberName?: string; reason?: string }) =>
+            [row.memberName, row.reason].filter(Boolean).join(': ')
+          )
+          .filter(Boolean);
+        throw new Error(
+          reasons.length
+            ? `EDI empty — ${reasons.join(' · ')}${skipped.length > 4 ? '…' : ''}`
+            : String(body.error || body.message || 'EDI builder returned an empty file.')
+        );
+      }
       const blob = new Blob([edi], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -2319,14 +2375,8 @@ export default function KaiserT2038ClaimAuditPage() {
                         <button
                           type="button"
                           className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left"
-                          onClick={() =>
-                            focusMemberInList({
-                              id: member.id,
-                              clientId2: member.clientId2,
-                              name: member.name,
-                              coverage: 'claimable',
-                            })
-                          }
+                          onClick={() => openSdsSelectionForMember(member)}
+                          title="Open SDS checkmark selection for this member’s blank Claim_Status rows"
                         >
                           <span className="min-w-0 truncate font-medium">{member.name}</span>
                           <span className="hidden shrink-0 lg:inline">
@@ -2512,7 +2562,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   <span className="truncate text-xs text-muted-foreground">
                     {queueSummary.unsubmittedClaimTotal} Caspio row
                     {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status · last 3
-                    months only · SDS only (no new Caspio insert)
+                    mo · DOS ≤ today · ≥30 days after last claimed DOS · SDS only
                   </span>
                 </button>
                 <Button
@@ -2545,7 +2595,8 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-amber-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.unsubmittedMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No members with blank Claim_Status in the last 3 months for this filter.
+                      No blank Claim_Status rows claimable now (last 3 months, DOS ≤ today, ≥30 days
+                      after last claimed DOS).
                     </p>
                   ) : (
                     queueSummary.unsubmittedMembers.map((member) => (
@@ -2553,14 +2604,8 @@ export default function KaiserT2038ClaimAuditPage() {
                         key={`unsubmitted-${member.id}`}
                         type="button"
                         className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1.5 py-1 text-left hover:bg-amber-100/70"
-                        onClick={() =>
-                          focusMemberInList({
-                            id: member.id,
-                            clientId2: member.clientId2,
-                            name: member.name,
-                            coverage: 'unsubmitted',
-                          })
-                        }
+                        onClick={() => openSdsSelectionForMember(member)}
+                        title="Open SDS checkmark selection for this member"
                       >
                         <span className="min-w-0 truncate font-medium">{member.name}</span>
                         <span className="hidden shrink-0 lg:inline">

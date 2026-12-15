@@ -12,6 +12,7 @@ import {
   KAISER_T2038_CLAIM_STORAGE_SCHEMA,
   indexClaimsByClientId2,
   isClaimRowSubmitted,
+  isKaiserT2038ClaimRecord,
   isUnlinkedBlankClaimOrphan,
   justificationDocId,
   KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION,
@@ -130,10 +131,9 @@ function claimRecordKey(row: Record<string, unknown>) {
 }
 
 function isKaiserClaimRow(row: Record<string, unknown>): boolean {
-  const mcp = row.MCP ?? row.Mcp ?? row.mcp ?? row.CalAIM_MCO ?? row.Plan ?? row.Health_Plan;
-  // If MCP is missing (partial select / legacy cache), keep the row — members list is already Kaiser-only.
-  if (mcp === undefined || mcp === null || String(mcp).trim() === '') return true;
-  return isKaiserPlan(mcp);
+  // Explicit Health Net / non-Kaiser MCP dropped. Blank MCP kept — members list is Kaiser-only;
+  // SDS inventory separately resolves member CalAIM_MCO and soft-deletes Health Net leaks.
+  return isKaiserT2038ClaimRecord(row, { allowUnknown: true });
 }
 
 function filterKaiserClaims(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {

@@ -532,11 +532,34 @@ export function isBlankStatusQueueMonth(monthKey: string, today = startOfToday()
   return monthStart.getTime() <= currentMonthStart.getTime();
 }
 
-/** True when a blank-status DOS falls in the 3-month lookback window (not future). */
-export function isBlankStatusQueueDos(value: unknown, today = startOfToday()): boolean {
+/**
+ * Blank-status / SDS claimable DOS rules:
+ * - in the last 3 months
+ * - on/before today (no future DOS)
+ * - when a prior submitted claim exists, blank DOS must be ≥30 days after that
+ *   last *claimed* Date_of_Service (not “since today” / not blank-status rows)
+ */
+export function isBlankStatusQueueDos(
+  value: unknown,
+  today = startOfToday(),
+  lastClaimedDos?: Date | string | null
+): boolean {
   const date = parseClaimServiceDate(value);
   if (!date) return false;
-  return isBlankStatusQueueMonth(monthKeyFromDate(date), today);
+  if (!isBlankStatusQueueMonth(monthKeyFromDate(date), today)) return false;
+  // Claimable dates cannot be after today.
+  if (date.getTime() > today.getTime()) return false;
+  const last = lastClaimedDos
+    ? lastClaimedDos instanceof Date
+      ? lastClaimedDos
+      : parseClaimServiceDate(lastClaimedDos)
+    : null;
+  if (last) {
+    const daysAfterLastClaimedDos = daysBetween(last, date);
+    // ≥30 days after last claimed DOS (same spacing as Caspio / SDS push).
+    if (daysAfterLastClaimedDos < T2038_FUTURE_CLAIM_MIN_DAYS) return false;
+  }
+  return true;
 }
 
 export function filterActionableClaimAuditMonths(
@@ -627,6 +650,37 @@ export function isUnlinkedBlankClaimOrphan(raw: Record<string, unknown>): boolea
   if (clientId2 && !isPlaceholderClientId2(clientId2)) return false;
   const mcp = clean(raw.MCP ?? raw.Mcp ?? raw.mcp ?? '');
   return !mcp;
+}
+
+/** MCP / plan fields on a Connections Claim Submit row (or member cache). */
+export function pickClaimMcpPlan(raw: Record<string, unknown> | null | undefined): string {
+  if (!raw) return '';
+  return pickFirst(raw.MCP, raw.Mcp, raw.mcp, raw.CalAIM_MCO, raw.memberHealthPlan, raw.Plan, raw.Health_Plan);
+}
+
+/**
+ * Kaiser T2038 Claim Audit / SDS — never include Health Net (or other non-Kaiser MCP).
+ * - Explicit Health Net / non-Kaiser MCP → false
+ * - Explicit Kaiser MCP → true
+ * - Blank MCP → use member CalAIM_MCO when provided; if still unknown, `allowUnknown` (audit scrape
+ *   keeps blanks because the members list is already Kaiser-only; SDS should pass false).
+ */
+export function isKaiserT2038ClaimRecord(
+  raw: Record<string, unknown> | null | undefined,
+  opts?: { memberMco?: string; allowUnknown?: boolean }
+): boolean {
+  if (!raw) return false;
+  const mcp = pickClaimMcpPlan(raw);
+  if (mcp) {
+    if (isHealthNetPlan(mcp)) return false;
+    return isKaiserPlan(mcp);
+  }
+  const memberMco = clean(opts?.memberMco);
+  if (memberMco) {
+    if (isHealthNetPlan(memberMco)) return false;
+    return isKaiserPlan(memberMco);
+  }
+  return opts?.allowUnknown !== false;
 }
 
 /** CalAIM_Status values that should surface “no claims during auth” (Authorized or on H2022). */
@@ -934,14 +988,28 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
     const submittedDosKeys = new Set(
       submittedClaims.map(submittedDosKey).filter(Boolean)
     );
+    const datedClaimsAll = submittedClaims
+      .filter((claim) => Boolean(claim.monthKey && claim.dateOfService))
+      .sort((a, b) => String(a.dateOfServiceIso).localeCompare(String(b.dateOfServiceIso)));
+    const lastSubmitted = datedClaimsAll.length ? datedClaimsAll[datedClaimsAll.length - 1] : null;
+    const lastSubmittedDosObj =
+      parseClaimServiceDate(lastSubmitted?.dateOfServiceIso || lastSubmitted?.dateOfService) || null;
     // If a linked row already has status for that DOS, ignore blank duplicates.
-    // Blank-status queue only looks back 3 months (no future DOS).
+    // Blank-status queue: last 3 months, DOS on/before today, ≥30 days after last claimed DOS.
     const unsubmittedClaims = matchedClaims.filter((claim) => {
       if (claim.submitted !== false) return false;
       if (isUnlinkedBlankClaimOrphan(claim.raw || {})) return false;
       const dosKey = submittedDosKey(claim);
       if (dosKey && submittedDosKeys.has(dosKey)) return false;
-      if (!claim.monthKey || !isBlankStatusQueueMonth(claim.monthKey, today)) return false;
+      if (
+        !isBlankStatusQueueDos(
+          claim.dateOfServiceIso || claim.dateOfService,
+          today,
+          lastSubmittedDosObj
+        )
+      ) {
+        return false;
+      }
       return true;
     });
     const unsubmittedByMonth = new Map<string, string[]>();
@@ -951,9 +1019,6 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       if (!list.includes(claim.dateOfService)) list.push(claim.dateOfService);
       unsubmittedByMonth.set(claim.monthKey, list);
     }
-    const datedClaimsAll = submittedClaims
-      .filter((claim) => Boolean(claim.monthKey && claim.dateOfService))
-      .sort((a, b) => String(a.dateOfServiceIso).localeCompare(String(b.dateOfServiceIso)));
     // Gap grid prefers claims on/after current auth start; fall back to full history for first-claim label.
     const datedClaimsInAuth = datedClaimsAll.filter((claim) =>
       claimDosInAuthPeriod(claim, authStart, null)
@@ -972,9 +1037,7 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
     const firstClaimMonthKey = firstClaimEver?.monthKey || '';
     // Latest claimed DOS (submitted). Also consider unsubmitted entered rows + Connections
     // pushes (justification caspioDateOfService) so a just-pushed claim spaces the next one.
-    const lastSubmitted = datedClaimsAll.length ? datedClaimsAll[datedClaimsAll.length - 1] : null;
-    let lastClaimDateObj =
-      parseClaimServiceDate(lastSubmitted?.dateOfServiceIso || lastSubmitted?.dateOfService) || null;
+    let lastClaimDateObj = lastSubmittedDosObj;
     for (const claim of unsubmittedClaims) {
       const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
       if (d && (!lastClaimDateObj || d.getTime() > lastClaimDateObj.getTime())) lastClaimDateObj = d;
@@ -1630,16 +1693,24 @@ export function normalizeUnsubmittedClaimCounts(
   row: KaiserT2038ClaimAuditRow,
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
+  // Only submitted Claim_Status rows count as "last claimed DOS" (row.lastClaimDate can
+  // include blank-status DOS used for next-claim spacing — do not use it here).
+  let lastClaimed: Date | null = null;
+  for (const claim of row.submittedClaims || []) {
+    if (claim.submitted === false) continue;
+    const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
+    if (d && (!lastClaimed || d.getTime() > lastClaimed.getTime())) lastClaimed = d;
+  }
   const dates = new Set<string>();
   for (const dos of row.unsubmittedClaimDates || []) {
     const value = clean(dos);
-    if (value && isBlankStatusQueueDos(value, today)) dates.add(value);
+    if (value && isBlankStatusQueueDos(value, today, lastClaimed)) dates.add(value);
   }
   for (const month of row.months || []) {
     if (!isBlankStatusQueueMonth(month.monthKey, today)) continue;
     for (const dos of month.unsubmittedDates || []) {
       const value = clean(dos);
-      if (value && isBlankStatusQueueDos(value, today)) dates.add(value);
+      if (value && isBlankStatusQueueDos(value, today, lastClaimed)) dates.add(value);
     }
   }
   const uniqueDates = Array.from(dates);
