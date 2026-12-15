@@ -17,7 +17,7 @@
 
 ## Changes 2026-12-15
 
-- **SDS 837P — add required Submitter EDI Contact Information (PER):** SDS rejected uploads with “Required segment (Submitter Edi Contact Information) missing, PER”. Loop 1000A now emits `PER*IC*{org}*TE*8003305993*EM*calaim@carehomefinders.com` immediately after `NM1*41`. Files: `x12-837p.ts`, `kaiser-sds-t2038-claims.ts`, `handoff.md`.
+- **Commit `c15b5ac4` — SDS 837P add required Submitter EDI Contact Information (PER):** SDS rejected uploads with “Required segment (Submitter Edi Contact Information) missing, PER”. Loop 1000A now emits `PER*IC*{org}*TE*8003305993*EM*calaim@carehomefinders.com` immediately after `NM1*41`. Files: `x12-837p.ts`, `kaiser-sds-t2038-claims.ts`, `handoff.md`.
 
 - **Commit `cb20cf22` — Kaiser T2038 claim audit cards selectable + SDS download fix:** Top summary cards (Incomplete / No claims yet / Complete / All) and value cards filter the member list with a selected ring. **No claims yet** opens the filtered queue and **SDS prepare** for members who already have blank Claim_Status Caspio rows. SDS EDI download appends the `<a>` to the DOM (detached clicks were a no-op); EDI builder falls back to member-cache DOB/MRN when claim body fields are blank. Files: `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-connections-claim-submit.ts`, `kaiser-t2038-claim-submit/route.ts`, `handoff.md`.
 
