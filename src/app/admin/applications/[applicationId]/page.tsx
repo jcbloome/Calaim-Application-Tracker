@@ -1364,6 +1364,7 @@ function ApplicationDetailPageContent() {
     'T2038 Received, doc collection',
     'T2038, Not Requested, Doc Collection',
     'T2038 Requested',
+    'On-Hold',
     KAISER_NOT_INTERESTED_STATUS,
   ] as const;
   const prePushKaiserStatusTokens = new Set<string>(prePushKaiserStatusOptions.map((s) => normalizeStatusToken(s)));
@@ -7986,11 +7987,12 @@ function ApplicationDetailPageContent() {
     const city = String(fields.normalHousingCity || '').trim();
     const state = String(fields.normalHousingState || '').trim().toUpperCase() || 'CA';
     const zip = String(fields.normalHousingZip || '').trim();
-    if (!name || !street || !city || !state || !zip) {
+    // Name optional — Kaiser portal often does not show setting type.
+    if (!street || !city || !state || !zip) {
       toast({
         variant: 'destructive',
         title: 'MCP address incomplete',
-        description: 'Enter Normal Housing name, street, city, state, and ZIP before saving.',
+        description: 'Enter address, city, state, and ZIP (name is optional).',
       });
       return;
     }

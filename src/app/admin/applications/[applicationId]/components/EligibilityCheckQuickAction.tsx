@@ -87,6 +87,10 @@ export interface EligibilityCheckQuickActionProps {
   isSavingMcpNormalHousing?: boolean;
 }
 
+/**
+ * Only dedicated MCP fields staff entered after eligibility — never seed from customary /
+ * facility / SNF address (those are often filled earlier and are not the Kaiser portal MCP address).
+ */
 function readMcpHousingFromApplication(application: Application | null | undefined): McpNormalHousingFields {
   const app = (application || {}) as Record<string, unknown>;
   const pick = (...keys: string[]) => {
@@ -97,39 +101,15 @@ function readMcpHousingFromApplication(application: Application | null | undefin
     return '';
   };
   return {
-    normalHousingName: pick(
-      'normalHousingName',
-      'Normal_Housing_Name',
-      'mcpHousingName',
-      'customaryLocationName',
-      'memberCustomaryLocation',
-      'customaryLocationType'
-    ),
+    normalHousingName: pick('normalHousingName', 'Normal_Housing_Name', 'mcpHousingName'),
     normalHousingStreet: pick(
       'normalHousingStreet',
       'Normal_Housing_Street',
-      'Normal_Housing_Address',
-      'memberCustomaryAddress',
-      'customaryAddress'
+      'Normal_Housing_Address'
     ),
-    normalHousingCity: pick(
-      'normalHousingCity',
-      'Normal_Housing_City',
-      'memberCustomaryCity',
-      'customaryCity'
-    ),
-    normalHousingState: pick(
-      'normalHousingState',
-      'Normal_Housing_State',
-      'memberCustomaryState',
-      'customaryState'
-    ) || 'CA',
-    normalHousingZip: pick(
-      'normalHousingZip',
-      'Normal_Housing_Zip',
-      'memberCustomaryZip',
-      'customaryZip'
-    ),
+    normalHousingCity: pick('normalHousingCity', 'Normal_Housing_City'),
+    normalHousingState: pick('normalHousingState', 'Normal_Housing_State'),
+    normalHousingZip: pick('normalHousingZip', 'Normal_Housing_Zip'),
   };
 }
 
@@ -184,17 +164,16 @@ export function EligibilityCheckQuickAction({
       (application as any)?.normalHousingCity,
       (application as any)?.normalHousingState,
       (application as any)?.normalHousingZip,
-      (application as any)?.memberCustomaryAddress,
-      (application as any)?.customaryAddress,
+      (application as any)?.mcpNormalHousingSavedAt,
     ]
   );
   const [mcpHousing, setMcpHousing] = useState<McpNormalHousingFields>(seededHousing);
   useEffect(() => {
     setMcpHousing(seededHousing);
   }, [seededHousing]);
+  // Name optional — Kaiser portal may not show setting type. Street/city/state/ZIP required.
   const mcpHousingComplete = Boolean(
-    mcpHousing.normalHousingName.trim() &&
-      mcpHousing.normalHousingStreet.trim() &&
+    mcpHousing.normalHousingStreet.trim() &&
       mcpHousing.normalHousingCity.trim() &&
       mcpHousing.normalHousingState.trim() &&
       mcpHousing.normalHousingZip.trim()
@@ -234,7 +213,7 @@ export function EligibilityCheckQuickAction({
           <DialogDescription>
             Track CalAIM eligibility status and supporting uploads.
             {showMcpNormalHousingFields
-              ? ' For T2038 auth requests, enter the managed care plan (Normal Housing) address before Push to Caspio.'
+              ? ' After eligibility, enter MCP address (street, city, state, ZIP) before Push to Caspio. Name is optional.'
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -286,16 +265,13 @@ export function EligibilityCheckQuickAction({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-medium text-sky-950">
-                    Managed care plan address (Normal Housing)
+                    MCP Address, City, State, Zip
                   </div>
                   <p className="text-xs text-sky-900/80">
-                    Required before Caspio push for T2038 auth requests. Maps to Caspio{' '}
-                    <span className="font-mono">Normal_Housing_Name</span>,{' '}
-                    <span className="font-mono">Street</span>,{' '}
-                    <span className="font-mono">City</span>,{' '}
-                    <span className="font-mono">State</span>,{' '}
-                    <span className="font-mono">Zip</span> (used later for claims). Not filled
-                    automatically when we submit the auth request.
+                    Leave blank until after eligibility. Enter the address from the Kaiser portal,
+                    then save before Push to Caspio. Maps to Caspio{' '}
+                    <span className="font-mono">Normal_Housing_*</span> for claims. Name is optional
+                    (setting type is often unknown from the portal).
                   </p>
                 </div>
                 <Badge
@@ -306,12 +282,14 @@ export function EligibilityCheckQuickAction({
                       : 'border-amber-300 bg-amber-50 text-amber-900'
                   }
                 >
-                  {mcpHousingComplete ? 'Saved for push' : 'Needed for claims'}
+                  {mcpHousingComplete ? 'Ready for push' : 'Enter after eligibility'}
                 </Badge>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor="mcp-normal-housing-name">Normal_Housing_Name</Label>
+                  <Label htmlFor="mcp-normal-housing-name">
+                    Name <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
                   <Input
                     id="mcp-normal-housing-name"
                     value={mcpHousing.normalHousingName}
@@ -321,12 +299,12 @@ export function EligibilityCheckQuickAction({
                         normalHousingName: event.target.value,
                       }))
                     }
-                    placeholder="Name on MCP / mailing address"
+                    placeholder="Optional — facility / setting name if known"
                     disabled={isSavingMcpNormalHousing}
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor="mcp-normal-housing-street">Normal_Housing_Street</Label>
+                  <Label htmlFor="mcp-normal-housing-street">Address</Label>
                   <Input
                     id="mcp-normal-housing-street"
                     value={mcpHousing.normalHousingStreet}
@@ -336,12 +314,12 @@ export function EligibilityCheckQuickAction({
                         normalHousingStreet: event.target.value,
                       }))
                     }
-                    placeholder="Street address"
+                    placeholder="Street address only"
                     disabled={isSavingMcpNormalHousing}
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="mcp-normal-housing-city">Normal_Housing_City</Label>
+                  <Label htmlFor="mcp-normal-housing-city">City</Label>
                   <Input
                     id="mcp-normal-housing-city"
                     value={mcpHousing.normalHousingCity}
@@ -357,7 +335,7 @@ export function EligibilityCheckQuickAction({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label htmlFor="mcp-normal-housing-state">Normal_Housing_State</Label>
+                    <Label htmlFor="mcp-normal-housing-state">State</Label>
                     <Input
                       id="mcp-normal-housing-state"
                       value={mcpHousing.normalHousingState}
@@ -373,7 +351,7 @@ export function EligibilityCheckQuickAction({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="mcp-normal-housing-zip">Normal_Housing_Zip</Label>
+                    <Label htmlFor="mcp-normal-housing-zip">Zip</Label>
                     <Input
                       id="mcp-normal-housing-zip"
                       value={mcpHousing.normalHousingZip}
@@ -392,13 +370,13 @@ export function EligibilityCheckQuickAction({
               <Button
                 type="button"
                 size="sm"
-                disabled={isSavingMcpNormalHousing || !saveMcpNormalHousing}
+                disabled={isSavingMcpNormalHousing || !saveMcpNormalHousing || !mcpHousingComplete}
                 onClick={() => void saveMcpNormalHousing?.(mcpHousing)}
               >
                 {isSavingMcpNormalHousing ? (
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                 ) : null}
-                Save MCP / Normal Housing address
+                Save MCP address
               </Button>
             </div>
           ) : null}

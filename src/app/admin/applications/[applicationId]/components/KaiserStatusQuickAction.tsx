@@ -32,7 +32,14 @@ export interface KaiserStatusQuickActionProps {
   isKaiserNotInterested: boolean;
   updateDraftKaiserStatus: (status: string) => Promise<void>;
   kaiserStatusIsUnlisted: boolean;
-  prePushKaiserStatusOptions: readonly ["T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", "Not interested"];
+  prePushKaiserStatusOptions: readonly [
+    'T2038 Received, Need First Contact',
+    'T2038 Received, doc collection',
+    'T2038, Not Requested, Doc Collection',
+    'T2038 Requested',
+    'On-Hold',
+    'Not interested',
+  ];
   laterKaiserStatusOptions: string[];
   isUpdatingCaspioStatus: boolean;
   effectiveCaspioCalAIMStatus: string;

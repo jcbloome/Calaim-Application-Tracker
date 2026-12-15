@@ -510,53 +510,29 @@ export function PushToCaspioDialog({
       },
       {
         key: 'mcpNormalHousing',
-        label:
-          'MCP / Normal Housing address (Eligibility check → Name, Street, City, State, ZIP)',
+        label: 'MCP Address, City, State, Zip (Eligibility check — name optional)',
         // Auth-request Kaiser pushes need these for claims; auth-received intake usually already has them from Kaiser.
         required:
           isKaiserHealthPlan &&
           !isKaiserAuthReceivedIntake &&
           !skeletonPushEnabled,
         ready: (() => {
+          // Only dedicated MCP fields staff entered after eligibility (not customary/facility prefill).
           const pick = (...keys: string[]) => {
             for (const key of keys) {
               if (toClean((application as any)?.[key])) return true;
             }
             return false;
           };
-          const hasName = pick(
-            'normalHousingName',
-            'Normal_Housing_Name',
-            'mcpHousingName',
-            'customaryLocationName',
-            'memberCustomaryLocation',
-            'customaryLocationType'
-          );
           const hasStreet = pick(
             'normalHousingStreet',
             'Normal_Housing_Street',
-            'memberCustomaryAddress',
-            'customaryAddress'
+            'Normal_Housing_Address'
           );
-          const hasCity = pick(
-            'normalHousingCity',
-            'Normal_Housing_City',
-            'memberCustomaryCity',
-            'customaryCity'
-          );
-          const hasState = pick(
-            'normalHousingState',
-            'Normal_Housing_State',
-            'memberCustomaryState',
-            'customaryState'
-          );
-          const hasZip = pick(
-            'normalHousingZip',
-            'Normal_Housing_Zip',
-            'memberCustomaryZip',
-            'customaryZip'
-          );
-          return hasName && hasStreet && hasCity && hasState && hasZip;
+          const hasCity = pick('normalHousingCity', 'Normal_Housing_City');
+          const hasState = pick('normalHousingState', 'Normal_Housing_State');
+          const hasZip = pick('normalHousingZip', 'Normal_Housing_Zip');
+          return hasStreet && hasCity && hasState && hasZip;
         })(),
       },
       {
@@ -939,7 +915,7 @@ export function PushToCaspioDialog({
                 variant: 'destructive',
                 title: 'Kaiser status required for Caspio push',
                 description:
-                  'Select Kaiser Status first: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", or "Not interested".',
+                  'Select Kaiser Status first: "T2038 Received, Need First Contact", "T2038 Received, doc collection", "T2038, Not Requested, Doc Collection", "T2038 Requested", "On-Hold", or "Not interested".',
                 duration: 4000,
             });
             return;

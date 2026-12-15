@@ -273,12 +273,12 @@ const ADMIN_LAST_ACTIVITY_KEY = 'calaim_admin_last_activity_at';
 const ADMIN_SESSION_REFRESHED_KEY = 'calaim_admin_session_refreshed_uid';
 const HIGH_USE_LINKS = [
   { href: '/admin/applications/create', label: 'Create Application' },
+  { href: '/admin/applications', label: 'Applications' },
   { href: '/admin/kaiser-tracker', label: 'Kaiser Tracker' },
   { href: '/admin/kaiser-referral-generator', label: 'Kaiser Referral Generator' },
   { href: '/admin/tools/ils-mif-consolidator', label: 'MIF Consolidator' },
   { href: '/admin/tools/kaiser-isp-cover-sheet', label: 'Kaiser Cover Sheet Generator' },
   { href: '/admin/tools/isp-workflow', label: 'ISP Workflow' },
-  { href: '/admin/tools/isp-assignment', label: 'SW ISP Assignments' },
   { href: '/admin/tools/isp-tracker', label: 'ISP Tracker' },
   { href: '/admin/tools/h2022-claim-checker', label: 'H2022 Status' },
 ] as const;
