@@ -712,6 +712,20 @@ export function isClaimAuditActiveCalaimStatus(value: unknown): boolean {
   return n === 'authorized' || n === 'h2022';
 }
 
+/** Caspio CalAIM_Status after the T2038 window closes. Back-claims can still be submitted. */
+export function isClaimAuditAuthorizationEndedStatus(value: unknown): boolean {
+  const n = normalize(value);
+  return n === 'authorization ended' || n.includes('authorization ended');
+}
+
+/**
+ * Members who can still appear on Inputted · no Claim_Status / Claimable submit queues.
+ * Includes Authorization Ended so staff can bill DOS dates inside the past auth window.
+ */
+export function isClaimAuditSubmitCalaimStatus(value: unknown): boolean {
+  return isClaimAuditActiveCalaimStatus(value) || isClaimAuditAuthorizationEndedStatus(value);
+}
+
 export function indexClaimsByClientId2(
   records: Array<Record<string, unknown>> | null | undefined
 ): Map<string, SubmittedClaimRow[]> {

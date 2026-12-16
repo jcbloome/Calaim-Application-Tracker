@@ -20,6 +20,7 @@ import {
   formatMonthLabel,
   isClaimableStaffOverride,
   isClaimAuditActiveCalaimStatus,
+  isClaimAuditSubmitCalaimStatus,
   isNoWorkJustification,
   isPushedAwaitingClaimStatusMonth,
   isUnpushedClaimableMonth,
@@ -621,22 +622,44 @@ export default function KaiserT2038ClaimAuditPage() {
     });
   }, [rows]);
 
-  const matchesStatusAndAuth = useCallback(
+  const matchesAuthFilter = useCallback(
     (row: KaiserT2038ClaimAuditRow) => {
       if (authFilter === 'open' && !(row.window === 'in_window' || row.window === 'ending_soon')) return false;
       if (authFilter === 'ended' && !row.authEnded) return false;
       if (authFilter === 'missing_dates' && row.window !== 'missing_dates') return false;
+      return true;
+    },
+    [authFilter]
+  );
+
+  const matchesCalaimStatus = useCallback(
+    (row: KaiserT2038ClaimAuditRow, includeAuthorizationEnded: boolean) => {
       if (statusFilter === 'all') return true;
       const wantStatus = normalizeStatus(statusFilter);
       // Default "Authorized" lane also includes H2022 (active members needing T2038 claim coverage).
-      if (wantStatus === 'authorized') return isClaimAuditActiveCalaimStatus(row.calaimStatus);
+      // Inputted / claimable submit queues also keep Authorization Ended for back-claims in the past auth window.
+      if (wantStatus === 'authorized') {
+        return includeAuthorizationEnded
+          ? isClaimAuditSubmitCalaimStatus(row.calaimStatus)
+          : isClaimAuditActiveCalaimStatus(row.calaimStatus);
+      }
       if (wantStatus === 'non active' || wantStatus === 'nonactive' || wantStatus === 'inactive') {
         const got = normalizeStatus(row.calaimStatus);
         return got === 'non active' || got === 'nonactive' || got === 'inactive';
       }
       return normalizeStatus(row.calaimStatus) === wantStatus;
     },
-    [authFilter, statusFilter]
+    [statusFilter]
+  );
+
+  const matchesStatusAndAuth = useCallback(
+    (row: KaiserT2038ClaimAuditRow) => matchesAuthFilter(row) && matchesCalaimStatus(row, false),
+    [matchesAuthFilter, matchesCalaimStatus]
+  );
+
+  const matchesSubmitQueueStatusAndAuth = useCallback(
+    (row: KaiserT2038ClaimAuditRow) => matchesAuthFilter(row) && matchesCalaimStatus(row, true),
+    [matchesAuthFilter, matchesCalaimStatus]
   );
 
   const filteredRows = useMemo(() => {
@@ -650,7 +673,8 @@ export default function KaiserT2038ClaimAuditPage() {
         .replace(/^0+(?=\d)/, '');
     const mrnNeedle = normalizeMrn(mrnFilter);
     return rows.filter((row) => {
-      if (!matchesStatusAndAuth(row)) return false;
+      const submitQueue = coverageFilter === 'unsubmitted' || coverageFilter === 'claimable';
+      if (submitQueue ? !matchesSubmitQueueStatusAndAuth(row) : !matchesStatusAndAuth(row)) return false;
       const claimableCount = Number(row.claimableMonthCount || 0);
       const noWorkCount = Number(row.noWorkMonthCount || 0);
       // Keep members with claimable months visible after gaps are "satisfied".
@@ -694,7 +718,7 @@ export default function KaiserT2038ClaimAuditPage() {
         .toLowerCase();
       return haystack.includes(needle);
     });
-  }, [rows, query, lastNameFilter, mrnFilter, coverageFilter, matchesStatusAndAuth]);
+  }, [rows, query, lastNameFilter, mrnFilter, coverageFilter, matchesStatusAndAuth, matchesSubmitQueueStatusAndAuth]);
 
   /** Top-of-page work summary for current CalAIM_Status + Authorization filters. */
   const cardSummary = useMemo(
@@ -711,9 +735,10 @@ export default function KaiserT2038ClaimAuditPage() {
       0
     );
     const scoped = rows.filter(matchesStatusAndAuth);
-    const claimableMonths = scoped.reduce((sum, row) => sum + Number(row.claimableMonthCount || 0), 0);
+    const submitScoped = rows.filter(matchesSubmitQueueStatusAndAuth);
+    const claimableMonths = submitScoped.reduce((sum, row) => sum + Number(row.claimableMonthCount || 0), 0);
     const noWorkMonths = scoped.reduce((sum, row) => sum + Number(row.noWorkMonthCount || 0), 0);
-    const unsubmittedMembers = scoped.filter((row) => Number(row.unsubmittedClaimCount || 0) > 0);
+    const unsubmittedMembers = submitScoped.filter((row) => Number(row.unsubmittedClaimCount || 0) > 0);
     const unsubmittedClaims = unsubmittedMembers.reduce(
       (sum, row) => sum + Number(row.unsubmittedClaimCount || 0),
       0
@@ -731,7 +756,7 @@ export default function KaiserT2038ClaimAuditPage() {
       unsubmittedAmountUsd: unsubmittedClaims * rate,
       unsubmittedMemberCount: unsubmittedMembers.length,
     };
-  }, [rows, matchesStatusAndAuth]);
+  }, [rows, matchesStatusAndAuth, matchesSubmitQueueStatusAndAuth]);
 
   const focusMemberInList = useCallback(
     (opts: {
@@ -795,6 +820,7 @@ export default function KaiserT2038ClaimAuditPage() {
 
   const queueSummary = useMemo(() => {
     const scoped = rows.filter(matchesStatusAndAuth);
+    const submitScoped = rows.filter(matchesSubmitQueueStatusAndAuth);
     const toMonthList = (
       row: KaiserT2038ClaimAuditRow,
       predicate: (month: KaiserT2038ClaimAuditRow['months'][number]) => boolean
@@ -868,7 +894,7 @@ export default function KaiserT2038ClaimAuditPage() {
       return Boolean(dos.date) && dos.blockers.length === 0;
     };
     // Notes-on-file, not yet pushed, and timing-ready — for Caspio push only.
-    const readyToPushMembers = scoped
+    const readyToPushMembers = submitScoped
       .map((row) =>
         toNoteQueueMember(
           row,
@@ -882,7 +908,7 @@ export default function KaiserT2038ClaimAuditPage() {
       .filter((member) => member.monthCount > 0)
       .sort((a, b) => b.monthCount - a.monthCount || a.name.localeCompare(b.name));
     // Claimable-for-preview: pushed to Caspio with blank Claim_Status (leaves when status set).
-    const claimableMembers = scoped
+    const claimableMembers = submitScoped
       .map((row) => {
         const months = toMonthList(row, (month) => isPushedAwaitingClaimStatusMonth(month));
         return {
@@ -917,7 +943,7 @@ export default function KaiserT2038ClaimAuditPage() {
       unsubmittedClaimDates: row.unsubmittedClaimDates || [],
     });
     // Inputted in Caspio (any status) with blank Claim_Status — may never have been submitted.
-    const unsubmittedMembers = scoped
+    const unsubmittedMembers = submitScoped
       .filter((row) => Number(row.unsubmittedClaimCount || 0) > 0)
       .map(toUnsubmittedMember)
       .sort((a, b) => b.unsubmittedClaimCount - a.unsubmittedClaimCount || a.name.localeCompare(b.name));
@@ -1007,7 +1033,7 @@ export default function KaiserT2038ClaimAuditPage() {
       gapMonthsByMonth,
       totalOpenGapMonths: gapMembers.reduce((sum, member) => sum + member.openGaps, 0),
     };
-  }, [rows, matchesStatusAndAuth]);
+  }, [rows, matchesStatusAndAuth, matchesSubmitQueueStatusAndAuth]);
 
   /** True when DOS is today-or-earlier and ≥30d after last claimed DOS (ready for Caspio / SDS). */
   const isMonthPushReadyNow = useCallback((row: KaiserT2038ClaimAuditRow | undefined, monthKey: string) => {
@@ -2241,8 +2267,8 @@ export default function KaiserT2038ClaimAuditPage() {
                   member{(valueSummary.unsubmittedMemberCount ?? 0) === 1 ? '' : 's'}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Big number = Caspio claim rows with blank Claim_Status · badge below = unique members (e.g. Daniel
-                  Shannon can have many blank-status DOS rows)
+                  Includes Authorization Ended so past-window back-claims can still go to SDS.
+                  Blank Claim_Status rows · unique members
                 </p>
               </button>
               <button
@@ -2306,7 +2332,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   {formatUsd(valueSummary.claimableAmountUsd)}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Notes that month · click for members &amp; why
+                  Notes that month · includes Authorization Ended for past auth-window back-claims
                 </p>
               </button>
             </div>
@@ -3525,7 +3551,7 @@ export default function KaiserT2038ClaimAuditPage() {
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
             >
               <option value="all">All statuses</option>
-              <option value="Authorized">Authorized + H2022</option>
+              <option value="Authorized">Authorized + H2022 (+ Ended on submit queues)</option>
               {statusOptions
                 .filter(([label]) => {
                   const n = normalizeStatus(label);
@@ -3542,6 +3568,10 @@ export default function KaiserT2038ClaimAuditPage() {
           <div className="text-sm text-muted-foreground pb-2">
             Showing {filteredRows.length} of {rows.length}
             {statusFilter !== 'all' ? ` · ${statusFilter}` : ''}
+            {(coverageFilter === 'unsubmitted' || coverageFilter === 'claimable') &&
+            normalizeStatus(statusFilter) === 'authorized'
+              ? ' · Authorization Ended kept for submit'
+              : ''}
           </div>
         </CardContent>
       </Card>
