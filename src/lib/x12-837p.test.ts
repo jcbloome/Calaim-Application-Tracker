@@ -34,8 +34,10 @@ const edi = build837P(
   new Date('2026-12-16T12:00:00')
 );
 
-assert.ok(edi.includes('SBR*P*18*******CI'), 'Kaiser CalAIM files as Other');
+assert.ok(edi.includes('SBR*P*18*******11'), 'Kaiser CalAIM files as Other');
+assert.ok(!edi.includes('SBR*P*18*******CI'), 'does not file as commercial Group');
 assert.ok(!edi.includes('SBR*P*18*******MC'), 'does not file as Medicaid');
+assert.ok(!edi.includes('SBR*S*') && !edi.includes('OI*'), 'no other insurance loop, so box 11d is No');
 assert.ok(edi.includes('CLM*7896*432.00***13:B:1*N*A*Y*Y'), 'CLM01 is Client_ID2 and CLM06 is N');
 assert.ok(edi.includes('DTP*472*RD8*20260915-20260915'), '24A From and To use the same DOS');
 assert.ok(!edi.includes('DTP*472*D8*'), 'does not send a single D8 date');

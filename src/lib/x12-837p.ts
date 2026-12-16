@@ -64,10 +64,10 @@ export const DEFAULT_837P_RENDERING_LAST_NAME = 'BLOOME';
 export const DEFAULT_837P_RENDERING_FIRST_NAME = 'JASON';
 
 /**
- * CMS-1500 box 1 Other. SBR09 CI (Commercial) prints as Other on Claim.MD / NUCC maps;
- * MC would print Medicaid.
+ * CMS-1500 box 1 Other. SDS prints SBR09 CI as Group Health Plan, so the SDS
+ * file uses 11 (Other Non-Federal Programs). MC would print Medicaid.
  */
-export const SDS_837P_CLAIM_FILING_INDICATOR = 'CI';
+export const SDS_837P_CLAIM_FILING_INDICATOR = '11';
 
 const clean = (value: string, max: number) =>
   String(value || '')
@@ -269,7 +269,7 @@ export function build837P(
         }
         seenControlNumbers.add(controlNumber);
         seg.push(`HL*${hl}*1*22*0`);
-        // Box 1 Other (CI). No Loop 2320 other insurance → box 11d No.
+        // Box 1 Other (SBR09 11). Omit Loop 2320 so box 11d is No.
         seg.push(`SBR*P*18*******${SDS_837P_CLAIM_FILING_INDICATOR}`);
         seg.push(
           `NM1*IL*1*${clean(claim.lastName, 60)}*${clean(claim.firstName, 35)}****MI*${clean(claim.memberId, 80)}`
