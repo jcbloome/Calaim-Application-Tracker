@@ -432,7 +432,8 @@ export function PrintableKaiserReferralForm({
     currentLocationName: lineValue(prefill.currentLocationName),
     // Do not fall back to mailing/MCP address — 2.2 must be where the member currently lives.
     currentLocationAddress: lineValue(prefill.currentLocationAddress),
-    alft22CurrentCost: lineValue(prefill.alft22CurrentCost),
+    // Staff type current cost / how it is paid. Do not copy Caspio or other member fields.
+    alft22CurrentCost: '',
     alftTransitionsComments: lineValue(prefill.alftTransitionsComments),
     ecmProviderName: lineValue((prefill as any).ecmProviderName),
     ecmProviderContact: lineValue((prefill as any).ecmProviderContact),
@@ -440,9 +441,28 @@ export function PrintableKaiserReferralForm({
     respiteComments: lineValue((prefill as any).respiteComments),
   }));
 
+  // 2.2 facility name is always typed by staff; drafts saved before this flag held a Caspio-prefilled name.
+  const [facilityNameTypedByStaff, setFacilityNameTypedByStaff] = React.useState(false);
+  // Current cost / how paid is always typed by staff; older drafts may hold Caspio-prefilled amounts.
+  const [currentCostTypedByStaff, setCurrentCostTypedByStaff] = React.useState(false);
+  const setCurrentCostFromStaff = React.useCallback((value: string) => {
+    setCurrentCostTypedByStaff(true);
+    setFormValues((prev) => (prev.alft22CurrentCost === value ? prev : { ...prev, alft22CurrentCost: value }));
+  }, []);
+  const setFacilityNameFromStaff = React.useCallback((value: string) => {
+    setFacilityNameTypedByStaff(true);
+    setFormValues((prev) => (prev.currentLocationName === value ? prev : { ...prev, currentLocationName: value }));
+  }, []);
+
   // Keep Step 1 "current cost" answers in sync with the printable packet field.
+  // Only follow Step 1 when that launcher value actually changes — a blank initial
+  // prefill must not wipe a staff-typed or draft-restored value.
+  const lastStep1CurrentCostRef = React.useRef(lineValue(prefill.alft22CurrentCost));
   React.useEffect(() => {
     const next = lineValue(prefill.alft22CurrentCost);
+    if (next === lastStep1CurrentCostRef.current) return;
+    lastStep1CurrentCostRef.current = next;
+    if (next) setCurrentCostTypedByStaff(true);
     setFormValues((prev) => {
       if (lineValue(prev.alft22CurrentCost) === next) return prev;
       return { ...prev, alft22CurrentCost: next };
@@ -468,13 +488,6 @@ export function PrintableKaiserReferralForm({
       return { ...prev, caregiverName: nextName, caregiverContact: nextContact };
     });
   }, [prefill.caregiverName, prefill.caregiverContact]);
-
-  // 2.2 facility name is always typed by staff; drafts saved before this flag held a Caspio-prefilled name.
-  const [facilityNameTypedByStaff, setFacilityNameTypedByStaff] = React.useState(false);
-  const setFacilityNameFromStaff = React.useCallback((value: string) => {
-    setFacilityNameTypedByStaff(true);
-    setFormValues((prev) => (prev.currentLocationName === value ? prev : { ...prev, currentLocationName: value }));
-  }, []);
 
   React.useEffect(() => {
     const next = lineValue(prefill.currentLocationName);
@@ -657,6 +670,7 @@ export function PrintableKaiserReferralForm({
     () => ({
       formValues,
       facilityNameTypedByStaff,
+      currentCostTypedByStaff,
       emailDescription,
       isStep3Confirmed,
       currentLivingLocation,
@@ -670,6 +684,7 @@ export function PrintableKaiserReferralForm({
     [
       formValues,
       facilityNameTypedByStaff,
+      currentCostTypedByStaff,
       emailDescription,
       isStep3Confirmed,
       currentLivingLocation,
@@ -881,6 +896,7 @@ export function PrintableKaiserReferralForm({
             ? lineValue((draftFormValues as any).currentLocationAddress)
             : prev.currentLocationAddress,
         alft22CurrentCost:
+          draft.currentCostTypedByStaff === true &&
           Object.prototype.hasOwnProperty.call(draftFormValues, 'alft22CurrentCost')
             ? lineValue((draftFormValues as any).alft22CurrentCost)
             : prev.alft22CurrentCost,
@@ -923,6 +939,7 @@ export function PrintableKaiserReferralForm({
         setIsStep3Confirmed(Boolean((draft as any).isStep3Confirmed));
       }
       if (draft.facilityNameTypedByStaff === true) setFacilityNameTypedByStaff(true);
+      if (draft.currentCostTypedByStaff === true) setCurrentCostTypedByStaff(true);
       if (Object.prototype.hasOwnProperty.call(draft, 'currentLivingLocation')) {
         const raw = String((draft as any).currentLivingLocation || '').trim();
         if (raw === 'A' || raw === 'B' || raw === 'C') setCurrentLivingLocation(raw);
@@ -2353,9 +2370,9 @@ export function PrintableKaiserReferralForm({
               <div className="min-h-[44px] border-2 border-black bg-[#d9e8f7]">
                 <input
                   value={formValues.alft22CurrentCost}
-                  onChange={(event) => setFormValues((prev) => ({ ...prev, alft22CurrentCost: event.target.value }))}
+                  onChange={(event) => setCurrentCostFromStaff(event.target.value)}
                   className="h-[36px] w-full border border-transparent bg-transparent px-2 py-1 leading-5 focus:border-black focus:outline-none"
-                  placeholder="Required before generating / sending"
+                  placeholder="Required: staff enter current cost and how it is paid"
                 />
               </div>
               {!lineValue(formValues.alft22CurrentCost) ? (

@@ -277,6 +277,8 @@ export function mapCaspioMemberToT2038ClaimRow(
     dateOfBirth: formatUsDate(
       parseDateOnly(
         pickFirst(
+          rawMember.Birth_Date,
+          rawMember.Client_Birthdate,
           rawMember.Senior_DOB,
           rawMember.DOB,
           rawMember.Date_of_Birth,

@@ -1,0 +1,49 @@
+import { strict as assert } from 'node:assert';
+import { DEFAULT_EDI_270_SETTINGS } from './x12-270';
+import { billingFromT2038Settings } from './kaiser-sds-t2038-claims';
+import { DEFAULT_T2038_CLAIM_SETTINGS } from './t2038-claims';
+import { build837P, type X12_837P_ClaimInput } from './x12-837p';
+
+const claim: X12_837P_ClaimInput = {
+  patientControlNumber: '7896',
+  lastName: 'TEST',
+  firstName: 'MEMBER',
+  birthDateYyyymmdd: '19500102',
+  sex: 'F',
+  memberId: '123456789012',
+  address: '1 MAIN ST',
+  city: 'PALM SPRINGS',
+  state: 'CA',
+  zip: '92262',
+  region: 'Kaiser South',
+  priorAuth: 'AUTH123',
+  diagnosis: 'R69',
+  serviceDateYyyymmdd: '20260915',
+  charge: '432.00',
+  units: '1',
+  placeOfService: '13',
+  procedureCode: 'T2038',
+  mod1: 'U4',
+  payerId: '81397',
+};
+
+const edi = build837P(
+  [claim],
+  { ...DEFAULT_EDI_270_SETTINGS, providerName: 'CONNECTIONS CARE HOME CONSULTANTS' },
+  billingFromT2038Settings(DEFAULT_T2038_CLAIM_SETTINGS),
+  new Date('2026-12-16T12:00:00')
+);
+
+assert.ok(edi.includes('SBR*P*18*******CI'), 'box 1 Other uses SBR09 CI');
+assert.ok(!edi.includes('SBR*P*18*******MC'), 'does not file as Medicaid');
+assert.ok(edi.includes('CLM*7896*432.00***13:B:1*Y*A*Y*Y'), 'box 26 is Client_ID2 only');
+assert.ok(edi.includes('DTP*472*RD8*20260915-20260915'), '24A To equals From');
+const sv1 = edi.split('~').find((segment) => segment.startsWith('SV1*')) || '';
+assert.equal(sv1, 'SV1*HC:T2038:U4*432.00*UN*1***1', '24H EPSDT omitted (not N)');
+assert.ok(edi.includes('NM1*82*1*BLOOME*JASON****XX*1508537325'), 'box 31 Jason Bloome');
+assert.ok(edi.includes('PRV*PE*PXC*251B00000X'), '24I/24J rendering taxonomy');
+assert.ok(edi.includes('NM1*77*2*CONNECTIONS CARE HOME CONSULTANTS*****XX*1508537325'), 'box 32/32A facility');
+assert.ok(edi.includes('PRV*BI*PXC*251B00000X'), 'box 33B billing taxonomy');
+assert.ok(!edi.includes('T2038-7896-'), 'patient account is not T2038-Client_ID2-DOS');
+
+console.log('x12-837p SDS CMS-1500 mapping ok');

@@ -60,6 +60,8 @@ export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P
     billContactPhone: '800-330-5993',
     billContactName: settings.billName,
     billContactEmail: 'calaim@carehomefinders.com',
+    renderLastName: 'BLOOME',
+    renderFirstName: 'JASON',
   };
 }
 
@@ -135,7 +137,7 @@ export function to837ClaimInput(
   if (!dosYmd || !dob || !row.memberId || !row.clientId2 || !diagnosis) return null;
   if (!Number.isFinite(chargeNumber) || chargeNumber <= 0) return null;
   return {
-    patientControlNumber: `T2038-${row.clientId2}-${dosYmd}`.slice(0, 38),
+    patientControlNumber: String(row.clientId2 || '').trim().slice(0, 38),
     lastName: row.memberLastName,
     firstName: row.memberFirstName,
     birthDateYyyymmdd: dob,

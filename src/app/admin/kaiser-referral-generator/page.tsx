@@ -40,7 +40,6 @@ type KaiserMember = {
   RCFE_City?: string;
   RCFE_State?: string;
   RCFE_Zip?: string;
-  Room_and_Board_Amount?: string;
   memberAddress?: string;
   Authorized_Party_First?: string;
   Authorized_Party_Last?: string;
@@ -93,14 +92,6 @@ const getBestContact = (member: KaiserMember) => {
     bestContactEmail: getMemberValue(member, ['Best_Contact_Email', 'bestContactEmail']),
   };
 };
-
-const getCurrentCostCoverage = (member: KaiserMember) =>
-  getMemberValue(member, [
-    'Current_Cost_and_How_Covered',
-    'Current_Cost_How_Covered',
-    'Current_cost_and_how_its_being_covered',
-    'Room_and_Board_Amount',
-  ]);
 
 const isAssistedLivingSelected = (member: KaiserMember) => {
   const explicitChoice = getMemberValue(member, ['ALF_2_2_Choice', 'alft22Choice']).toUpperCase();
@@ -277,7 +268,6 @@ const buildReferralUrl = (
   const memberSource = flattenKaiserMemberSource(member as unknown as Record<string, unknown>);
   const snfSelected = isKaiserReferralSnfLiving(memberSource);
   const assistedLivingSelected = !snfSelected && isAssistedLivingSelected(member);
-  const currentCostCoverage = getCurrentCostCoverage(member);
   const clientId2 = clean(member.Client_ID2 || member.client_ID2);
   const memberCounty = resolveMemberCounty(member);
   // Section 2.2: Caspio Name_Where_Residing + Current_Address/City/State/Zip (never MCP mailing).
@@ -303,10 +293,8 @@ const buildReferralUrl = (
   if (currentLiving.address) query.set('currentLocationAddress', currentLiving.address);
   if (snfSelected) {
     query.set('alft22Choice', 'A');
-    if (currentCostCoverage) query.set('alft22CurrentCost', currentCostCoverage);
   } else if (assistedLivingSelected) {
     query.set('alft22Choice', 'C');
-    if (currentCostCoverage) query.set('alft22CurrentCost', currentCostCoverage);
   }
   const bestContact = getBestContact(member);
   const confirmedBestContactCaregiver = options?.bestContactConfirmed
@@ -522,10 +510,9 @@ export default function KaiserReferralGeneratorPage() {
       )
     : '';
   const selectedBestContact = selectedMember ? getBestContact(selectedMember) : null;
-  const selectedMemberCurrentCostCoverage = selectedMember ? getCurrentCostCoverage(selectedMember) : '';
   const selectedMemberPhone = clean(phoneOverride) || (selectedMember ? toMemberPhone(selectedMember) : '');
 
-  // Current Cost / How Covered is entered on the referral form itself — not a pre-generate gate.
+  // Current Cost / How Covered is typed by staff on the referral form — never prefilled from Caspio.
   const selectedMemberRequiredStatuses = useMemo(() => {
     if (!selectedMember) return [];
     return [
@@ -768,11 +755,6 @@ export default function KaiserReferralGeneratorPage() {
                           { label: 'Mailing Address', value: toMemberAddress(selectedMember), required: true },
                           { label: 'MRN/CIN', value: clean(selectedMember.memberMrn), required: true },
                           { label: 'County', value: resolveMemberCounty(selectedMember), required: false },
-                          {
-                            label: 'Current Cost and How It Is Covered',
-                            value: selectedMemberCurrentCostCoverage,
-                            required: false,
-                          },
                           { label: 'CalAIM Status', value: clean(selectedMember.CalAIM_Status), required: false },
                           { label: 'RCFE', value: clean(selectedMember.RCFE_Name), required: false },
                         ].map((field) => {

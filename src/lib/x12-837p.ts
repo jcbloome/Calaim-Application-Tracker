@@ -6,7 +6,7 @@ import { missingEdiSettings, payerIdForMember } from '@/lib/x12-270';
 import { sdsBillingZip } from '@/lib/t2038-claims';
 
 export type X12_837P_ClaimInput = {
-  /** Patient control / claim ID (CLM01) — Client_ID2 + DOS. */
+  /** Patient control / account number (CLM01 / CMS-1500 box 26) — Caspio Client_ID2. */
   patientControlNumber: string;
   lastName: string;
   firstName: string;
@@ -49,7 +49,21 @@ export type X12_837P_Billing = {
   billContactName?: string;
   /** Optional email for PER EM qualifier. */
   billContactEmail?: string;
+  /** CMS-1500 box 31 rendering provider last name. */
+  renderLastName?: string;
+  /** CMS-1500 box 31 rendering provider first name. */
+  renderFirstName?: string;
 };
+
+/** CMS-1500 box 31 / 837 Loop 2310B rendering provider. */
+export const DEFAULT_837P_RENDERING_LAST_NAME = 'BLOOME';
+export const DEFAULT_837P_RENDERING_FIRST_NAME = 'JASON';
+
+/**
+ * CMS-1500 box 1 Other. SBR09 CI (Commercial) prints as Other on Claim.MD / NUCC maps;
+ * MC would print Medicaid.
+ */
+export const SDS_837P_CLAIM_FILING_INDICATOR = 'CI';
 
 const clean = (value: string, max: number) =>
   String(value || '')
@@ -197,6 +211,11 @@ export function build837P(
   const billState = clean(billing.billState, 2);
   const billZip = sdsBillingZip(billing.billZip);
   const taxonomy = clean(billing.billTaxonomy, 50);
+  const renderLast = clean(billing.renderLastName || DEFAULT_837P_RENDERING_LAST_NAME, 60);
+  const renderFirst = clean(billing.renderFirstName || DEFAULT_837P_RENDERING_FIRST_NAME, 35);
+  const billPhone = String(billing.billContactPhone || DEFAULT_837P_SUBMITTER_PHONE)
+    .replace(/\D/g, '')
+    .slice(0, 10);
 
   for (const [payerId, payerClaims] of byPayer) {
     for (let start = 0; start < payerClaims.length; start += max) {
@@ -218,6 +237,9 @@ export function build837P(
       seg.push(`NM1*85*2*${billName}*****XX*${npi}`);
       seg.push(`N3*${billAddress}`);
       seg.push(`N4*${billCity}*${billState}*${billZip}`);
+      if (billPhone.length === 10) {
+        seg.push(`PER*IC*${billName}*TE*${billPhone}`);
+      }
       seg.push(`REF*EI*${taxId}`);
 
       let hl = 1;
@@ -232,8 +254,10 @@ export function build837P(
         const proc = clean(claim.procedureCode || 'T2038', 48);
         const mod1 = clean(claim.mod1 || '', 2);
         const procComposite = mod1 ? `HC:${proc}:${mod1}` : `HC:${proc}`;
+        const dos = clean(claim.serviceDateYyyymmdd, 8);
         seg.push(`HL*${hl}*1*22*0`);
-        seg.push('SBR*P*18*******MC');
+        // Box 1 Other (CI). No Loop 2320 other insurance → box 11d No.
+        seg.push(`SBR*P*18*******${SDS_837P_CLAIM_FILING_INDICATOR}`);
         seg.push(
           `NM1*IL*1*${clean(claim.lastName, 60)}*${clean(claim.firstName, 35)}****MI*${clean(claim.memberId, 80)}`
         );
@@ -250,9 +274,18 @@ export function build837P(
           seg.push(`REF*G1*${clean(claim.priorAuth, 50)}`);
         }
         seg.push(`HI*ABK:${diag}`);
+        // Box 31 / 24I ZZ / 24J taxonomy — rendering provider + taxonomy.
+        seg.push(`NM1*82*1*${renderLast}*${renderFirst}****XX*${npi}`);
+        seg.push(`PRV*PE*PXC*${taxonomy}`);
+        // Box 32 / 32A — service facility same as billing provider.
+        seg.push(`NM1*77*2*${billName}*****XX*${npi}`);
+        seg.push(`N3*${billAddress}`);
+        seg.push(`N4*${billCity}*${billState}*${billZip}`);
         seg.push('LX*1');
+        // SV1 without SV111 so CMS-1500 box 24H stays blank (not N).
         seg.push(`SV1*${procComposite}*${chargeStr}*UN*${clean(claim.units || '1', 15)}***1`);
-        seg.push(`DTP*472*D8*${clean(claim.serviceDateYyyymmdd, 8)}`);
+        // Box 24A From and To are the same date of service.
+        seg.push(`DTP*472*RD8*${dos}-${dos}`);
       }
 
       seg.push(`SE*${seg.length + 1}*${stControl}`);

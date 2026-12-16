@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { AlertTriangle, Download, Loader2, RefreshCw, Save } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, RefreshCw, Save } from 'lucide-react';
 import { useAdmin } from '@/hooks/use-admin';
 import { useAuth } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
@@ -35,6 +35,15 @@ import {
   type T2038ClaimSettings,
 } from '@/lib/t2038-claims';
 import { DEFAULT_EDI_270_SETTINGS, type Edi270Settings } from '@/lib/x12-270';
+import { buildKaiserSdsCms1500Sample } from '@/lib/kaiser-sds-cms1500';
+import { KaiserSdsCms1500Sample } from '@/components/admin/KaiserSdsCms1500Sample';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 type FilterKey = 'billable' | 'claim_due' | 'ending_soon' | 'expired' | 'missing_dates' | 'all';
 
@@ -71,6 +80,7 @@ export default function KaiserSdsClaimsPage() {
   const [serviceDate, setServiceDate] = useState(todayInputValue);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
+  const [previewMemberId, setPreviewMemberId] = useState('');
 
   const getToken = useCallback(async () => {
     const user = auth?.currentUser;
@@ -155,6 +165,24 @@ export default function KaiserSdsClaimsPage() {
     () => visibleRows.filter((row) => selected[row.id]),
     [selected, visibleRows]
   );
+
+  const previewRows = useMemo(() => {
+    const source = selectedRows.length ? selectedRows : visibleRows;
+    return source;
+  }, [selectedRows, visibleRows]);
+
+  const previewIndex = useMemo(() => {
+    if (!previewRows.length) return -1;
+    const found = previewRows.findIndex((row) => row.id === previewMemberId);
+    return found >= 0 ? found : 0;
+  }, [previewMemberId, previewRows]);
+
+  const previewRow = previewIndex >= 0 ? previewRows[previewIndex] : null;
+  const previewDos = parseDateOnly(serviceDate);
+  const cms1500Sample = useMemo(() => {
+    if (!previewRow || !previewDos) return null;
+    return buildKaiserSdsCms1500Sample(previewRow, settings, previewDos);
+  }, [previewDos, previewRow, settings]);
 
   const missing = missingKaiserSdsClaimSettings(edi, settings);
   // SDS (Nov 2026): dedicated Sender/Receiver IDs are not required yet for 837 claim files.
@@ -551,8 +579,16 @@ export default function KaiserSdsClaimsPage() {
                         />
                       </TableCell>
                       <TableCell>
-                        <div className="font-medium">{row.memberName || 'Unnamed'}</div>
-                        <div className="text-xs text-muted-foreground">{row.clientId2}</div>
+                        <button
+                          type="button"
+                          className="text-left"
+                          onClick={() => setPreviewMemberId(row.id)}
+                        >
+                          <div className="font-medium underline-offset-2 hover:underline">
+                            {row.memberName || 'Unnamed'}
+                          </div>
+                          <div className="text-xs text-muted-foreground">{row.clientId2}</div>
+                        </button>
                       </TableCell>
                       <TableCell className="text-xs">
                         {row.isPlaced ? (
@@ -612,6 +648,85 @@ export default function KaiserSdsClaimsPage() {
               </TableBody>
             </Table>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <CardTitle>4. Sample CMS-1500 claim</CardTitle>
+            <CardDescription>
+              Member-by-member filled claim using the same SDS 837P fields: box 1 Other, 11d No, 24A
+              To = From, 24H blank, 24I ZZ, 24J taxonomy, patient account = Client_ID2, box 31 Jason
+              Bloome, boxes 32/33 Connections Care Home Consultants, 32A NPI 1508537325, 33B
+              ZZ251B00000X. Click a member name above, or step through the list.
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={previewIndex <= 0}
+              onClick={() => {
+                const prev = previewRows[previewIndex - 1];
+                if (prev) setPreviewMemberId(prev.id);
+              }}
+            >
+              <ChevronLeft className="mr-1 h-4 w-4" />
+              Previous
+            </Button>
+            <div className="min-w-[16rem] space-y-1">
+              <Label htmlFor="sds-sample-member">Member</Label>
+              <Select
+                value={previewRow?.id}
+                onValueChange={(value) => setPreviewMemberId(value)}
+                disabled={!previewRows.length}
+              >
+                <SelectTrigger id="sds-sample-member">
+                  <SelectValue placeholder="Select a member" />
+                </SelectTrigger>
+                <SelectContent>
+                  {previewRows.map((row) => (
+                    <SelectItem key={row.id} value={row.id}>
+                      {row.memberName || 'Unnamed'} · {row.clientId2 || 'no Client_ID2'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={previewIndex < 0 || previewIndex >= previewRows.length - 1}
+              onClick={() => {
+                const next = previewRows[previewIndex + 1];
+                if (next) setPreviewMemberId(next.id);
+              }}
+            >
+              Next
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {previewRows.length ? (
+            <p className="text-xs text-muted-foreground">
+              Showing {previewIndex + 1} of {previewRows.length}
+              {selectedRows.length ? ' selected' : ' visible'} member
+              {previewRows.length === 1 ? '' : 's'} for date of service {serviceDate}.
+            </p>
+          ) : null}
+          {cms1500Sample ? (
+            <KaiserSdsCms1500Sample sample={cms1500Sample} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {isLoading
+                ? 'Loading members…'
+                : 'Load members and choose a date of service to preview a filled CMS-1500.'}
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -102,7 +102,8 @@ function KaiserReferralPrintableContent() {
       // Prefill from Caspio Name_Where_Residing / Current_* via launcher query params.
       currentLocationName: searchParams.get('currentLocationName') || '',
       currentLocationAddress: searchParams.get('currentLocationAddress') || '',
-      alft22CurrentCost: searchParams.get('alft22CurrentCost') || '',
+      // Staff type current cost / how it is paid on this form — never prefill from Caspio or other fields.
+      alft22CurrentCost: '',
       alftTransitionsComments: searchParams.get('alftTransitionsComments') || '',
       healthPlan: searchParams.get('healthPlan') || '',
       memberCounty: searchParams.get('memberCounty') || '',
@@ -238,7 +239,7 @@ function KaiserReferralPrintableContent() {
     referrerRelationship: formPrefill.referrerRelationship,
     currentLocationName: formPrefill.currentLocationName,
     currentLocationAddress: formPrefill.currentLocationAddress,
-    alft22CurrentCost: formPrefill.alft22CurrentCost,
+    alft22CurrentCost: '',
     alftTransitionsComments: formPrefill.alftTransitionsComments,
     ecmProviderName: '',
     ecmProviderContact: '',
@@ -900,10 +901,10 @@ function KaiserReferralPrintableContent() {
                   alft22CurrentCost: e.target.value,
                 }))
               }
-              placeholder="e.g. $3,500/month room & board paid by family / SSI / private pay"
+              placeholder="Staff enter current cost and how it is paid"
             />
             <span className="text-[11px] text-slate-600">
-              Required before generating the Kaiser referral PDF.
+              Required. Staff must type current cost and how it is paid — this is not filled from Caspio or other member fields.
             </span>
           </label>
         </div>
