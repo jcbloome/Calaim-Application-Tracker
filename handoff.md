@@ -17,7 +17,7 @@
 
 ## Changes 2026-12-16
 
-- **Kaiser SDS sample claim — blank amount paid and no physician signature:** Box 29 amount paid is blank on a new T2038 claim (nothing has been paid yet; the sample had been hard-coded to `$0.00`). Box 31 physician signature and date are empty, and 837P `CLM06` is `N`. Files: `kaiser-sds-cms1500.ts`, `KaiserSdsCms1500Sample.tsx`, `kaiser-sds-cms1500.test.ts`, `x12-837p.ts`, `x12-837p.test.ts`, `handoff.md`.
+- **Commit `d49a3b75` — Kaiser SDS sample claim — blank amount paid and no physician signature:** Box 29 amount paid is blank on a new T2038 claim (nothing has been paid yet; the sample had been hard-coded to `$0.00`). Box 31 physician signature and date are empty, and 837P `CLM06` is `N`. Files: `kaiser-sds-cms1500.ts`, `KaiserSdsCms1500Sample.tsx`, `kaiser-sds-cms1500.test.ts`, `x12-837p.ts`, `x12-837p.test.ts`, `handoff.md`.
 
 - **Commit `44dc9cf9` — Kaiser SDS claims page layout + required billing defaults:** Section 2 now includes required SDS/CMS-1500 fields (provider/organization name, rendering Jason Bloome, facility name/NPI, billing phone, taxonomy, accept assignment) and starts collapsed/expandable. Section 3 is the sample CMS-1500 with the first claimable member shown. Download 837P is section 4, collapsed and expandable. Billing name/NPI satisfy the old EDI “Provider / organization name” gap. Files: `kaiser-sds-claims/page.tsx`, `t2038-claims.ts`, `kaiser-sds-t2038-claims.ts`, `kaiser-sds-cms1500.ts`, `x12-837p.ts`, `handoff.md`.
 
