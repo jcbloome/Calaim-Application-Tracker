@@ -3,7 +3,6 @@
  * Values match the 837P SDS generator (and the Claim.MD paper layout staff review).
  */
 import {
-  formatCompactDate,
   parseDateOnly,
   sdsBillingZip,
   T2038_PROC_CODE,
@@ -14,7 +13,7 @@ import type { KaiserSdsClaimRow } from '@/lib/kaiser-sds-t2038-claims';
 export type Cms1500SampleFields = {
   memberLabel: string;
   clientId2: string;
-  box1InsuranceType: 'MEDICAID';
+  box1InsuranceType: 'OTHER';
   box1aInsuredId: string;
   box2PatientName: string;
   box3Dob: string;
@@ -183,7 +182,6 @@ export function buildKaiserSdsCms1500Sample(
 ): Cms1500SampleFields {
   const dob = parseDateOnly(row.dateOfBirth);
   const dos = parseDateOnly(serviceDate) || serviceDate;
-  const dosYmd = formatCompactDate(dos);
   const diagnosis = (settings.diag1 || 'R69').replace(/\./g, '').toUpperCase();
   const zip = String(row.zip || '').replace(/\D/g, '').slice(0, 9);
   const billZip = sdsBillingZip(settings.billZip);
@@ -197,7 +195,7 @@ export function buildKaiserSdsCms1500Sample(
   return {
     memberLabel: row.memberName || patientName || 'Unnamed',
     clientId2: row.clientId2,
-    box1InsuranceType: 'MEDICAID',
+    box1InsuranceType: 'OTHER',
     box1aInsuredId: row.memberId,
     box2PatientName: patientName,
     box3Dob: slashDate(dob),
@@ -231,12 +229,12 @@ export function buildKaiserSdsCms1500Sample(
     box24jTaxonomy: taxonomy,
     box25TaxId: settings.billTaxId.replace(/\D/g, ''),
     box25Ein: 'X',
-    box26PatientAccount: `T2038-${row.clientId2}-${dosYmd}`.slice(0, 38),
+    box26PatientAccount: String(row.clientId2 || '').trim(),
     box27AcceptAssignment: 'YES',
     box28TotalCharge: charge,
     box29AmountPaid: '',
-    box31Signature: 'SIGNATURE ON FILE',
-    box31Date: slashDate(dos),
+    box31Signature: 'BLOOME, JASON',
+    box31Date: '',
     box32FacilityName: settings.facilityName || settings.billName,
     box32Address: settings.billAddress,
     box32CityStateZip: `${settings.billCity}, ${settings.billState} ${billZip}`,

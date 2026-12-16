@@ -147,7 +147,7 @@ export function to837ClaimInput(
   if (!dosYmd || !dob || !row.memberId || !row.clientId2 || !diagnosis) return null;
   if (!Number.isFinite(chargeNumber) || chargeNumber <= 0) return null;
   return {
-    patientControlNumber: `T2038-${String(row.clientId2 || '').trim()}-${dosYmd}`.slice(0, 38),
+    patientControlNumber: String(row.clientId2 || '').trim().slice(0, 38),
     lastName: row.memberLastName,
     firstName: row.memberFirstName,
     birthDateYyyymmdd: dob,
@@ -199,10 +199,31 @@ export function buildKaiserSdsT2038Edi(
   if (!claims.length) {
     return { edi: '', included: 0, skipped, claims };
   }
+  const uniqueClaims = uniquifySdsPatientControlNumbers(claims);
   return {
-    edi: build837P(claims, edi, billingFromT2038Settings(settings)),
-    included: claims.length,
+    edi: build837P(uniqueClaims, edi, billingFromT2038Settings(settings)),
+    included: uniqueClaims.length,
     skipped,
-    claims,
+    claims: uniqueClaims,
   };
+}
+
+/**
+ * Box 26 is Client_ID2. 837 CLM01 must still be unique in the file, so a second
+ * claim for the same member gets Client_ID2-DOS.
+ */
+export function uniquifySdsPatientControlNumbers(
+  claims: X12_837P_ClaimInput[]
+): X12_837P_ClaimInput[] {
+  const seen = new Set<string>();
+  return claims.map((claim) => {
+    const base = String(claim.patientControlNumber || '').trim();
+    if (base && !seen.has(base)) {
+      seen.add(base);
+      return claim;
+    }
+    const unique = `${base}-${String(claim.serviceDateYyyymmdd || '').trim()}`.slice(0, 38);
+    seen.add(unique);
+    return { ...claim, patientControlNumber: unique };
+  });
 }

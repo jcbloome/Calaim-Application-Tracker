@@ -47,6 +47,7 @@ import {
 import { DEFAULT_EDI_270_SETTINGS, type Edi270Settings } from '@/lib/x12-270';
 import { buildKaiserSdsCms1500Sample } from '@/lib/kaiser-sds-cms1500';
 import { KaiserSdsCms1500Sample } from '@/components/admin/KaiserSdsCms1500Sample';
+import { KaiserSdsEdiFileLogCard } from '@/components/admin/KaiserSdsEdiFileLogCard';
 import {
   Select,
   SelectContent,
@@ -93,6 +94,7 @@ export default function KaiserSdsClaimsPage() {
   const [previewMemberId, setPreviewMemberId] = useState('');
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
+  const [ediFileLogRefresh, setEdiFileLogRefresh] = useState(0);
 
   const getToken = useCallback(async () => {
     const user = auth?.currentUser;
@@ -270,8 +272,12 @@ export default function KaiserSdsClaimsPage() {
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     toast({
       title: '837P downloaded',
       description: `${built.included} claim${built.included === 1 ? '' : 's'}${
@@ -282,19 +288,44 @@ export default function KaiserSdsClaimsPage() {
     setIsLogging(true);
     try {
       const token = await getToken();
-      await fetch('/api/admin/kaiser-sds-claims/runs', {
+      const logResponse = await fetch('/api/admin/kaiser-sds-claims/runs', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          source: 'sds_claims',
+          action: 'sds_page',
           memberCount: built.included,
           skippedCount: built.skipped.length,
           serviceDate,
           fileName,
+          edi: built.edi,
           clientIds: built.claims.map((c) => c.patientControlNumber),
+          claims: built.claims.map((claim) => {
+            const control = String(claim.patientControlNumber || '').trim();
+            const clientId2 =
+              control.match(/^T2038-(.+)-\d{8}$/)?.[1] ||
+              control.match(/^(.+)-\d{8}$/)?.[1] ||
+              control;
+            return {
+              clientId2,
+              memberName: [claim.lastName, claim.firstName].filter(Boolean).join(', '),
+              dateOfService: serviceDate,
+              patientControlNumber: control,
+            };
+          }),
         }),
       });
-    } catch {
-      // Audit log is best-effort.
+      const logBody = await logResponse.json().catch(() => ({}));
+      if (!logResponse.ok || !logBody?.success) {
+        throw new Error(String(logBody?.error || 'Could not save the generated file log.'));
+      }
+      setEdiFileLogRefresh((value) => value + 1);
+    } catch (err: unknown) {
+      toast({
+        title: 'File downloaded, log not saved',
+        description: String((err as { message?: string })?.message || err),
+        variant: 'destructive',
+      });
     } finally {
       setIsLogging(false);
     }
@@ -800,6 +831,8 @@ export default function KaiserSdsClaimsPage() {
         </CardContent>
         ) : null}
       </Card>
+
+      <KaiserSdsEdiFileLogCard getToken={getToken} refreshToken={ediFileLogRefresh} />
     </div>
   );
 }

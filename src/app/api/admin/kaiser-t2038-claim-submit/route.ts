@@ -39,6 +39,7 @@ import {
 } from '@/lib/kaiser-t2038-claim-audit';
 import { formatUsDate, parseDateOnly } from '@/lib/t2038-claims';
 import { buildKaiserSdsCms1500SampleFromRawMember } from '@/lib/kaiser-sds-cms1500';
+import { saveKaiserSdsEdiFileLog } from '@/lib/kaiser-sds-edi-file-log';
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
   sanitizeT2038ClaimSettings,
@@ -1051,6 +1052,84 @@ async function insertCaspioClaim(
   return result as Record<string, unknown>;
 }
 
+async function logGeneratedClaimAuditEdi(opts: {
+  adminDb: any;
+  authz: { email?: string; name?: string };
+  body: Record<string, unknown>;
+  action: string;
+  edi: string;
+  skippedCount: number;
+  claims: Array<{
+    clientId2?: string;
+    memberName?: string;
+    dateOfService?: string;
+    caspioClaimPkId?: string;
+    monthKey?: string;
+    patientControlNumber?: string;
+  }>;
+  fallbackFileName: string;
+}) {
+  if (!opts.edi) return '';
+  try {
+    const saved = await saveKaiserSdsEdiFileLog(opts.adminDb, {
+      source: 'claim_audit',
+      action: opts.action,
+      fileName: String(opts.body.fileName || '').trim() || opts.fallbackFileName,
+      edi: opts.edi,
+      skippedCount: opts.skippedCount,
+      claims: opts.claims,
+      createdByEmail: opts.authz.email || '',
+      createdByName: opts.authz.name || '',
+    });
+    return saved.id;
+  } catch (error) {
+    console.error('[kaiser-t2038-claim-submit] SDS file log failed', error);
+    return '';
+  }
+}
+
+function claimsFromEdiBundle(
+  ediClaims: Array<{
+    patientControlNumber?: string;
+    lastName?: string;
+    firstName?: string;
+    serviceDateYyyymmdd?: string;
+  }>,
+  rows: Array<{
+    clientId2?: string;
+    memberName?: string;
+    caspioDateOfService?: string;
+    caspioClaimPkId?: string;
+    monthKey?: string;
+  }> = []
+) {
+  return ediClaims.map((claim, index) => {
+    const control = String(claim.patientControlNumber || '').trim();
+    const row =
+      rows.find((candidate) => {
+        const clientId2 = String(candidate.clientId2 || '').trim();
+        return (
+          Boolean(clientId2) &&
+          (control === clientId2 ||
+            control.startsWith(`${clientId2}-`) ||
+            control.includes(`-${clientId2}-`))
+        );
+      }) ||
+      rows[index] ||
+      {};
+    return {
+      clientId2: String(row.clientId2 || '').trim(),
+      memberName:
+        String(row.memberName || '').trim() ||
+        [claim.lastName, claim.firstName].filter(Boolean).join(', '),
+      dateOfService: String(row.caspioDateOfService || claim.serviceDateYyyymmdd || '').trim(),
+      caspioClaimPkId: String(row.caspioClaimPkId || '').trim(),
+      monthKey: String(row.monthKey || '').trim(),
+      patientControlNumber: control,
+    };
+  });
+}
+
 export async function POST(request: NextRequest) {
   const authz = await requireAdminApiAuth(request, { requireTwoFactor: false });
   if (!authz.ok) {
@@ -1502,6 +1581,16 @@ export async function POST(request: NextRequest) {
         results.some((row) => row.id === preview.id && row.ok)
       );
       const ediBundle = buildEdiForConnectionsClaimPreviews(ediTargets, byId, edi, settings);
+      const fileLogId = await logGeneratedClaimAuditEdi({
+        adminDb,
+        authz,
+        body,
+        action: 'push',
+        edi: ediBundle.edi,
+        skippedCount: ediBundle.skipped.length,
+        claims: claimsFromEdiBundle(ediBundle.claims),
+        fallbackFileName: `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`,
+      });
 
       return NextResponse.json({
         success: failed.length === 0,
@@ -1514,6 +1603,7 @@ export async function POST(request: NextRequest) {
         edi: ediBundle.edi,
         ediIncluded: ediBundle.included,
         ediSkipped: ediBundle.skipped,
+        fileLogId,
         error:
           failed.length > 0
             ? failed.map((row) => row.error || `${row.clientId2}/${row.monthKey} failed`).join(' · ')
@@ -1593,6 +1683,24 @@ export async function POST(request: NextRequest) {
         ediPreviews = ready;
       }
       const ediBundle = buildEdiForConnectionsClaimPreviews(ediPreviews, byId, edi, settings);
+      const fileLogId = await logGeneratedClaimAuditEdi({
+        adminDb,
+        authz,
+        body,
+        action,
+        edi: ediBundle.edi,
+        skippedCount: ediBundle.skipped.length,
+        claims: claimsFromEdiBundle(
+          ediBundle.claims,
+          ediPreviews.map((preview) => ({
+            clientId2: preview.clientId2,
+            memberName: preview.memberName,
+            caspioDateOfService: preview.dateOfService,
+            monthKey: preview.monthKey,
+          }))
+        ),
+        fallbackFileName: `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`,
+      });
       return NextResponse.json({
         success: true,
         action,
@@ -1600,6 +1708,7 @@ export async function POST(request: NextRequest) {
         included: ediBundle.included,
         skipped: ediBundle.skipped,
         previews: ediPreviews,
+        fileLogId,
       });
     }
 
@@ -1635,6 +1744,16 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const fileLogId = await logGeneratedClaimAuditEdi({
+        adminDb,
+        authz,
+        body,
+        action: 'edi_unsubmitted',
+        edi: built.ediBundle.edi,
+        skippedCount: built.skipped.length,
+        claims: claimsFromEdiBundle(built.ediBundle.claims, selected),
+        fallbackFileName: `kaiser-t2038-sds-unsubmitted-${new Date().toISOString().slice(0, 10)}.edi`,
+      });
       return NextResponse.json({
         success: true,
         action: 'edi_unsubmitted',
@@ -1642,6 +1761,7 @@ export async function POST(request: NextRequest) {
         included: built.ediBundle.included,
         skipped: built.skipped,
         selectedCount: selected.length,
+        fileLogId,
         message:
           'SDS 837P for claims already in Caspio (blank Claim_Status). After portal transmit, mark Claim Submitted.',
       });
@@ -1706,6 +1826,16 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const fileLogId = await logGeneratedClaimAuditEdi({
+        adminDb,
+        authz,
+        body,
+        action: 'edi_resubmit',
+        edi: built.ediBundle.edi,
+        skippedCount: built.skipped.length,
+        claims: claimsFromEdiBundle(built.ediBundle.claims, selectedRows),
+        fallbackFileName: `kaiser-t2038-sds-resubmit-${new Date().toISOString().slice(0, 10)}.edi`,
+      });
       return NextResponse.json({
         success: true,
         action: 'edi_resubmit',
@@ -1713,6 +1843,7 @@ export async function POST(request: NextRequest) {
         included: built.ediBundle.included,
         skipped: built.skipped,
         selectedCount: selectedRows.length,
+        fileLogId,
         message:
           'SDS 837P resubmit file. Upload in SDS. Caspio Claim_Status is unchanged unless you reopen the rows first.',
       });

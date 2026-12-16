@@ -18,6 +18,7 @@ import {
 import {
   billingFromT2038Settings,
   to837ClaimInput,
+  uniquifySdsPatientControlNumbers,
   withKaiserRegion,
   type KaiserSdsClaimRow,
 } from '@/lib/kaiser-sds-t2038-claims';
@@ -690,11 +691,12 @@ export function buildEdiForConnectionsClaimPreviews(
   if (!claims.length) {
     return { edi: '', included: 0, skipped, claims, procedureCode: T2038_PROC_CODE };
   }
+  const uniqueClaims = uniquifySdsPatientControlNumbers(claims);
   return {
-    edi: build837P(claims, edi, billingFromT2038Settings(settings)),
-    included: claims.length,
+    edi: build837P(uniqueClaims, edi, billingFromT2038Settings(settings)),
+    included: uniqueClaims.length,
     skipped,
-    claims,
+    claims: uniqueClaims,
     procedureCode: T2038_PROC_CODE,
   };
 }

@@ -6,7 +6,7 @@ import { missingEdiSettings, payerIdForMember } from '@/lib/x12-270';
 import { sdsBillingZip } from '@/lib/t2038-claims';
 
 export type X12_837P_ClaimInput = {
-  /** Patient control / claim ID (CLM01) — unique per claim, Client_ID2 + DOS. */
+  /** Patient control / account number (CLM01 / CMS-1500 box 26) — Caspio Client_ID2. */
   patientControlNumber: string;
   lastName: string;
   firstName: string;
@@ -64,10 +64,10 @@ export const DEFAULT_837P_RENDERING_LAST_NAME = 'BLOOME';
 export const DEFAULT_837P_RENDERING_FIRST_NAME = 'JASON';
 
 /**
- * Kaiser CalAIM T2038 files as Medicaid (`SBR09 MC`), matching the 12/15 SDS upload
- * that Stream processed. The 12/16 file used `CI` and SDS rejected it as non-standard.
+ * CMS-1500 box 1 Other. SBR09 CI (Commercial) prints as Other on Claim.MD / NUCC maps;
+ * MC would print Medicaid.
  */
-export const SDS_837P_CLAIM_FILING_INDICATOR = 'MC';
+export const SDS_837P_CLAIM_FILING_INDICATOR = 'CI';
 
 const clean = (value: string, max: number) =>
   String(value || '')
@@ -220,6 +220,10 @@ export function build837P(
   const billState = clean(billing.billState, 2);
   const billZip = sdsBillingZip(billing.billZip);
   const taxonomy = clean(billing.billTaxonomy, 50);
+  const renderLast = clean(billing.renderLastName || DEFAULT_837P_RENDERING_LAST_NAME, 60);
+  const renderFirst = clean(billing.renderFirstName || DEFAULT_837P_RENDERING_FIRST_NAME, 35);
+  const facilityName = clean(billing.facilityName || billing.billName || edi.providerName, 60);
+  const facilityNpi = String(billing.facilityNpi || npi).replace(/\D/g, '').slice(0, 10) || npi;
   const seenControlNumbers = new Set<string>();
 
   for (const [payerId, payerClaims] of byPayer) {
@@ -265,7 +269,7 @@ export function build837P(
         }
         seenControlNumbers.add(controlNumber);
         seg.push(`HL*${hl}*1*22*0`);
-        // Kaiser CalAIM: Medicaid filing indicator. No Loop 2320 other insurance.
+        // Box 1 Other (CI). No Loop 2320 other insurance → box 11d No.
         seg.push(`SBR*P*18*******${SDS_837P_CLAIM_FILING_INDICATOR}`);
         seg.push(
           `NM1*IL*1*${clean(claim.lastName, 60)}*${clean(claim.firstName, 35)}****MI*${clean(claim.memberId, 80)}`
@@ -276,18 +280,26 @@ export function build837P(
         }
         seg.push(`DMG*D8*${clean(claim.birthDateYyyymmdd, 8)}${sex ? `*${sex}` : ''}`);
         seg.push(`NM1*PR*2*${clean(edi.payerName, 60)}*****PI*${clean(payerId, 80)}`);
+        // CLM06 N — no physician signature on the CMS-1500.
         seg.push(
-          `CLM*${controlNumber}*${chargeStr}***${pos}:B:1*Y*A*Y*Y`
+          `CLM*${controlNumber}*${chargeStr}***${pos}:B:1*N*A*Y*Y`
         );
         if (claim.priorAuth.trim()) {
           seg.push(`REF*G1*${clean(claim.priorAuth, 50)}`);
         }
         seg.push(`HI*ABK:${diag}`);
+        // Box 31 / 24I ZZ / 24J taxonomy — rendering provider + taxonomy.
+        seg.push(`NM1*82*1*${renderLast}*${renderFirst}****XX*${npi}`);
+        seg.push(`PRV*PE*PXC*${taxonomy}`);
+        // Box 32 / 32A — service facility same as billing provider.
+        seg.push(`NM1*77*2*${facilityName}*****XX*${facilityNpi}`);
+        seg.push(`N3*${billAddress}`);
+        seg.push(`N4*${billCity}*${billState}*${billZip}`);
         seg.push('LX*1');
         // SV1 without SV111 so CMS-1500 box 24H stays blank (not N).
         seg.push(`SV1*${procComposite}*${chargeStr}*UN*${clean(claim.units || '1', 15)}***1`);
-        // Single date of service uses D8. SDS accepted this on the 12/15 upload.
-        seg.push(`DTP*472*D8*${dos}`);
+        // Box 24A From and To are the same date of service.
+        seg.push(`DTP*472*RD8*${dos}-${dos}`);
       }
 
       seg.push(`SE*${seg.length + 1}*${stControl}`);

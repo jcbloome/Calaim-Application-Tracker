@@ -45,6 +45,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { KaiserSdsCms1500Sample } from '@/components/admin/KaiserSdsCms1500Sample';
+import { KaiserSdsEdiFileLogCard } from '@/components/admin/KaiserSdsEdiFileLogCard';
 import type { Cms1500SampleFields } from '@/lib/kaiser-sds-cms1500';
 import { MemberNotesModal } from '@/app/admin/kaiser-tracker/components/MemberNotesModal';
 import type { KaiserMember } from '@/app/admin/kaiser-tracker/components/shared';
@@ -342,6 +343,12 @@ export default function KaiserT2038ClaimAuditPage() {
   const [cms1500SampleId, setCms1500SampleId] = useState('');
   const [cms1500SampleLoading, setCms1500SampleLoading] = useState(false);
   const [cms1500SampleError, setCms1500SampleError] = useState('');
+  const [ediFileLogRefresh, setEdiFileLogRefresh] = useState(0);
+  const getAdminToken = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Please sign in again.');
+    return user.getIdToken();
+  }, [auth]);
 
   const loadMemberActivity = useCallback(
     async (clientId2: string, opts?: { force?: boolean }) => {
@@ -1396,6 +1403,7 @@ export default function KaiserT2038ClaimAuditPage() {
         },
         body: JSON.stringify({
           action: 'edi_pushed',
+          fileName: `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`,
           targets: targets.map((target) => ({
             clientId2: target.clientId2,
             monthKey: target.monthKey,
@@ -1415,6 +1423,7 @@ export default function KaiserT2038ClaimAuditPage() {
         `kaiser-t2038-sds-pushed-${new Date().toISOString().slice(0, 10)}.edi`,
         blob
       );
+      setEdiFileLogRefresh((value) => value + 1);
       toast({
         title: 'SDS EDI ready',
         description: `${body.included || targets.length} claim(s) for SDS 837P test upload — select logged rows to control the batch.`,
@@ -1747,7 +1756,11 @@ export default function KaiserT2038ClaimAuditPage() {
           Authorization: `Bearer ${idToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ action: 'edi_unsubmitted', claimPkIds: pkIds }),
+        body: JSON.stringify({
+          action: 'edi_unsubmitted',
+          claimPkIds: pkIds,
+          fileName: `kaiser-t2038-sds-unsubmitted-${new Date().toISOString().slice(0, 10)}.edi`,
+        }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !body?.success) {
@@ -1776,6 +1789,7 @@ export default function KaiserT2038ClaimAuditPage() {
         `kaiser-t2038-sds-unsubmitted-${new Date().toISOString().slice(0, 10)}.edi`,
         blob
       );
+      setEdiFileLogRefresh((value) => value + 1);
       toast({
         title: 'SDS EDI ready',
         description: `${body.included || pkIds.length} already-in-Caspio claim(s) — upload in SDS, then Update Caspio (Claim Submitted + today’s Claim_Submit_Date_To_MCP).`,
@@ -1815,7 +1829,13 @@ export default function KaiserT2038ClaimAuditPage() {
             Authorization: `Bearer ${idToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ action: 'edi_resubmit', claimPkIds: pkIds }),
+          body: JSON.stringify({
+            action: 'edi_resubmit',
+            claimPkIds: pkIds,
+            fileName: `kaiser-t2038-sds-resubmit-${pkIds.length === 1 ? pkIds[0] : 'batch'}-${new Date()
+              .toISOString()
+              .slice(0, 10)}.edi`,
+          }),
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body?.success) {
@@ -1832,6 +1852,7 @@ export default function KaiserT2038ClaimAuditPage() {
             .slice(0, 10)}.edi`,
           blob
         );
+        setEdiFileLogRefresh((value) => value + 1);
         toast({
           title: 'SDS resubmit EDI ready',
           description: `${body.included || pkIds.length} claim(s) — upload in SDS. Caspio status stays as-is unless you reopen blank Claim_Status first.`,
@@ -2448,6 +2469,8 @@ export default function KaiserT2038ClaimAuditPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <KaiserSdsEdiFileLogCard getToken={getAdminToken} refreshToken={ediFileLogRefresh} />
 
       {hasSavedRun ? (
         <Card>
@@ -3200,6 +3223,9 @@ export default function KaiserT2038ClaimAuditPage() {
                                           body: JSON.stringify({
                                             action: 'edi_unsubmitted',
                                             claimPkIds: [row.caspioClaimPkId],
+                                            fileName: `kaiser-t2038-sds-${row.caspioClaimPkId}-${new Date()
+                                              .toISOString()
+                                              .slice(0, 10)}.edi`,
                                           }),
                                         }
                                       );
@@ -3219,6 +3245,7 @@ export default function KaiserT2038ClaimAuditPage() {
                                           .slice(0, 10)}.edi`,
                                         new Blob([edi], { type: 'text/plain;charset=utf-8' })
                                       );
+                                      setEdiFileLogRefresh((value) => value + 1);
                                     } catch (err: unknown) {
                                       toast({
                                         title: 'SDS EDI failed',
@@ -4360,7 +4387,10 @@ export default function KaiserT2038ClaimAuditPage() {
         open={claimSubmitOpen}
         onOpenChange={setClaimSubmitOpen}
         targets={claimSubmitTargets}
-        onPushed={markMonthsPushed}
+        onPushed={(results) => {
+          markMonthsPushed(results);
+          setEdiFileLogRefresh((value) => value + 1);
+        }}
         getIdToken={async () => {
           const user = auth.currentUser;
           if (!user) throw new Error('Not signed in');
