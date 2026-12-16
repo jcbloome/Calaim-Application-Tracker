@@ -15,6 +15,8 @@ export type T2038AuthDigitIssue =
   | 'mismatch'
   | 'no_mif';
 
+export type T2038AddressIssue = 'ok' | 'mismatch' | 'caspio_blank' | 'no_mif';
+
 export type T2038MifAuthAppearance = {
   source: 'master' | 'run' | 'upload';
   sourceFileName: string;
@@ -29,6 +31,20 @@ export type T2038MifAuthAppearance = {
   matchesCaspio: boolean;
   missingDigitsVsCaspio: boolean;
   shortMifNumber: boolean;
+};
+
+export type T2038HousingAddress = {
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
+export type T2038AddressFieldDiff = {
+  field: 'street' | 'city' | 'state' | 'zip';
+  label: string;
+  caspioValue: string;
+  mifValue: string;
 };
 
 export type T2038AuthDigitCheckRow = {
@@ -54,6 +70,15 @@ export type T2038AuthDigitCheckRow = {
   issue: T2038AuthDigitIssue;
   issueLabel: string;
   appearances: T2038MifAuthAppearance[];
+  caspioHousing: T2038HousingAddress;
+  mifHousing: T2038HousingAddress;
+  mifHousingDateLabel: string;
+  mifHousingFileName: string;
+  addressIssue: T2038AddressIssue;
+  addressIssueLabel: string;
+  addressDiffs: T2038AddressFieldDiff[];
+  canUpdateAuthFromMif: boolean;
+  canUpdateAddressFromMif: boolean;
 };
 
 export type T2038AuthDigitCheckSummary = {
@@ -67,6 +92,13 @@ export type T2038AuthDigitCheckSummary = {
   mifAppearances: number;
   uploadedFiles: number;
   consolidationRuns: number;
+  addressOk: number;
+  addressMismatch: number;
+  addressBlank: number;
+  addressNoMif: number;
+  addressIssues: number;
+  updatableAuth: number;
+  updatableAddress: number;
 };
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -121,8 +153,205 @@ const ISSUE_LABEL: Record<T2038AuthDigitIssue, string> = {
   no_mif: 'No MIF auth on file',
 };
 
+const ADDRESS_ISSUE_LABEL: Record<T2038AddressIssue, string> = {
+  ok: 'Address matches MIF',
+  mismatch: 'Address does not match MIF',
+  caspio_blank: 'Caspio address blank',
+  no_mif: 'No MIF address on file',
+};
+
 export function issueLabelFor(issue: T2038AuthDigitIssue): string {
   return ISSUE_LABEL[issue];
+}
+
+export function addressIssueLabelFor(issue: T2038AddressIssue): string {
+  return ADDRESS_ISSUE_LABEL[issue];
+}
+
+const US_STATE_NAMES: Record<string, string> = {
+  california: 'CA',
+  arizona: 'AZ',
+  nevada: 'NV',
+  oregon: 'OR',
+  washington: 'WA',
+  texas: 'TX',
+  florida: 'FL',
+  newyork: 'NY',
+};
+
+export function normalizeUsStateCode(value: unknown): string {
+  const raw = clean(value);
+  if (!raw) return '';
+  if (/^[A-Za-z]{2}$/.test(raw)) return raw.toUpperCase();
+  const key = raw.toLowerCase().replace(/[^a-z]/g, '');
+  return US_STATE_NAMES[key] || raw.toUpperCase();
+}
+
+export function normalizeStreetForCompare(value: unknown): string {
+  return clean(value)
+    .toLowerCase()
+    .replace(/[.,#]/g, ' ')
+    .replace(/\b(street)\b/g, 'st')
+    .replace(/\b(avenue)\b/g, 'ave')
+    .replace(/\b(boulevard)\b/g, 'blvd')
+    .replace(/\b(drive)\b/g, 'dr')
+    .replace(/\b(road)\b/g, 'rd')
+    .replace(/\b(lane)\b/g, 'ln')
+    .replace(/\b(court)\b/g, 'ct')
+    .replace(/\b(apartment|apt)\b/g, 'apt')
+    .replace(/\b(suite|ste)\b/g, 'ste')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeCityForCompare(value: unknown): string {
+  return clean(value)
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeZipForCompare(value: unknown): string {
+  const digits = clean(value).replace(/\D/g, '');
+  return digits.slice(0, 5);
+}
+
+function originalColumnValue(
+  columns: Record<string, unknown> | null | undefined,
+  aliases: string[]
+): string {
+  if (!columns) return '';
+  const wanted = aliases.map((alias) => alias.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  for (const [key, value] of Object.entries(columns)) {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!wanted.includes(normalized)) continue;
+    const text = clean(value);
+    if (text) return text;
+  }
+  return '';
+}
+
+function housingHasAny(address: T2038HousingAddress): boolean {
+  return Boolean(address.street || address.city || address.state || address.zip);
+}
+
+function emptyHousing(): T2038HousingAddress {
+  return { street: '', city: '', state: '', zip: '' };
+}
+
+export function extractMifResidentialHousing(row: {
+  memberResidentialAddress?: unknown;
+  memberResidentialCity?: unknown;
+  memberResidentialZip?: unknown;
+  memberResidentialState?: unknown;
+  memberAddress?: unknown;
+  memberCity?: unknown;
+  memberZip?: unknown;
+  memberState?: unknown;
+  mifOriginalColumns?: Record<string, unknown> | null;
+}): T2038HousingAddress {
+  const columns = row.mifOriginalColumns;
+  const street =
+    clean(row.memberResidentialAddress) ||
+    originalColumnValue(columns, ['Member Residential Address', 'Residential Address']) ||
+    clean(row.memberAddress);
+  const city =
+    clean(row.memberResidentialCity) ||
+    originalColumnValue(columns, ['Member Residential City', 'Residential City']) ||
+    clean(row.memberCity);
+  const zip =
+    clean(row.memberResidentialZip) ||
+    originalColumnValue(columns, [
+      'Member Residential Zip Code',
+      'Member Resdidential Zip Code',
+      'Member Resdential Zip Code',
+      'Member Residential Zip',
+      'Residential Zip Code',
+      'Residential Zip',
+    ]) ||
+    clean(row.memberZip);
+  const state =
+    normalizeUsStateCode(row.memberResidentialState) ||
+    normalizeUsStateCode(
+      originalColumnValue(columns, [
+        'Member Residential State',
+        'Residential State',
+        'Member State',
+        'State',
+      ])
+    ) ||
+    normalizeUsStateCode(row.memberState);
+  return {
+    street,
+    city,
+    state: state || (street || city || zip ? 'CA' : ''),
+    zip,
+  };
+}
+
+export function compareHousingAddresses(
+  caspio: T2038HousingAddress,
+  mif: T2038HousingAddress
+): { issue: T2038AddressIssue; diffs: T2038AddressFieldDiff[] } {
+  if (!housingHasAny(mif) || !(mif.street || mif.city || mif.zip)) {
+    return { issue: 'no_mif', diffs: [] };
+  }
+  const diffs: T2038AddressFieldDiff[] = [];
+  if (mif.street && normalizeStreetForCompare(caspio.street) !== normalizeStreetForCompare(mif.street)) {
+    diffs.push({
+      field: 'street',
+      label: 'Normal_Housing_Street',
+      caspioValue: caspio.street,
+      mifValue: mif.street,
+    });
+  }
+  if (mif.city && normalizeCityForCompare(caspio.city) !== normalizeCityForCompare(mif.city)) {
+    diffs.push({
+      field: 'city',
+      label: 'Normal_Housing_City',
+      caspioValue: caspio.city,
+      mifValue: mif.city,
+    });
+  }
+  if (mif.state && normalizeUsStateCode(caspio.state) !== normalizeUsStateCode(mif.state)) {
+    diffs.push({
+      field: 'state',
+      label: 'Normal_Housing_State',
+      caspioValue: caspio.state,
+      mifValue: mif.state,
+    });
+  }
+  if (mif.zip && normalizeZipForCompare(caspio.zip) !== normalizeZipForCompare(mif.zip)) {
+    diffs.push({
+      field: 'zip',
+      label: 'Normal_Housing_Zip',
+      caspioValue: caspio.zip,
+      mifValue: mif.zip,
+    });
+  }
+  if (!diffs.length) return { issue: 'ok', diffs: [] };
+  const caspioBlank = !caspio.street && !caspio.city && !caspio.state && !caspio.zip;
+  return { issue: caspioBlank ? 'caspio_blank' : 'mismatch', diffs };
+}
+
+export function caspioAuthUpdateFromMif(row: Pick<T2038AuthDigitCheckRow, 'expectedMifAuthorizationNumber' | 'canUpdateAuthFromMif'>): Record<string, string> | null {
+  if (!row.canUpdateAuthFromMif) return null;
+  const auth = clean(row.expectedMifAuthorizationNumber);
+  if (!auth) return null;
+  return { Authorization_Number_T2038: auth };
+}
+
+export function caspioHousingUpdateFromMif(
+  row: Pick<T2038AuthDigitCheckRow, 'mifHousing' | 'canUpdateAddressFromMif'>
+): Record<string, string> | null {
+  if (!row.canUpdateAddressFromMif) return null;
+  const patch: Record<string, string> = {};
+  if (row.mifHousing.street) patch.Normal_Housing_Street = row.mifHousing.street;
+  if (row.mifHousing.city) patch.Normal_Housing_City = row.mifHousing.city;
+  if (row.mifHousing.state) patch.Normal_Housing_State = row.mifHousing.state;
+  if (row.mifHousing.zip) patch.Normal_Housing_Zip = row.mifHousing.zip;
+  return Object.keys(patch).length ? patch : null;
 }
 
 type CaspioMemberInput = {
@@ -138,6 +367,10 @@ type CaspioMemberInput = {
   authorizationStart: string;
   authorizationEnd: string;
   nextAuthNumber: string;
+  normalHousingStreet?: string;
+  normalHousingCity?: string;
+  normalHousingState?: string;
+  normalHousingZip?: string;
 };
 
 type MifRowInput = {
@@ -154,6 +387,14 @@ type MifRowInput = {
   authorizationNumberT2038?: unknown;
   authorizationStartT2038?: unknown;
   authorizationEndT2038?: unknown;
+  memberResidentialAddress?: unknown;
+  memberResidentialCity?: unknown;
+  memberResidentialZip?: unknown;
+  memberResidentialState?: unknown;
+  memberAddress?: unknown;
+  memberCity?: unknown;
+  memberZip?: unknown;
+  memberState?: unknown;
   mifOriginalColumns?: Record<string, unknown> | null;
 };
 
@@ -195,6 +436,22 @@ export function mapCaspioMemberForAuthCheck(raw: Record<string, unknown>): Caspi
       parseDateOnly(raw.Authorization_End_Date_T2038 || raw.Authorization_End_T2038)
     ),
     nextAuthNumber: clean(raw.Next_Auth_T2038_Number),
+    normalHousingStreet: clean(
+      raw.Normal_Housing_Street ||
+        raw['Normal Housing Street'] ||
+        raw['Normal Housing_Street'] ||
+        raw.Normal_Housing_Address ||
+        raw.Home_Address
+    ),
+    normalHousingCity: clean(
+      raw.Normal_Housing_City || raw['Normal Housing City'] || raw['Normal Housing_City'] || raw.Home_City
+    ),
+    normalHousingState: clean(
+      raw.Normal_Housing_State || raw['Normal Housing State'] || raw['Normal Housing_State'] || raw.Home_State
+    ),
+    normalHousingZip: clean(
+      raw.Normal_Housing_Zip || raw['Normal Housing Zip'] || raw['Normal Housing_Zip'] || raw.Home_Zip
+    ),
   };
 }
 
@@ -240,6 +497,33 @@ function pickExpectedAppearance(
   })[0];
 }
 
+type MifHousingSnapshot = T2038HousingAddress & {
+  source: T2038MifAuthAppearance['source'];
+  sourceFileName: string;
+  mifDateKey: string;
+  mifDateLabel: string;
+};
+
+const SOURCE_RANK: Record<T2038MifAuthAppearance['source'], number> = {
+  master: 3,
+  run: 2,
+  upload: 1,
+};
+
+function pickExpectedHousing(snapshots: MifHousingSnapshot[]): MifHousingSnapshot | null {
+  const withAddress = snapshots.filter((row) => row.street || row.city || row.zip);
+  if (!withAddress.length) return null;
+  return [...withAddress].sort((a, b) => {
+    const date = String(b.mifDateKey).localeCompare(String(a.mifDateKey));
+    if (date) return date;
+    const source = SOURCE_RANK[b.source] - SOURCE_RANK[a.source];
+    if (source) return source;
+    const aComplete = Number(Boolean(a.street)) + Number(Boolean(a.city)) + Number(Boolean(a.zip));
+    const bComplete = Number(Boolean(b.street)) + Number(Boolean(b.city)) + Number(Boolean(b.zip));
+    return bComplete - aComplete;
+  })[0];
+}
+
 function classifyMemberIssue(
   caspioDigits: string,
   expected: T2038MifAuthAppearance | null,
@@ -282,7 +566,9 @@ export function buildT2038AuthDigitCheckRows(opts: {
   }
 
   const appearancesByClient = new Map<string, T2038MifAuthAppearance[]>();
+  const housingByClient = new Map<string, MifHousingSnapshot[]>();
   const seenAppearance = new Set<string>();
+  const seenHousing = new Set<string>();
 
   const resolveClientId = (row: MifRowInput) => {
     const direct = clean(row.clientId2);
@@ -301,6 +587,26 @@ export function buildT2038AuthDigitCheckRows(opts: {
     if (!clientId2) continue;
     const member = byClient.get(clientId2);
     if (!member) continue;
+
+    const fileName = clean(row.sourceFileName);
+    const mifDateKey = clean(row.mifDateKey) || extractMifGeneratedDateKey(fileName);
+    const housing = extractMifResidentialHousing(row);
+    if (housing.street || housing.city || housing.zip) {
+      const housingKey = [clientId2, fileName.toLowerCase(), housing.street, housing.city, housing.zip, housing.state].join('|');
+      if (!seenHousing.has(housingKey)) {
+        seenHousing.add(housingKey);
+        const list = housingByClient.get(clientId2) || [];
+        list.push({
+          ...housing,
+          source: row.source,
+          sourceFileName: fileName,
+          mifDateKey,
+          mifDateLabel: formatMifGeneratedDateLabel(mifDateKey) || mifDateKey,
+        });
+        housingByClient.set(clientId2, list);
+      }
+    }
+
     const appearance = appearanceFromMif(row, digitsOnlyAuth(member.authorizationNumber));
     if (!appearance) continue;
     const dedupe = [
@@ -332,6 +638,31 @@ export function buildT2038AuthDigitCheckRows(opts: {
     const expected = pickExpectedAppearance(appearances, member.authorizationStart);
     const caspioDigits = digitsOnlyAuth(member.authorizationNumber);
     const issue = classifyMemberIssue(caspioDigits, expected, appearances);
+    const caspioHousing: T2038HousingAddress = {
+      street: clean(member.normalHousingStreet),
+      city: clean(member.normalHousingCity),
+      state: clean(member.normalHousingState),
+      zip: clean(member.normalHousingZip),
+    };
+    const expectedHousing = pickExpectedHousing(housingByClient.get(member.clientId2) || []);
+    const mifHousing = expectedHousing
+      ? {
+          street: expectedHousing.street,
+          city: expectedHousing.city,
+          state: expectedHousing.state,
+          zip: expectedHousing.zip,
+        }
+      : emptyHousing();
+    const addressCompared = compareHousingAddresses(caspioHousing, mifHousing);
+    const canUpdateAuthFromMif = Boolean(
+      expected?.authorizationNumber &&
+        digitsOnlyAuth(expected.authorizationNumber) &&
+        digitsOnlyAuth(expected.authorizationNumber) !== caspioDigits &&
+        (issue === 'missing_digits' || issue === 'caspio_blank' || issue === 'mismatch')
+    );
+    const canUpdateAddressFromMif =
+      Boolean(mifHousing.street || mifHousing.city || mifHousing.zip) &&
+      (addressCompared.issue === 'mismatch' || addressCompared.issue === 'caspio_blank');
     rows.push({
       clientId2: member.clientId2,
       memberName: memberName(member.memberLastName, member.memberFirstName),
@@ -355,6 +686,15 @@ export function buildT2038AuthDigitCheckRows(opts: {
       issue,
       issueLabel: issueLabelFor(issue),
       appearances,
+      caspioHousing,
+      mifHousing,
+      mifHousingDateLabel: expectedHousing?.mifDateLabel || '',
+      mifHousingFileName: expectedHousing?.sourceFileName || '',
+      addressIssue: addressCompared.issue,
+      addressIssueLabel: addressIssueLabelFor(addressCompared.issue),
+      addressDiffs: addressCompared.diffs,
+      canUpdateAuthFromMif,
+      canUpdateAddressFromMif,
     });
   }
 
@@ -368,6 +708,9 @@ export function buildT2038AuthDigitCheckRows(opts: {
   rows.sort((a, b) => {
     const rank = issueRank[a.issue] - issueRank[b.issue];
     if (rank) return rank;
+    const aAddress = a.addressIssue === 'ok' || a.addressIssue === 'no_mif' ? 1 : 0;
+    const bAddress = b.addressIssue === 'ok' || b.addressIssue === 'no_mif' ? 1 : 0;
+    if (aAddress !== bAddress) return aAddress - bAddress;
     return a.memberName.localeCompare(b.memberName, undefined, { sensitivity: 'base' });
   });
   return rows;
@@ -388,6 +731,13 @@ export function summarizeT2038AuthDigitCheck(
     mifAppearances: 0,
     uploadedFiles: extras?.uploadedFiles || 0,
     consolidationRuns: extras?.consolidationRuns || 0,
+    addressOk: 0,
+    addressMismatch: 0,
+    addressBlank: 0,
+    addressNoMif: 0,
+    addressIssues: 0,
+    updatableAuth: 0,
+    updatableAddress: 0,
   };
   for (const row of rows) {
     summary.mifAppearances += row.mifAppearanceCount;
@@ -397,6 +747,13 @@ export function summarizeT2038AuthDigitCheck(
     if (row.issue === 'caspio_blank') summary.caspioBlank += 1;
     if (row.issue === 'mismatch') summary.mismatch += 1;
     if (row.issue === 'no_mif') summary.noMif += 1;
+    if (row.addressIssue === 'ok') summary.addressOk += 1;
+    if (row.addressIssue === 'mismatch') summary.addressMismatch += 1;
+    if (row.addressIssue === 'caspio_blank') summary.addressBlank += 1;
+    if (row.addressIssue === 'no_mif') summary.addressNoMif += 1;
+    if (row.addressIssue === 'mismatch' || row.addressIssue === 'caspio_blank') summary.addressIssues += 1;
+    if (row.canUpdateAuthFromMif) summary.updatableAuth += 1;
+    if (row.canUpdateAddressFromMif) summary.updatableAddress += 1;
   }
   return summary;
 }

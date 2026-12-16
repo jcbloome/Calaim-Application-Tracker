@@ -4,7 +4,18 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw } from 'lucide-react';
 import { useAdmin } from '@/hooks/use-admin';
 import { useAuth } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,12 +30,30 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import type {
+  T2038AddressIssue,
   T2038AuthDigitCheckRow,
   T2038AuthDigitCheckSummary,
   T2038AuthDigitIssue,
+  T2038HousingAddress,
 } from '@/lib/kaiser-t2038-auth-digit-check';
 
-type FilterKey = 'issues' | T2038AuthDigitIssue | 'all';
+type FilterKey =
+  | 'issues'
+  | T2038AuthDigitIssue
+  | 'address_issues'
+  | 'address_mismatch'
+  | 'address_blank'
+  | 'address_ok'
+  | 'all';
+
+type UpdateAction = 'update_auth' | 'update_address' | 'update_all_auth' | 'update_all_address' | 'update_all';
+
+type PendingUpdate = {
+  action: UpdateAction;
+  clientId2?: string;
+  title: string;
+  description: string;
+};
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'issues', label: 'Needs review' },
@@ -33,6 +62,8 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'mismatch', label: 'Mismatch' },
   { key: 'no_mif', label: 'No MIF' },
   { key: 'ok', label: 'Match' },
+  { key: 'address_issues', label: 'Address needs review' },
+  { key: 'address_mismatch', label: 'Address mismatch' },
   { key: 'all', label: 'All' },
 ];
 
@@ -44,23 +75,48 @@ function issueBadgeClass(issue: T2038AuthDigitIssue) {
   return 'bg-slate-100 text-slate-800 border-slate-200';
 }
 
+function addressBadgeClass(issue: T2038AddressIssue) {
+  if (issue === 'ok') return 'bg-green-100 text-green-900 border-green-200';
+  if (issue === 'mismatch') return 'bg-orange-100 text-orange-950 border-orange-200';
+  if (issue === 'caspio_blank') return 'bg-amber-100 text-amber-950 border-amber-200';
+  return 'bg-slate-100 text-slate-800 border-slate-200';
+}
+
+function formatHousing(address: T2038HousingAddress) {
+  const line = [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
+  return line || '—';
+}
+
 function csvEscape(value: unknown) {
   const text = String(value ?? '');
   if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 
+function rowMatchesFilter(row: T2038AuthDigitCheckRow, filter: FilterKey) {
+  if (filter === 'all') return true;
+  if (filter === 'issues') return row.issue !== 'ok';
+  if (filter === 'address_issues') return row.addressIssue === 'mismatch' || row.addressIssue === 'caspio_blank';
+  if (filter === 'address_mismatch') return row.addressIssue === 'mismatch';
+  if (filter === 'address_blank') return row.addressIssue === 'caspio_blank';
+  if (filter === 'address_ok') return row.addressIssue === 'ok';
+  return row.issue === filter;
+}
+
 export default function KaiserT2038AuthCheckPage() {
   const { isAdmin, isLoading: isAdminLoading } = useAdmin();
   const auth = useAuth();
+  const { toast } = useToast();
   const [rows, setRows] = useState<T2038AuthDigitCheckRow[]>([]);
   const [summary, setSummary] = useState<T2038AuthDigitCheckSummary | null>(null);
   const [fetchedAt, setFetchedAt] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<FilterKey>('missing_digits');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState('');
+  const [pendingUpdate, setPendingUpdate] = useState<PendingUpdate | null>(null);
 
   const loadRows = useCallback(
     async (refresh = false) => {
@@ -104,15 +160,68 @@ export default function KaiserT2038AuthCheckPage() {
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((row) => {
-      if (filter === 'issues' && row.issue === 'ok') return false;
-      if (filter !== 'issues' && filter !== 'all' && row.issue !== filter) return false;
+      if (!rowMatchesFilter(row, filter)) return false;
       if (!q) return true;
-      return [row.memberName, row.clientId2, row.mrn, row.cin, row.caspioAuthorizationNumber, row.expectedMifAuthorizationNumber]
+      return [
+        row.memberName,
+        row.clientId2,
+        row.mrn,
+        row.cin,
+        row.caspioAuthorizationNumber,
+        row.expectedMifAuthorizationNumber,
+        row.caspioHousing.street,
+        row.caspioHousing.city,
+        row.mifHousing.street,
+        row.mifHousing.city,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
   }, [filter, query, rows]);
+
+  const applyCaspioUpdate = async (pending: PendingUpdate) => {
+    const user = auth.currentUser;
+    if (!user) {
+      setError('Sign in required.');
+      return;
+    }
+    setIsUpdating(true);
+    setError('');
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/admin/kaiser-t2038-auth-digit-check', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: pending.action,
+          clientId2: pending.clientId2 || undefined,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok && !body?.updated) {
+        throw new Error(body?.error || 'Could not update Caspio from the MIF.');
+      }
+      const updated = Number(body?.updated || 0);
+      const failed = Number(body?.failed || 0);
+      toast({
+        title: failed ? 'Caspio update finished with errors' : 'Caspio updated from MIF',
+        description: failed
+          ? `${updated} updated, ${failed} failed. ${body?.error || ''}`.trim()
+          : `${updated} Caspio record${updated === 1 ? '' : 's'} updated.`,
+        variant: failed ? 'destructive' : 'default',
+      });
+      await loadRows(true);
+    } catch (err: unknown) {
+      setError(String((err as { message?: string })?.message || 'Could not update Caspio from the MIF.'));
+    } finally {
+      setIsUpdating(false);
+      setPendingUpdate(null);
+    }
+  };
 
   const downloadCsv = () => {
     const header = [
@@ -130,6 +239,16 @@ export default function KaiserT2038AuthCheckPage() {
       'MIF Count',
       'Auth Start',
       'Auth End',
+      'Address Issue',
+      'Caspio Street',
+      'Caspio City',
+      'Caspio State',
+      'Caspio Zip',
+      'MIF Street',
+      'MIF City',
+      'MIF State',
+      'MIF Zip',
+      'MIF Address File',
     ];
     const lines = [
       header.join(','),
@@ -149,6 +268,16 @@ export default function KaiserT2038AuthCheckPage() {
           row.mifAppearanceCount,
           row.caspioAuthorizationStart,
           row.caspioAuthorizationEnd,
+          row.addressIssueLabel,
+          row.caspioHousing.street,
+          row.caspioHousing.city,
+          row.caspioHousing.state,
+          row.caspioHousing.zip,
+          row.mifHousing.street,
+          row.mifHousing.city,
+          row.mifHousing.state,
+          row.mifHousing.zip,
+          row.mifHousingFileName,
         ]
           .map(csvEscape)
           .join(',')
@@ -189,12 +318,12 @@ export default function KaiserT2038AuthCheckPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Kaiser T2038 Auth Number Check</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             Confirms the Caspio T2038 authorization number used for claims against every current and past
-            MIF for the member. Flags missing digits so SDS / claim submission uses the full authorization
-            number.
+            MIF for the member. Also compares the latest MIF residential address to Caspio Normal Housing
+            street, city, state, and ZIP. Staff can write the MIF values back to Caspio when they differ.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => void loadRows(true)} disabled={isLoading}>
+          <Button type="button" variant="outline" onClick={() => void loadRows(true)} disabled={isLoading || isUpdating}>
             {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             Refresh from Caspio
           </Button>
@@ -236,12 +365,86 @@ export default function KaiserT2038AuthCheckPage() {
         ))}
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { key: 'address_issues' as const, label: 'Address needs review', value: summary?.addressIssues ?? '—' },
+          { key: 'address_mismatch' as const, label: 'Address mismatch', value: summary?.addressMismatch ?? '—' },
+          { key: 'address_blank' as const, label: 'Caspio address blank', value: summary?.addressBlank ?? '—' },
+          { key: 'address_ok' as const, label: 'Address match', value: summary?.addressOk ?? '—' },
+        ].map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            onClick={() => setFilter(card.key)}
+            className={cn(
+              'rounded-lg border bg-white p-4 text-left shadow-sm',
+              filter === card.key ? 'ring-2 ring-slate-900' : 'hover:border-slate-400'
+            )}
+          >
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">{card.label}</div>
+            <div className="mt-1 text-2xl font-semibold">{card.value}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!summary?.updatableAuth || isLoading || isUpdating}
+          onClick={() =>
+            setPendingUpdate({
+              action: 'update_all_auth',
+              title: 'Update all Caspio auth numbers from MIF?',
+              description: `This writes the latest full MIF T2038 authorization number to ${summary?.updatableAuth || 0} Caspio member record${
+                summary?.updatableAuth === 1 ? '' : 's'
+              }.`,
+            })
+          }
+        >
+          Update all Caspio auth # from MIF
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!summary?.updatableAddress || isLoading || isUpdating}
+          onClick={() =>
+            setPendingUpdate({
+              action: 'update_all_address',
+              title: 'Update all Caspio Normal Housing addresses from MIF?',
+              description: `This writes MIF residential street, city, state, and ZIP to Caspio Normal_Housing fields for ${
+                summary?.updatableAddress || 0
+              } member record${summary?.updatableAddress === 1 ? '' : 's'}.`,
+            })
+          }
+        >
+          Update all Caspio addresses from MIF
+        </Button>
+        <Button
+          type="button"
+          disabled={(!summary?.updatableAuth && !summary?.updatableAddress) || isLoading || isUpdating}
+          onClick={() =>
+            setPendingUpdate({
+              action: 'update_all',
+              title: 'Update all Caspio auth numbers and addresses from MIF?',
+              description: `This updates ${summary?.updatableAuth || 0} auth number${
+                summary?.updatableAuth === 1 ? '' : 's'
+              } and ${summary?.updatableAddress || 0} Normal Housing address${
+                summary?.updatableAddress === 1 ? '' : 'es'
+              } in Caspio to match the MIF.`,
+            })
+          }
+        >
+          Update all Caspio records from MIF
+        </Button>
+      </div>
+
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Member authorization numbers</CardTitle>
           <CardDescription>
             {summary
-              ? `${summary.members} Kaiser members · ${summary.mifAppearances} MIF appearances · ${summary.consolidationRuns} consolidation runs · ${summary.uploadedFiles} uploaded MIFs`
+              ? `${summary.members} Kaiser members · ${summary.mifAppearances} MIF appearances · ${summary.consolidationRuns} consolidation runs · ${summary.uploadedFiles} uploaded MIFs · ${summary.updatableAuth} auth updates · ${summary.updatableAddress} address updates`
               : 'Loads Caspio members plus current master, consolidation runs, and saved MIF upload rows.'}
             {fetchedAt ? ` · Loaded ${new Date(fetchedAt).toLocaleString()}` : ''}
           </CardDescription>
@@ -251,7 +454,7 @@ export default function KaiserT2038AuthCheckPage() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search name, Client_ID2, MRN, or auth number"
+              placeholder="Search name, Client_ID2, MRN, auth number, or address"
               className="max-w-sm"
             />
             {FILTERS.map((item) => (
@@ -270,7 +473,7 @@ export default function KaiserT2038AuthCheckPage() {
           {isLoading && !rows.length ? (
             <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Checking Caspio auth numbers against current and past MIFs…
+              Checking Caspio auth numbers and Normal Housing against current and past MIFs…
             </div>
           ) : (
             <div className="overflow-auto rounded-md border">
@@ -282,8 +485,9 @@ export default function KaiserT2038AuthCheckPage() {
                     <TableHead>Digits</TableHead>
                     <TableHead>MIF auth #</TableHead>
                     <TableHead>Digits</TableHead>
-                    <TableHead>MIFs</TableHead>
+                    <TableHead>Address</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Update Caspio</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -313,22 +517,101 @@ export default function KaiserT2038AuthCheckPage() {
                             {row.expectedMifAuthorizationNumber || '—'}
                           </TableCell>
                           <TableCell>{row.expectedMifDigitCount || '—'}</TableCell>
-                          <TableCell>{row.mifAppearanceCount}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={addressBadgeClass(row.addressIssue)}>
+                              {row.addressIssue === 'ok' ? <CheckCircle2 className="mr-1 h-3 w-3" /> : null}
+                              {row.addressIssue === 'ok'
+                                ? 'Match'
+                                : row.addressIssue === 'mismatch'
+                                  ? 'Mismatch'
+                                  : row.addressIssue === 'caspio_blank'
+                                    ? 'Caspio blank'
+                                    : 'No MIF'}
+                            </Badge>
+                          </TableCell>
                           <TableCell>
                             <Badge variant="outline" className={issueBadgeClass(row.issue)}>
                               {row.issue === 'ok' ? <CheckCircle2 className="mr-1 h-3 w-3" /> : null}
                               {row.issueLabel}
                             </Badge>
                           </TableCell>
+                          <TableCell onClick={(event) => event.stopPropagation()}>
+                            <div className="flex flex-col gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={!row.canUpdateAuthFromMif || isUpdating}
+                                onClick={() =>
+                                  setPendingUpdate({
+                                    action: 'update_auth',
+                                    clientId2: row.clientId2,
+                                    title: `Update Caspio auth # for ${row.memberName}?`,
+                                    description: `Caspio ${row.caspioAuthorizationNumber || '(blank)'} will be replaced with MIF ${row.expectedMifAuthorizationNumber}.`,
+                                  })
+                                }
+                              >
+                                Update auth #
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={!row.canUpdateAddressFromMif || isUpdating}
+                                onClick={() =>
+                                  setPendingUpdate({
+                                    action: 'update_address',
+                                    clientId2: row.clientId2,
+                                    title: `Update Caspio address for ${row.memberName}?`,
+                                    description: `Caspio Normal Housing will be set to ${formatHousing(row.mifHousing)} from the MIF.`,
+                                  })
+                                }
+                              >
+                                Update address
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                         {open ? (
                           <TableRow>
-                            <TableCell colSpan={7} className="bg-slate-50">
-                              <div className="space-y-2 text-sm">
+                            <TableCell colSpan={8} className="bg-slate-50">
+                              <div className="space-y-3 text-sm">
                                 <div>
                                   Caspio auth window {row.caspioAuthorizationStart || '—'} →{' '}
                                   {row.caspioAuthorizationEnd || '—'}
                                   {row.nextAuthNumber ? ` · Next auth # ${row.nextAuthNumber}` : ''}
+                                </div>
+                                <div className="grid gap-2 md:grid-cols-2">
+                                  <div className="rounded border bg-white p-3">
+                                    <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                                      Caspio Normal Housing
+                                    </div>
+                                    <div className="mt-1">{formatHousing(row.caspioHousing)}</div>
+                                    <div className="mt-1 text-xs text-muted-foreground">
+                                      Street {row.caspioHousing.street || '—'} · City {row.caspioHousing.city || '—'} ·
+                                      State {row.caspioHousing.state || '—'} · ZIP {row.caspioHousing.zip || '—'}
+                                    </div>
+                                  </div>
+                                  <div className="rounded border bg-white p-3">
+                                    <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                                      MIF residential address
+                                    </div>
+                                    <div className="mt-1">{formatHousing(row.mifHousing)}</div>
+                                    <div className="mt-1 text-xs text-muted-foreground">
+                                      {row.mifHousingFileName
+                                        ? `${row.mifHousingDateLabel || 'MIF'} · ${row.mifHousingFileName}`
+                                        : 'No MIF residential address on file'}
+                                    </div>
+                                    {row.addressDiffs.length ? (
+                                      <div className="mt-2 text-xs text-orange-800">
+                                        {row.addressDiffs.map((diff) => (
+                                          <div key={diff.field}>
+                                            {diff.label}: Caspio {diff.caspioValue || '(blank)'} → MIF {diff.mifValue}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
                                 </div>
                                 {row.appearances.length ? (
                                   <div className="overflow-auto rounded border bg-white">
@@ -379,7 +662,7 @@ export default function KaiserT2038AuthCheckPage() {
                   })}
                   {!visibleRows.length ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
                         No members in this filter.
                       </TableCell>
                     </TableRow>
@@ -390,6 +673,27 @@ export default function KaiserT2038AuthCheckPage() {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={Boolean(pendingUpdate)} onOpenChange={(open) => !open && !isUpdating && setPendingUpdate(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{pendingUpdate?.title || 'Update Caspio?'}</AlertDialogTitle>
+            <AlertDialogDescription>{pendingUpdate?.description || ''}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isUpdating}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isUpdating || !pendingUpdate}
+              onClick={(event) => {
+                event.preventDefault();
+                if (pendingUpdate) void applyCaspioUpdate(pendingUpdate);
+              }}
+            >
+              {isUpdating ? 'Updating Caspio…' : 'Update Caspio'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
