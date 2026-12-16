@@ -305,11 +305,17 @@ export default function KaiserT2038ClaimAuditPage() {
     monthKey: string;
     monthLabel: string;
     caspioDateOfService: string;
+    claimStatus?: string;
+    claimSubmitToMcp?: string;
+    submittedAt?: string;
   };
   const [unsubmittedSdsRows, setUnsubmittedSdsRows] = useState<UnsubmittedSdsRow[]>([]);
   const [unsubmittedSdsOpen, setUnsubmittedSdsOpen] = useState(false);
   const [unsubmittedSdsLoading, setUnsubmittedSdsLoading] = useState(false);
   const [selectedUnsubmittedPkIds, setSelectedUnsubmittedPkIds] = useState<Set<string>>(new Set());
+  const [sdsResubmitRows, setSdsResubmitRows] = useState<UnsubmittedSdsRow[]>([]);
+  const [selectedSdsResubmitPkIds, setSelectedSdsResubmitPkIds] = useState<Set<string>>(new Set());
+  const [isReopeningSds, setIsReopeningSds] = useState(false);
   const [sdsSubmitDate, setSdsSubmitDate] = useState(() => {
     const today = new Date();
     const y = today.getFullYear();
@@ -1551,31 +1557,61 @@ export default function KaiserT2038ClaimAuditPage() {
         }
         const entries = (Array.isArray(body.entries) ? body.entries : []) as UnsubmittedSdsRow[];
         setUnsubmittedSdsRows(entries);
+        let resubmitEntries: UnsubmittedSdsRow[] = [];
+        try {
+          const resubmitResponse = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ action: 'list_sds_resubmit' }),
+          });
+          const resubmitBody = await resubmitResponse.json().catch(() => ({}));
+          if (resubmitResponse.ok && resubmitBody?.success) {
+            resubmitEntries = (
+              Array.isArray(resubmitBody.entries) ? resubmitBody.entries : []
+            ) as UnsubmittedSdsRow[];
+          }
+        } catch {
+          resubmitEntries = [];
+        }
+        setSdsResubmitRows(resubmitEntries);
         const preferId = clean(opts?.preferClientId2 || '');
         const preferIds = new Set(
           (opts?.preferClientId2s || []).map((id) => clean(id)).filter(Boolean)
         );
         if (preferId) preferIds.add(preferId);
         const preferMemberId = clean(opts?.preferMemberId || '');
+        const matchesPrefer = (row: UnsubmittedSdsRow) =>
+          preferIds.has(clean(row.clientId2)) ||
+          (preferMemberId && clean(row.id) === preferMemberId);
         if (preferIds.size || preferMemberId) {
-          const matched = entries.filter(
-            (row) =>
-              preferIds.has(clean(row.clientId2)) ||
-              (preferMemberId && clean(row.id) === preferMemberId)
-          );
+          const matched = entries.filter(matchesPrefer);
           setSelectedUnsubmittedPkIds(new Set(matched.map((row) => row.caspioClaimPkId)));
-          if (!matched.length) {
+          const resubmitMatched = resubmitEntries.filter(matchesPrefer);
+          // Individual resubmit: pre-check only this member's recent SDS claims.
+          setSelectedSdsResubmitPkIds(new Set(resubmitMatched.map((row) => row.caspioClaimPkId)));
+          if (!matched.length && !resubmitMatched.length) {
             toast({
               title: 'No SDS rows for this selection',
               description:
                 'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS). Members with no Caspio rows need Preview & push first.',
             });
+          } else if (!matched.length && resubmitMatched.length) {
+            toast({
+              title: 'Claims already marked Claim Submitted',
+              description: `${resubmitMatched.length} recent SDS claim(s) for this member — download individually and upload to SDS again.`,
+            });
           }
         } else if (opts?.selectAll !== false) {
-          // Default: pre-check all so SDS EDI download works without an extra Select-all click.
+          // Default: pre-check all blank rows so SDS EDI download works without an extra Select-all click.
           setSelectedUnsubmittedPkIds(new Set(entries.map((row) => row.caspioClaimPkId)));
+          // Resubmit stays unchecked so staff pick Shannon / Perez claims one at a time.
+          setSelectedSdsResubmitPkIds(new Set());
         } else {
           setSelectedUnsubmittedPkIds(new Set());
+          setSelectedSdsResubmitPkIds(new Set());
         }
         setUnsubmittedSdsOpen(true);
         setSummaryUnsubmittedOpen(true);
@@ -1663,7 +1699,7 @@ export default function KaiserT2038ClaimAuditPage() {
       );
       toast({
         title: 'SDS EDI ready',
-        description: `${body.included || pkIds.length} already-in-Caspio claim(s) — upload in SDS, then mark Claim Submitted below.`,
+        description: `${body.included || pkIds.length} already-in-Caspio claim(s) — upload in SDS, then Update Caspio (Claim Submitted + today’s Claim_Submit_Date_To_MCP).`,
       });
     } catch (err: unknown) {
       toast({
@@ -1676,6 +1712,112 @@ export default function KaiserT2038ClaimAuditPage() {
     }
   }, [auth.currentUser, selectedUnsubmittedPkIds, toast]);
 
+  const downloadSdsResubmitEdi = useCallback(
+    async (pkIdsArg?: string[]) => {
+      const pkIds = (pkIdsArg && pkIdsArg.length ? pkIdsArg : [...selectedSdsResubmitPkIds]).filter(
+        Boolean
+      );
+      if (!pkIds.length) {
+        toast({
+          title: 'Select claims to resubmit',
+          description: 'Check one claim (or a few) from the SDS resubmit list, then download 837P.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      const user = auth.currentUser;
+      if (!user) return;
+      setIsBuildingEdi(true);
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'edi_resubmit', claimPkIds: pkIds }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || !body?.success) {
+          throw new Error(String(body?.error || `HTTP ${response.status}`));
+        }
+        const edi = String(body.edi || '');
+        if (!edi) {
+          throw new Error(String(body.error || body.message || 'EDI builder returned an empty file.'));
+        }
+        const blob = new Blob([edi], { type: 'text/plain;charset=utf-8' });
+        downloadBlobFile(
+          `kaiser-t2038-sds-resubmit-${pkIds.length === 1 ? pkIds[0] : 'batch'}-${new Date()
+            .toISOString()
+            .slice(0, 10)}.edi`,
+          blob
+        );
+        toast({
+          title: 'SDS resubmit EDI ready',
+          description: `${body.included || pkIds.length} claim(s) — upload in SDS. Caspio status stays as-is unless you reopen blank Claim_Status first.`,
+        });
+      } catch (err: unknown) {
+        toast({
+          title: 'SDS resubmit EDI failed',
+          description: String((err as { message?: string })?.message || err),
+          variant: 'destructive',
+        });
+      } finally {
+        setIsBuildingEdi(false);
+      }
+    },
+    [auth.currentUser, selectedSdsResubmitPkIds, toast]
+  );
+
+  const reopenSelectedSdsClaims = useCallback(async () => {
+    const pkIds = [...selectedSdsResubmitPkIds];
+    if (!pkIds.length) {
+      toast({
+        title: 'Nothing selected',
+        description: 'Select the SDS claims that did not submit correctly.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const ok = window.confirm(
+      `Reopen ${pkIds.length} Caspio claim row${pkIds.length === 1 ? '' : 's'} to blank Claim_Status?\n\nUse this when SDS rejected the first upload. After a successful SDS transmit, Update Caspio again.`
+    );
+    if (!ok) return;
+    const user = auth.currentUser;
+    if (!user) return;
+    setIsReopeningSds(true);
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'reopen_sds_unsubmitted', claimPkIds: pkIds }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body?.success) {
+        throw new Error(String(body?.error || body?.message || `HTTP ${response.status}`));
+      }
+      toast({
+        title: 'Claim_Status reopened',
+        description: `${body.updatedCount || pkIds.length} claim(s) are blank again — download SDS EDI, upload, then Update Caspio.`,
+      });
+      await loadUnsubmittedSdsBatch({ selectAll: false });
+      void load('incremental', { silent: true, forceCaspio: true });
+    } catch (err: unknown) {
+      toast({
+        title: 'Could not reopen Claim_Status',
+        description: String((err as { message?: string })?.message || err),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsReopeningSds(false);
+    }
+  }, [auth.currentUser, load, loadUnsubmittedSdsBatch, selectedSdsResubmitPkIds, toast]);
+
   const markSelectedSdsSubmitted = useCallback(async () => {
     const pkIds = [...selectedUnsubmittedPkIds];
     if (!pkIds.length) {
@@ -1686,14 +1828,11 @@ export default function KaiserT2038ClaimAuditPage() {
       });
       return;
     }
-    if (!sdsSubmitDate) {
-      toast({
-        title: 'Submit date required',
-        description: 'Set Claim_Submit_To_MCP date for this SDS batch.',
-        variant: 'destructive',
-      });
-      return;
-    }
+    const submitDate = sdsSubmitDate || new Date().toISOString().slice(0, 10);
+    const ok = window.confirm(
+      `Update ${pkIds.length} Caspio claim row${pkIds.length === 1 ? '' : 's'}?\n\nClaim_Status → Claim Submitted\nClaim_Submit_Date_To_MCP → ${submitDate}`
+    );
+    if (!ok) return;
     const user = auth.currentUser;
     if (!user) return;
     setIsMarkingSdsSubmitted(true);
@@ -1708,7 +1847,7 @@ export default function KaiserT2038ClaimAuditPage() {
         body: JSON.stringify({
           action: 'mark_sds_submitted',
           claimPkIds: pkIds,
-          claimSubmitToMcp: sdsSubmitDate,
+          claimSubmitToMcp: submitDate,
         }),
       });
       const body = await response.json().catch(() => ({}));
@@ -1716,12 +1855,12 @@ export default function KaiserT2038ClaimAuditPage() {
         throw new Error(String(body?.error || body?.message || `HTTP ${response.status}`));
       }
       toast({
-        title: 'Marked Claim Submitted',
-        description: `${body.updatedCount || pkIds.length} claim(s) · Claim_Status = Claim Submitted · Claim_Submit_To_MCP ${body.claimSubmitToMcp || sdsSubmitDate}. Logged for SDS.`,
+        title: 'Caspio updated',
+        description: `${body.updatedCount || pkIds.length} claim(s) · Claim_Status = Claim Submitted · Claim_Submit_Date_To_MCP ${body.claimSubmitToMcp || submitDate}.`,
       });
       setSelectedUnsubmittedPkIds(new Set());
       await loadUnsubmittedSdsBatch();
-      void load('saved', { silent: true });
+      void load('incremental', { silent: true, forceCaspio: true });
     } catch (err: unknown) {
       toast({
         title: 'Could not mark SDS submitted',
@@ -2200,7 +2339,7 @@ export default function KaiserT2038ClaimAuditPage() {
                 size="sm"
                 variant="outline"
                 className="border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100"
-                disabled={unsubmittedSdsLoading || (valueSummary.unsubmittedClaims ?? 0) === 0}
+                disabled={unsubmittedSdsLoading}
                 onClick={() => void loadUnsubmittedSdsBatch()}
               >
                 {unsubmittedSdsLoading ? (
@@ -2212,6 +2351,16 @@ export default function KaiserT2038ClaimAuditPage() {
                 {(valueSummary.unsubmittedClaims ?? 0) > 0
                   ? ` (${valueSummary.unsubmittedClaims})`
                   : ''}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-rose-300 bg-rose-50 text-rose-950 hover:bg-rose-100"
+                disabled={unsubmittedSdsLoading}
+                onClick={() => void loadUnsubmittedSdsBatch({ selectAll: false })}
+              >
+                SDS resubmit
               </Button>
               <span className="self-center text-[11px] text-muted-foreground">
                 Already in Caspio = SDS only (no new insert) · then mark Claim Submitted + date
@@ -2671,7 +2820,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   type="button"
                   size="sm"
                   className="h-7 shrink-0"
-                  disabled={unsubmittedSdsLoading || queueSummary.unsubmittedClaimTotal === 0}
+                  disabled={unsubmittedSdsLoading}
                   onClick={() => void loadUnsubmittedSdsBatch()}
                 >
                   {unsubmittedSdsLoading ? (
@@ -2680,6 +2829,16 @@ export default function KaiserT2038ClaimAuditPage() {
                     <Download className="mr-1.5 h-3.5 w-3.5" />
                   )}
                   SDS batch
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0"
+                  disabled={unsubmittedSdsLoading}
+                  onClick={() => void loadUnsubmittedSdsBatch({ selectAll: false })}
+                >
+                  SDS resubmit
                 </Button>
               </div>
               {summaryUnsubmittedOpen ? (
@@ -2720,8 +2879,8 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="space-y-3 border-t border-amber-200 bg-white px-3 py-3">
                   <p className="text-xs text-amber-950">
                     These rows are already in Caspio with blank Claim_Status. Build SDS 837P only — do
-                    not insert again. After portal transmit, set Claim_Status to Claim Submitted and
-                    Claim_Submit_To_MCP to the batch date (logged).
+                    not insert again. After portal transmit, Update Caspio: Claim_Status = Claim
+                    Submitted and Claim_Submit_Date_To_MCP = today (logged).
                   </p>
                   <div className="flex flex-wrap items-end gap-2">
                     <Button
@@ -2760,7 +2919,7 @@ export default function KaiserT2038ClaimAuditPage() {
                       SDS EDI ({selectedUnsubmittedPkIds.size})
                     </Button>
                     <label className="flex flex-col gap-1 text-xs">
-                      <span className="text-muted-foreground">Claim_Submit_To_MCP</span>
+                      <span className="text-muted-foreground">Claim_Submit_Date_To_MCP</span>
                       <Input
                         type="date"
                         className="h-8 w-[11rem] bg-white"
@@ -2772,17 +2931,13 @@ export default function KaiserT2038ClaimAuditPage() {
                       type="button"
                       size="sm"
                       variant="secondary"
-                      disabled={
-                        isMarkingSdsSubmitted ||
-                        selectedUnsubmittedPkIds.size === 0 ||
-                        !sdsSubmitDate
-                      }
+                      disabled={isMarkingSdsSubmitted || selectedUnsubmittedPkIds.size === 0}
                       onClick={() => void markSelectedSdsSubmitted()}
                     >
                       {isMarkingSdsSubmitted ? (
                         <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                       ) : null}
-                      Mark Claim Submitted ({selectedUnsubmittedPkIds.size})
+                      Update Caspio · Claim Submitted ({selectedUnsubmittedPkIds.size})
                     </Button>
                     <Button
                       type="button"
@@ -2841,11 +2996,195 @@ export default function KaiserT2038ClaimAuditPage() {
                                     .join(' · ')}
                                 </div>
                               </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 shrink-0"
+                                disabled={isBuildingEdi}
+                                onClick={() => {
+                                  setSelectedUnsubmittedPkIds(new Set([row.caspioClaimPkId]));
+                                  void (async () => {
+                                    const user = auth.currentUser;
+                                    if (!user) return;
+                                    setIsBuildingEdi(true);
+                                    try {
+                                      const idToken = await user.getIdToken();
+                                      const response = await fetch(
+                                        '/api/admin/kaiser-t2038-claim-submit',
+                                        {
+                                          method: 'POST',
+                                          headers: {
+                                            Authorization: `Bearer ${idToken}`,
+                                            'Content-Type': 'application/json',
+                                          },
+                                          body: JSON.stringify({
+                                            action: 'edi_unsubmitted',
+                                            claimPkIds: [row.caspioClaimPkId],
+                                          }),
+                                        }
+                                      );
+                                      const body = await response.json().catch(() => ({}));
+                                      if (!response.ok || !body?.success) {
+                                        throw new Error(String(body?.error || `HTTP ${response.status}`));
+                                      }
+                                      const edi = String(body.edi || '');
+                                      if (!edi) {
+                                        throw new Error(
+                                          String(body.error || 'EDI builder returned an empty file.')
+                                        );
+                                      }
+                                      downloadBlobFile(
+                                        `kaiser-t2038-sds-${row.caspioClaimPkId}-${new Date()
+                                          .toISOString()
+                                          .slice(0, 10)}.edi`,
+                                        new Blob([edi], { type: 'text/plain;charset=utf-8' })
+                                      );
+                                    } catch (err: unknown) {
+                                      toast({
+                                        title: 'SDS EDI failed',
+                                        description: String(
+                                          (err as { message?: string })?.message || err
+                                        ),
+                                        variant: 'destructive',
+                                      });
+                                    } finally {
+                                      setIsBuildingEdi(false);
+                                    }
+                                  })();
+                                }}
+                              >
+                                SDS EDI
+                              </Button>
                             </li>
                           );
                         })}
                       </ul>
                     )}
+                  </div>
+
+                  <div className="space-y-2 rounded border border-rose-200 bg-rose-50/40 px-3 py-3">
+                    <p className="text-xs text-rose-950">
+                      SDS resubmit — claims this tool already marked Claim Submitted (last 30 days).
+                      If SDS rejected Shannon / Perez, check one claim at a time, download 837P, and
+                      upload again. Reopen Claim_Status only when the first SDS upload did not stick.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!sdsResubmitRows.length}
+                        onClick={() =>
+                          setSelectedSdsResubmitPkIds(
+                            new Set(sdsResubmitRows.map((row) => row.caspioClaimPkId))
+                          )
+                        }
+                      >
+                        Select all ({sdsResubmitRows.length})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={selectedSdsResubmitPkIds.size === 0}
+                        onClick={() => setSelectedSdsResubmitPkIds(new Set())}
+                      >
+                        Clear
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBuildingEdi || selectedSdsResubmitPkIds.size === 0}
+                        onClick={() => void downloadSdsResubmitEdi()}
+                      >
+                        {isBuildingEdi ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        SDS EDI ({selectedSdsResubmitPkIds.size})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={isReopeningSds || selectedSdsResubmitPkIds.size === 0}
+                        onClick={() => void reopenSelectedSdsClaims()}
+                      >
+                        {isReopeningSds ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        Reopen blank Claim_Status ({selectedSdsResubmitPkIds.size})
+                      </Button>
+                    </div>
+                    <div className="max-h-72 overflow-auto rounded border bg-white">
+                      {unsubmittedSdsLoading ? (
+                        <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+                          <Loader2 className="h-4 w-4 animate-spin" /> Loading SDS resubmit claims…
+                        </div>
+                      ) : sdsResubmitRows.length === 0 ? (
+                        <p className="px-3 py-6 text-sm text-muted-foreground">
+                          No recent SDS-marked claims to resubmit.
+                        </p>
+                      ) : (
+                        <ul className="divide-y text-xs">
+                          {sdsResubmitRows.map((row) => {
+                            const selected = selectedSdsResubmitPkIds.has(row.caspioClaimPkId);
+                            return (
+                              <li
+                                key={`resubmit-${row.caspioClaimPkId}`}
+                                className="flex items-start gap-2 px-3 py-2"
+                              >
+                                <Checkbox
+                                  checked={selected}
+                                  onCheckedChange={(value) => {
+                                    setSelectedSdsResubmitPkIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (value === true) next.add(row.caspioClaimPkId);
+                                      else next.delete(row.caspioClaimPkId);
+                                      return next;
+                                    });
+                                  }}
+                                  className="mt-0.5"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-medium text-slate-900">
+                                    {row.memberName || row.clientId2} ·{' '}
+                                    {row.monthLabel || row.monthKey || '—'}
+                                  </div>
+                                  <div className="text-muted-foreground">
+                                    {[
+                                      row.clientId2,
+                                      row.caspioDateOfService
+                                        ? `DOS ${row.caspioDateOfService}`
+                                        : '',
+                                      `PK ${row.caspioClaimPkId}`,
+                                      row.claimStatus || 'Claim Submitted',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 shrink-0"
+                                  disabled={isBuildingEdi}
+                                  onClick={() => {
+                                    setSelectedSdsResubmitPkIds(new Set([row.caspioClaimPkId]));
+                                    void downloadSdsResubmitEdi([row.caspioClaimPkId]);
+                                  }}
+                                >
+                                  SDS EDI
+                                </Button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : null}
@@ -3804,7 +4143,7 @@ export default function KaiserT2038ClaimAuditPage() {
                         New claimable months: Preview / Push inserts into Caspio (blank Claim_Status). Already
                         inputted blank-status rows: use{' '}
                         <span className="font-medium">Already inputted → SDS batch</span> (837P only — no re-insert),
-                        then mark Claim Submitted + Claim_Submit_To_MCP. Push stays locked after insert unless staff
+                        then Update Caspio · Claim Submitted + Claim_Submit_Date_To_MCP (today). Push stays locked after insert unless staff
                         override. Rate ${T2038_CLAIM_AUDIT_RATE_USD}/claim.
                         {noWorkMonths.length > 0
                           ? ` · ${noWorkMonths.length} month${

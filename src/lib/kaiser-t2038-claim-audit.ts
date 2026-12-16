@@ -25,13 +25,36 @@ export const KAISER_T2038_SDS_SUBMIT_LOG_COLLECTION = 'kaiser_t2038_sds_submit_l
 /** Caspio Claim_Status after SDS / clearinghouse transmit. */
 export const CASPIO_CLAIM_STATUS_SUBMITTED = 'Claim Submitted';
 
+/**
+ * Live CalAIM_Claim_Submit_T2038 submit-date column. Staff/Caspio UI uses
+ * Claim_Submit_Date_To_MCP; older notes used Claim_Submit_To_MCP.
+ */
+export const CASPIO_CLAIM_SUBMIT_DATE_FIELDS = [
+  'Claim_Submit_Date_To_MCP',
+  'Claim_Submit_To_MCP',
+] as const;
+
+export function pickCaspioClaimSubmitDateField(
+  record?: Record<string, unknown> | null
+): string {
+  if (record) {
+    for (const field of CASPIO_CLAIM_SUBMIT_DATE_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(record, field)) return field;
+    }
+    const fuzzy = Object.keys(record).find((key) => /submit.*mcp/i.test(key));
+    if (fuzzy) return fuzzy;
+  }
+  return CASPIO_CLAIM_SUBMIT_DATE_FIELDS[0];
+}
+
 export type ClaimAuditActivityAction =
   | 'marked_claimable'
   | 'marked_no_claim'
   | 'cleared'
   | 'claim_pushed'
   | 'claim_repush_override'
-  | 'sds_submitted';
+  | 'sds_submitted'
+  | 'sds_reopened';
 
 export type ClaimAuditActivityEntry = {
   id: string;
@@ -1632,6 +1655,7 @@ export function compactClaimRecordForStorage(row: Record<string, unknown>): Reco
     'Client_First',
     'Client_Last',
     'Claim_Status',
+    'Claim_Submit_Date_To_MCP',
     'Claim_Submit_To_MCP',
     'MCP',
     'MCP_CIN',

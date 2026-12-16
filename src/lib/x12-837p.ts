@@ -3,6 +3,7 @@
  */
 import type { Edi270Settings } from '@/lib/x12-270';
 import { missingEdiSettings, payerIdForMember } from '@/lib/x12-270';
+import { sdsBillingZip } from '@/lib/t2038-claims';
 
 export type X12_837P_ClaimInput = {
   /** Patient control / claim ID (CLM01) — Client_ID2 + DOS. */
@@ -74,7 +75,7 @@ export function missing837Settings(edi: Edi270Settings, billing: X12_837P_Billin
   if (!billing.billAddress.trim()) missing.push('Billing address');
   if (!billing.billCity.trim()) missing.push('Billing city');
   if (!/^[A-Z]{2}$/i.test(billing.billState.trim())) missing.push('Billing state');
-  if (!billing.billZip.trim()) missing.push('Billing ZIP');
+  if (!/^\d{9}$/.test(sdsBillingZip(billing.billZip))) missing.push('Billing ZIP (9 digits)');
   if (!billing.billTaxonomy.trim()) missing.push('Billing taxonomy');
   if (!/^\d{10}$/.test(billing.billNpi.trim())) missing.push('Billing NPI (10 digits)');
   if (!/^\d{9}$/.test(billing.billTaxId.trim().replace(/\D/g, ''))) missing.push('Billing tax ID (9 digits)');
@@ -194,7 +195,7 @@ export function build837P(
   const billAddress = clean(billing.billAddress, 55);
   const billCity = clean(billing.billCity, 30);
   const billState = clean(billing.billState, 2);
-  const billZip = billing.billZip.replace(/\D/g, '').slice(0, 9);
+  const billZip = sdsBillingZip(billing.billZip);
   const taxonomy = clean(billing.billTaxonomy, 50);
 
   for (const [payerId, payerClaims] of byPayer) {

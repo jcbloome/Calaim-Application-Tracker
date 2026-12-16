@@ -15,6 +15,8 @@ import {
   appendClaimPushedLog,
   appendClaimSdsSubmitLog,
   CASPIO_CLAIM_STATUS_SUBMITTED,
+  CASPIO_CLAIM_SUBMIT_DATE_FIELDS,
+  pickCaspioClaimSubmitDateField,
   collectServiceDatesFromClaimRow,
   compactClaimRecordForStorage,
   DEFAULT_NOTES_CLAIMABLE_REASON,
@@ -682,17 +684,273 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
   return out;
 }
 
-async function updateCaspioClaimSubmitted(
+function parseClaimPkIds(body: Record<string, unknown>): string[] {
+  return Array.isArray(body.claimPkIds)
+    ? (body.claimPkIds as unknown[]).map((value) => String(value || '').trim()).filter(Boolean)
+    : [];
+}
+
+function claimRowFromLiveCaspio(
+  live: Record<string, unknown>,
+  fallback?: Partial<UnsubmittedClaimRow>
+): UnsubmittedClaimRow {
+  const pkId = String(live.PK_ID || fallback?.caspioClaimPkId || '').trim();
+  const clientId2 = String(
+    live.Client_ID2 || live.client_ID2 || fallback?.clientId2 || ''
+  ).trim();
+  const first = String(live.Client_First || '').trim();
+  const last = String(live.Client_Last || '').trim();
+  const memberName =
+    [last, first].filter(Boolean).join(', ') || fallback?.memberName || clientId2 || pkId;
+  const dates = collectServiceDatesFromClaimRow(live);
+  const dosDate = dates[0] || parseClaimServiceDate(live.Date_of_Service);
+  const caspioDateOfService = dosDate
+    ? formatUsDate(dosDate)
+    : String(fallback?.caspioDateOfService || '').trim();
+  const monthKey = dosDate ? monthKeyFromDate(dosDate) : String(fallback?.monthKey || '').trim();
+  return {
+    id: pkId,
+    caspioClaimPkId: pkId,
+    clientId2,
+    memberName,
+    monthKey,
+    monthLabel: monthKey ? formatMonthLabel(monthKey) : '',
+    caspioDateOfService,
+    claimStatus: String(live.Claim_Status || fallback?.claimStatus || '').trim(),
+  };
+}
+
+/**
+ * SDS 837P from already-in-Caspio rows (blank or resubmit). Never inserts a new claim.
+ */
+function buildSdsEdiFromClaimRows(
+  selected: UnsubmittedClaimRow[],
+  byId: Map<string, Record<string, unknown>>,
+  submitter: ClaimSubmitSubmitter,
+  settings: typeof DEFAULT_T2038_CLAIM_SETTINGS,
+  edi: Edi270Settings
+) {
+  const selectedWithMonth = selected.map((row) => {
+    let monthKey = String(row.monthKey || '').trim();
+    if (!monthKey && row.caspioDateOfService) {
+      const dos = parseClaimServiceDate(row.caspioDateOfService);
+      if (dos) monthKey = monthKeyFromDate(dos);
+    }
+    return { ...row, monthKey };
+  });
+  const claimTargets: ClaimTarget[] = [];
+  const skippedPrep: Array<{ id: string; memberName: string; reason: string }> = [];
+  for (const row of selectedWithMonth) {
+    if (!row.clientId2) {
+      skippedPrep.push({
+        id: row.caspioClaimPkId,
+        memberName: row.memberName || row.caspioClaimPkId,
+        reason: 'Missing Client_ID2 on claim row',
+      });
+      continue;
+    }
+    if (!row.monthKey) {
+      skippedPrep.push({
+        id: row.caspioClaimPkId,
+        memberName: row.memberName || row.clientId2,
+        reason: `Missing Date_of_Service (PK ${row.caspioClaimPkId})`,
+      });
+      continue;
+    }
+    claimTargets.push({ clientId2: row.clientId2, monthKey: row.monthKey });
+  }
+  const rebuilt = buildPreviewsForTargets(
+    claimTargets,
+    byId,
+    submitter,
+    settings,
+    new Map<string, Date>()
+  );
+  const dosByKey = new Map(
+    selectedWithMonth.map((row) => [`${row.clientId2}__${row.monthKey}`, row.caspioDateOfService])
+  );
+  const ediPreviews: ConnectionsT2038ClaimPreview[] = [];
+  const seenPreview = new Set<string>();
+  for (const preview of rebuilt.previews) {
+    const key = `${preview.clientId2}__${preview.monthKey}`;
+    const storedDos = dosByKey.get(key);
+    const dateOfService = storedDos || preview.dateOfService;
+    if (!dateOfService) {
+      skippedPrep.push({
+        id: preview.id,
+        memberName: preview.memberName,
+        reason: 'No Date_of_Service for SDS line',
+      });
+      continue;
+    }
+    seenPreview.add(key);
+    ediPreviews.push({
+      ...preview,
+      dateOfService,
+      caspioBody: { ...preview.caspioBody, Date_of_Service: dateOfService },
+      blockers: [],
+    });
+  }
+  for (const row of selectedWithMonth) {
+    const key = `${row.clientId2}__${row.monthKey}`;
+    if (!row.clientId2 || !row.monthKey || seenPreview.has(key)) continue;
+    if (!row.caspioDateOfService) continue;
+    const raw = byId.get(row.clientId2) || byId.get(normalizeClientId2(row.clientId2)) || null;
+    if (!raw) {
+      skippedPrep.push({
+        id: row.caspioClaimPkId,
+        memberName: row.memberName || row.clientId2,
+        reason: `Member Client_ID2 ${row.clientId2} not found for SDS EDI`,
+      });
+      continue;
+    }
+    const fallback = buildConnectionsT2038ClaimPreview({
+      rawMember: raw,
+      monthKey: row.monthKey,
+      submitter,
+      settings,
+      lastDateOfService: null,
+    });
+    ediPreviews.push({
+      ...fallback,
+      dateOfService: row.caspioDateOfService,
+      caspioBody: { ...fallback.caspioBody, Date_of_Service: row.caspioDateOfService },
+      blockers: [],
+    });
+  }
+  const ediBundle = buildEdiForConnectionsClaimPreviews(ediPreviews, byId, edi, settings);
+  return {
+    selectedWithMonth,
+    ediBundle,
+    skipped: [...skippedPrep, ...(ediBundle.skipped || [])],
+  };
+}
+
+/** Recent SDS-marked Kaiser claims that staff can re-download individually. */
+async function loadSdsResubmitInventory(adminDb: any): Promise<
+  Array<UnsubmittedClaimRow & { claimSubmitToMcp: string; submittedAt: string }>
+> {
+  const snap = await adminDb.collection(KAISER_T2038_SDS_SUBMIT_LOG_COLLECTION).limit(2000).get();
+  const latestByPk = new Map<
+    string,
+    {
+      clientId2: string;
+      memberName: string;
+      monthKey: string;
+      caspioDateOfService: string;
+      claimSubmitToMcp: string;
+      submittedAt: string;
+    }
+  >();
+  const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  snap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
+    const data = doc.data() || {};
+    const pkId = String(data.caspioClaimPkId || '').trim();
+    if (!pkId) return;
+    const submittedAt = String(data.submittedAt || '').trim();
+    const submittedMs = submittedAt ? Date.parse(submittedAt) : 0;
+    if (submittedMs && submittedMs < cutoffMs) return;
+    const prev = latestByPk.get(pkId);
+    if (prev && String(prev.submittedAt).localeCompare(submittedAt) >= 0) return;
+    latestByPk.set(pkId, {
+      clientId2: String(data.clientId2 || '').trim(),
+      memberName: String(data.memberName || '').trim(),
+      monthKey: String(data.monthKey || '').trim(),
+      caspioDateOfService: String(data.caspioDateOfService || '').trim(),
+      claimSubmitToMcp: String(data.claimSubmitToMcp || '').trim(),
+      submittedAt,
+    });
+  });
+  const pkIds = [...latestByPk.keys()];
+  const liveByPk = new Map<string, Record<string, unknown>>();
+  try {
+    const credentials = getCaspioCredentialsFromEnv();
+    const liveRows = await fetchCaspioClaimsByPks(credentials, pkIds);
+    for (const row of liveRows) {
+      const pk = String(row.PK_ID || '').trim();
+      if (pk) liveByPk.set(pk, row);
+    }
+  } catch (err) {
+    console.warn('[kaiser-t2038-claim-submit] SDS resubmit live Caspio read failed', err);
+  }
+  const memberCache = await loadMemberCacheLiteByClientId2(
+    adminDb,
+    [...latestByPk.values()].map((row) => row.clientId2)
+  );
+  const out: Array<UnsubmittedClaimRow & { claimSubmitToMcp: string; submittedAt: string }> = [];
+  for (const [pkId, log] of latestByPk) {
+    const live = liveByPk.get(pkId);
+    const record = live || {
+      PK_ID: pkId,
+      Client_ID2: log.clientId2,
+      Date_of_Service: log.caspioDateOfService,
+      Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
+    };
+    const clientId2 = String(record.Client_ID2 || log.clientId2 || '').trim();
+    const clientKey = normalizeClientId2Key(clientId2) || clientId2;
+    const memberLite = clientKey ? memberCache.get(clientKey) : undefined;
+    if (
+      !isKaiserT2038ClaimRecord(record, {
+        memberMco: memberLite?.mco,
+        allowUnknown: true,
+      })
+    ) {
+      continue;
+    }
+    const row = claimRowFromLiveCaspio(record, {
+      caspioClaimPkId: pkId,
+      clientId2,
+      memberName: log.memberName,
+      monthKey: log.monthKey,
+      caspioDateOfService: log.caspioDateOfService,
+    });
+    if (memberLite && (!row.memberName || row.memberName === clientId2)) {
+      row.memberName = [memberLite.lastName, memberLite.firstName].filter(Boolean).join(', ') || row.memberName;
+    }
+    out.push({
+      ...row,
+      claimSubmitToMcp:
+        String(
+          live?.Claim_Submit_Date_To_MCP || live?.Claim_Submit_To_MCP || log.claimSubmitToMcp || ''
+        ).trim() || log.claimSubmitToMcp,
+      submittedAt: log.submittedAt,
+    });
+  }
+  out.sort((a, b) => {
+    const byTime = String(b.submittedAt).localeCompare(String(a.submittedAt));
+    if (byTime) return byTime;
+    const byName = a.memberName.localeCompare(b.memberName, undefined, { sensitivity: 'base' });
+    if (byName) return byName;
+    return String(a.caspioDateOfService).localeCompare(String(b.caspioDateOfService));
+  });
+  return out;
+}
+
+async function fetchCaspioClaimByPk(
+  credentials: ReturnType<typeof getCaspioCredentialsFromEnv>,
+  token: string,
+  pkId: string
+): Promise<Record<string, unknown> | null> {
+  const params = new URLSearchParams();
+  params.set('q.where', `PK_ID=${pkId}`);
+  params.set('q.limit', '1');
+  const url = `${credentials.baseUrl}/integrations/rest/v3/tables/${CONNECTIONS_CLAIM_SUBMIT_TABLE}/records?${params.toString()}`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    cache: 'no-store',
+  });
+  if (!response.ok) return null;
+  const json = (await response.json().catch(() => ({}))) as { Result?: Array<Record<string, unknown>> };
+  return Array.isArray(json.Result) && json.Result[0] ? json.Result[0] : null;
+}
+
+async function putCaspioClaimFields(
   credentials: ReturnType<typeof getCaspioCredentialsFromEnv>,
   token: string,
   pkId: string,
-  submitDateUs: string
+  payload: Record<string, string>
 ) {
   const url = `${credentials.baseUrl}/integrations/rest/v3/tables/${CONNECTIONS_CLAIM_SUBMIT_TABLE}/records?q.where=${encodeURIComponent(`PK_ID=${pkId}`)}`;
-  const payload = {
-    Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
-    Claim_Submit_To_MCP: submitDateUs,
-  };
   const response = await fetch(url, {
     method: 'PUT',
     headers: {
@@ -702,12 +960,49 @@ async function updateCaspioClaimSubmitted(
     body: JSON.stringify(payload),
   });
   const text = await response.text().catch(() => '');
-  if (!response.ok) {
-    throw new Error(
-      `Caspio update failed for PK_ID ${pkId} (HTTP ${response.status}): ${text.slice(0, 220) || response.statusText}`
-    );
+  return { ok: response.ok, status: response.status, text };
+}
+
+async function updateCaspioClaimSubmitted(
+  credentials: ReturnType<typeof getCaspioCredentialsFromEnv>,
+  token: string,
+  pkId: string,
+  submitDateUs: string
+) {
+  const live = await fetchCaspioClaimByPk(credentials, token, pkId);
+  const preferred = pickCaspioClaimSubmitDateField(live);
+  const dateFields = [
+    preferred,
+    ...CASPIO_CLAIM_SUBMIT_DATE_FIELDS.filter((field) => field !== preferred),
+  ];
+  let lastError = '';
+  let usedField = preferred;
+  for (const dateField of dateFields) {
+    const payload = {
+      Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
+      [dateField]: submitDateUs,
+    };
+    const result = await putCaspioClaimFields(credentials, token, pkId, payload);
+    if (result.ok) {
+      usedField = dateField;
+      const verified = await fetchCaspioClaimByPk(credentials, token, pkId);
+      const status = String(verified?.Claim_Status || '').trim();
+      if (status && status !== CASPIO_CLAIM_STATUS_SUBMITTED) {
+        throw new Error(
+          `Caspio PK_ID ${pkId} Claim_Status is "${status}" after update (expected ${CASPIO_CLAIM_STATUS_SUBMITTED}).`
+        );
+      }
+      return { payload, dateField: usedField };
+    }
+    lastError = `Caspio update failed for PK_ID ${pkId} (HTTP ${result.status}): ${
+      result.text.slice(0, 220) || 'update rejected'
+    }`;
+    // Unknown column — try the other submit-date field name.
+    if (!/FieldNotFound|not found|does not exist/i.test(result.text)) {
+      throw new Error(lastError);
+    }
   }
-  return payload;
+  throw new Error(lastError || `Caspio update failed for PK_ID ${pkId}`);
 }
 
 async function insertCaspioClaim(
@@ -772,7 +1067,10 @@ export async function POST(request: NextRequest) {
       action !== 'list_unsubmitted' &&
       action !== 'edi_unsubmitted' &&
       action !== 'mark_sds_submitted' &&
-      action !== 'list_sds_submitted'
+      action !== 'list_sds_submitted' &&
+      action !== 'list_sds_resubmit' &&
+      action !== 'edi_resubmit' &&
+      action !== 'reopen_sds_unsubmitted'
     ) {
       return NextResponse.json(
         { success: false, error: 'Provide targets: [{ clientId2, monthKey }].' },
@@ -790,6 +1088,17 @@ export async function POST(request: NextRequest) {
         entries,
         message:
           'Already in Caspio with blank Claim_Status — do not insert again. Select for SDS EDI, then mark Claim Submitted after transmit.',
+      });
+    }
+
+    if (action === 'list_sds_resubmit') {
+      const entries = await loadSdsResubmitInventory(adminDb);
+      return NextResponse.json({
+        success: true,
+        action: 'list_sds_resubmit',
+        entries,
+        message:
+          'Recent SDS-marked Kaiser claims. Select one or more to re-download 837P. Reopen Claim_Status if SDS rejected the first upload.',
       });
     }
 
@@ -1250,11 +1559,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'edi_unsubmitted') {
       // Already in Caspio (blank Claim_Status) — SDS only, never insert a new claim row.
-      const pkIds = Array.isArray(body.claimPkIds)
-        ? (body.claimPkIds as unknown[])
-            .map((value) => String(value || '').trim())
-            .filter(Boolean)
-        : [];
+      const pkIds = parseClaimPkIds(body);
       const inventory = await loadUnsubmittedClaimInventory(adminDb);
       const selected = pkIds.length
         ? inventory.filter((row) => pkIds.includes(row.caspioClaimPkId))
@@ -1268,111 +1573,16 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      // Derive monthKey from stored DOS when inventory rows lack it (otherwise they vanish from EDI).
-      const selectedWithMonth = selected.map((row) => {
-        let monthKey = String(row.monthKey || '').trim();
-        if (!monthKey && row.caspioDateOfService) {
-          const dos = parseClaimServiceDate(row.caspioDateOfService);
-          if (dos) monthKey = monthKeyFromDate(dos);
-        }
-        return { ...row, monthKey };
-      });
-      const claimTargets: ClaimTarget[] = [];
-      const skippedPrep: Array<{ id: string; memberName: string; reason: string }> = [];
-      for (const row of selectedWithMonth) {
-        if (!row.clientId2) {
-          skippedPrep.push({
-            id: row.caspioClaimPkId,
-            memberName: row.memberName || row.caspioClaimPkId,
-            reason: 'Missing Client_ID2 on blank Claim_Status row',
-          });
-          continue;
-        }
-        if (!row.monthKey) {
-          skippedPrep.push({
-            id: row.caspioClaimPkId,
-            memberName: row.memberName || row.clientId2,
-            reason: `Missing Date_of_Service (PK ${row.caspioClaimPkId})`,
-          });
-          continue;
-        }
-        claimTargets.push({ clientId2: row.clientId2, monthKey: row.monthKey });
-      }
-      // Already-in-Caspio SDS: do not re-apply 30-day last-DOS push spacing when rebuilding
-      // identity fields — inventory DOS is authoritative.
-      const rebuilt = buildPreviewsForTargets(
-        claimTargets,
-        byId,
-        submitter,
-        settings,
-        new Map<string, Date>()
-      );
-      const dosByKey = new Map(
-        selectedWithMonth.map((row) => [`${row.clientId2}__${row.monthKey}`, row.caspioDateOfService])
-      );
-      const ediPreviews: ConnectionsT2038ClaimPreview[] = [];
-      const seenPreview = new Set<string>();
-      for (const preview of rebuilt.previews) {
-        const key = `${preview.clientId2}__${preview.monthKey}`;
-        const storedDos = dosByKey.get(key);
-        const dateOfService = storedDos || preview.dateOfService;
-        if (!dateOfService) {
-          skippedPrep.push({
-            id: preview.id,
-            memberName: preview.memberName,
-            reason: 'No Date_of_Service for SDS line',
-          });
-          continue;
-        }
-        seenPreview.add(key);
-        // Already in Caspio — use inventory DOS; clear push-time blockers (future/30d) for SDS rebuild.
-        ediPreviews.push({
-          ...preview,
-          dateOfService,
-          caspioBody: { ...preview.caspioBody, Date_of_Service: dateOfService },
-          blockers: [],
-        });
-      }
-      // If rebuild skipped a selected row (member miss), still attempt with inventory DOS alone.
-      for (const row of selectedWithMonth) {
-        const key = `${row.clientId2}__${row.monthKey}`;
-        if (!row.clientId2 || !row.monthKey || seenPreview.has(key)) continue;
-        if (!row.caspioDateOfService) continue;
-        const raw =
-          byId.get(row.clientId2) || byId.get(normalizeClientId2(row.clientId2)) || null;
-        if (!raw) {
-          skippedPrep.push({
-            id: row.caspioClaimPkId,
-            memberName: row.memberName || row.clientId2,
-            reason: `Member Client_ID2 ${row.clientId2} not found for SDS EDI`,
-          });
-          continue;
-        }
-        const fallback = buildConnectionsT2038ClaimPreview({
-          rawMember: raw,
-          monthKey: row.monthKey,
-          submitter,
-          settings,
-          lastDateOfService: null,
-        });
-        ediPreviews.push({
-          ...fallback,
-          dateOfService: row.caspioDateOfService,
-          caspioBody: { ...fallback.caspioBody, Date_of_Service: row.caspioDateOfService },
-          blockers: [],
-        });
-      }
-      const ediBundle = buildEdiForConnectionsClaimPreviews(ediPreviews, byId, edi, settings);
-      const skipped = [...skippedPrep, ...(ediBundle.skipped || [])];
-      if (!ediBundle.edi) {
+      const built = buildSdsEdiFromClaimRows(selected, byId, submitter, settings, edi);
+      if (!built.ediBundle.edi) {
         return NextResponse.json(
           {
             success: false,
             action: 'edi_unsubmitted',
             error:
-              skipped[0]?.reason ||
+              built.skipped[0]?.reason ||
               'EDI builder returned an empty file for the selected blank Claim_Status claims.',
-            skipped,
+            skipped: built.skipped,
             selectedCount: selected.length,
             included: 0,
           },
@@ -1382,12 +1592,83 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         action: 'edi_unsubmitted',
-        edi: ediBundle.edi,
-        included: ediBundle.included,
-        skipped,
+        edi: built.ediBundle.edi,
+        included: built.ediBundle.included,
+        skipped: built.skipped,
         selectedCount: selected.length,
         message:
           'SDS 837P for claims already in Caspio (blank Claim_Status). After portal transmit, mark Claim Submitted.',
+      });
+    }
+
+    if (action === 'edi_resubmit') {
+      // Re-download SDS 837P for claims already marked submitted (e.g. SDS rejected Shannon / Perez).
+      const pkIds = parseClaimPkIds(body);
+      if (!pkIds.length) {
+        return NextResponse.json(
+          { success: false, error: 'Select one or more SDS claim PK_IDs to re-download.' },
+          { status: 400 }
+        );
+      }
+      const inventory = await loadSdsResubmitInventory(adminDb);
+      const byPk = new Map(inventory.map((row) => [row.caspioClaimPkId, row]));
+      const missing = pkIds.filter((pkId) => !byPk.has(pkId));
+      const selected: UnsubmittedClaimRow[] = [];
+      if (missing.length) {
+        const liveRows = await fetchCaspioClaimsByPks(credentials, missing);
+        for (const live of liveRows) {
+          if (
+            !isKaiserT2038ClaimRecord(live, {
+              allowUnknown: true,
+            })
+          ) {
+            continue;
+          }
+          selected.push(claimRowFromLiveCaspio(live));
+        }
+      }
+      for (const pkId of pkIds) {
+        const row = byPk.get(pkId);
+        if (row) selected.push(row);
+      }
+      const unique = new Map(selected.map((row) => [row.caspioClaimPkId, row]));
+      const selectedRows = pkIds
+        .map((pkId) => unique.get(pkId))
+        .filter(Boolean) as UnsubmittedClaimRow[];
+      if (!selectedRows.length) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'No Kaiser SDS claims found for the selected PK_IDs.',
+          },
+          { status: 400 }
+        );
+      }
+      const built = buildSdsEdiFromClaimRows(selectedRows, byId, submitter, settings, edi);
+      if (!built.ediBundle.edi) {
+        return NextResponse.json(
+          {
+            success: false,
+            action: 'edi_resubmit',
+            error:
+              built.skipped[0]?.reason ||
+              'EDI builder returned an empty file for the selected SDS resubmit claims.',
+            skipped: built.skipped,
+            selectedCount: selectedRows.length,
+            included: 0,
+          },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        action: 'edi_resubmit',
+        edi: built.ediBundle.edi,
+        included: built.ediBundle.included,
+        skipped: built.skipped,
+        selectedCount: selectedRows.length,
+        message:
+          'SDS 837P resubmit file. Upload in SDS. Caspio Claim_Status is unchanged unless you reopen the rows first.',
       });
     }
 
@@ -1398,7 +1679,9 @@ export async function POST(request: NextRequest) {
             .filter(Boolean)
         : [];
       const submitDateRaw = String(body.claimSubmitToMcp || body.submitDate || '').trim();
-      const submitParsed = parseDateOnly(submitDateRaw) || parseDateOnly(new Date().toLocaleDateString('en-US'));
+      // Default to today when staff omit the date after SDS upload.
+      const submitParsed =
+        parseDateOnly(submitDateRaw) || parseDateOnly(new Date().toLocaleDateString('en-US'));
       if (!pkIds.length) {
         return NextResponse.json(
           { success: false, error: 'Provide claimPkIds for claims transmitted to SDS.' },
@@ -1429,7 +1712,7 @@ export async function POST(request: NextRequest) {
       for (const pkId of pkIds) {
         const meta = byPk.get(pkId);
         try {
-          await updateCaspioClaimSubmitted(credentials, token, pkId, submitDateUs);
+          const updated = await updateCaspioClaimSubmitted(credentials, token, pkId, submitDateUs);
           // Update Firestore claim inventory so audit queues drop the blank-status row.
           const claimSnap = await adminDb
             .collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION)
@@ -1446,6 +1729,8 @@ export async function POST(request: NextRequest) {
                 ? { ...(data.record as Record<string, unknown>) }
                 : { ...data };
             record.Claim_Status = CASPIO_CLAIM_STATUS_SUBMITTED;
+            record[updated.dateField] = submitDateUs;
+            record.Claim_Submit_Date_To_MCP = submitDateUs;
             record.Claim_Submit_To_MCP = submitDateUs;
             record.PK_ID = record.PK_ID || pkId;
             const compact = compactClaimRecordForStorage(record);
@@ -1482,7 +1767,7 @@ export async function POST(request: NextRequest) {
               monthKey,
               memberName: meta?.memberName || '',
               action: 'sds_submitted',
-              summary: `SDS submitted · Claim_Status ${CASPIO_CLAIM_STATUS_SUBMITTED} · Claim_Submit_To_MCP ${submitDateUs}${
+              summary: `SDS submitted · Claim_Status ${CASPIO_CLAIM_STATUS_SUBMITTED} · Claim_Submit_Date_To_MCP ${submitDateUs}${
                 dos ? ` · DOS ${dos}` : ''
               } · PK_ID ${pkId}`,
               actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
@@ -1522,8 +1807,131 @@ export async function POST(request: NextRequest) {
         results,
         message:
           failCount === 0
-            ? `Marked ${okCount} claim(s) Claim Submitted · Claim_Submit_To_MCP ${submitDateUs}`
+            ? `Marked ${okCount} claim(s) Claim Submitted · Claim_Submit_Date_To_MCP ${submitDateUs}`
             : `Updated ${okCount}, failed ${failCount}`,
+        error:
+          failCount > 0
+            ? results
+                .filter((row) => !row.ok)
+                .map((row) => row.error || row.pkId)
+                .join(' · ')
+            : undefined,
+      });
+    }
+
+    if (action === 'reopen_sds_unsubmitted') {
+      const pkIds = parseClaimPkIds(body);
+      if (!pkIds.length) {
+        return NextResponse.json(
+          { success: false, error: 'Provide claimPkIds to reopen as blank Claim_Status.' },
+          { status: 400 }
+        );
+      }
+      const token = await getCaspioToken(credentials);
+      const reopenedAt = new Date().toISOString();
+      const results: Array<{ pkId: string; ok: boolean; error?: string; clientId2?: string }> = [];
+      for (const pkId of pkIds) {
+        try {
+          const live = await fetchCaspioClaimByPk(credentials, token, pkId);
+          if (!live) throw new Error(`Caspio PK_ID ${pkId} not found.`);
+          if (
+            !isKaiserT2038ClaimRecord(live, {
+              allowUnknown: true,
+            })
+          ) {
+            throw new Error(`PK_ID ${pkId} is not a Kaiser T2038 claim.`);
+          }
+          const dateField = pickCaspioClaimSubmitDateField(live);
+          const payload: Record<string, string> = { Claim_Status: '' };
+          const put = await putCaspioClaimFields(credentials, token, pkId, payload);
+          if (!put.ok) {
+            throw new Error(
+              `Caspio reopen failed for PK_ID ${pkId} (HTTP ${put.status}): ${
+                put.text.slice(0, 220) || 'update rejected'
+              }`
+            );
+          }
+          const verified = await fetchCaspioClaimByPk(credentials, token, pkId);
+          if (!verified) {
+            throw new Error(`Caspio PK_ID ${pkId} could not be re-read after reopen.`);
+          }
+          if (isClaimRowSubmitted(verified)) {
+            throw new Error(
+              `Caspio PK_ID ${pkId} still has Claim_Status "${String(verified.Claim_Status || '').trim()}".`
+            );
+          }
+          const claimSnap = await adminDb
+            .collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION)
+            .where('pkId', '==', pkId)
+            .limit(5)
+            .get();
+          for (const doc of claimSnap.docs as Array<{
+            ref: { set: (data: Record<string, unknown>, opts: { merge: boolean }) => Promise<unknown> };
+            data: () => Record<string, unknown>;
+          }>) {
+            const data = doc.data() || {};
+            const record =
+              data.record && typeof data.record === 'object'
+                ? { ...(data.record as Record<string, unknown>) }
+                : { ...data };
+            record.Claim_Status = '';
+            record.PK_ID = record.PK_ID || pkId;
+            const compact = compactClaimRecordForStorage(record);
+            await doc.ref.set(
+              {
+                record: compact,
+                pkId,
+                clientId2: String(compact.Client_ID2 || data.clientId2 || live.Client_ID2 || ''),
+                updatedAt: reopenedAt,
+              },
+              { merge: true }
+            );
+          }
+          const clientId2 = String(live.Client_ID2 || '').trim();
+          const dates = collectServiceDatesFromClaimRow(live);
+          const dosDate = dates[0] || parseClaimServiceDate(live.Date_of_Service);
+          const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
+          const memberName = [live.Client_Last, live.Client_First]
+            .map((part) => String(part || '').trim())
+            .filter(Boolean)
+            .join(', ');
+          if (clientId2 && monthKey) {
+            await appendClaimAuditActivity(adminDb, {
+              clientId2,
+              monthKey,
+              memberName,
+              action: 'sds_reopened',
+              summary: `SDS resubmit · reopened Claim_Status blank · PK_ID ${pkId}${
+                dateField && live[dateField] ? ` · prior ${dateField} ${live[dateField]}` : ''
+              }`,
+              actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
+              actorEmail: String(authz.email || '').trim(),
+              actorUid: String(authz.uid || ''),
+              createdAt: reopenedAt,
+              meta: { caspioClaimPkId: pkId },
+            });
+          }
+          results.push({ pkId, ok: true, clientId2 });
+        } catch (err: unknown) {
+          results.push({
+            pkId,
+            ok: false,
+            error: String((err as { message?: string })?.message || err),
+          });
+        }
+      }
+      const okCount = results.filter((row) => row.ok).length;
+      const failCount = results.filter((row) => !row.ok).length;
+      return NextResponse.json({
+        success: failCount === 0,
+        action: 'reopen_sds_unsubmitted',
+        updatedCount: okCount,
+        failedCount: failCount,
+        results,
+        message:
+          failCount === 0
+            ? `Reopened ${okCount} claim(s) to blank Claim_Status for SDS resubmit.`
+            : `Reopened ${okCount}, failed ${failCount}`,
         error:
           failCount > 0
             ? results
@@ -1537,7 +1945,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: `Unknown action "${action}". Use preview | push | edi | edi_pushed | list_pushed | list_unsubmitted | edi_unsubmitted | mark_sds_submitted | list_sds_submitted.`,
+        error: `Unknown action "${action}". Use preview | push | edi | edi_pushed | list_pushed | list_unsubmitted | edi_unsubmitted | mark_sds_submitted | list_sds_submitted | list_sds_resubmit | edi_resubmit | reopen_sds_unsubmitted.`,
       },
       { status: 400 }
     );

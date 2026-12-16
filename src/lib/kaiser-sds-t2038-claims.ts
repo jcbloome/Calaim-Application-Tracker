@@ -9,6 +9,7 @@ import {
   serviceDateWithinAuth,
   startOfToday,
   T2038_PROC_CODE,
+  sdsBillingZip,
   type T2038ClaimMemberRow,
   type T2038ClaimSettings,
 } from '@/lib/t2038-claims';
@@ -53,7 +54,7 @@ export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P
     billAddress: settings.billAddress,
     billCity: settings.billCity,
     billState: settings.billState,
-    billZip: settings.billZip,
+    billZip: sdsBillingZip(settings.billZip),
     billTaxonomy: settings.billTaxonomy,
     // SDS requires Loop 1000A PER (Submitter EDI Contact Information).
     billContactPhone: '800-330-5993',

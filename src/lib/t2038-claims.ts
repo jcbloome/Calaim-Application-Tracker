@@ -12,8 +12,19 @@ export const T2038_BILLING_PROVIDER = {
   city: 'Palm Springs',
   state: 'CA',
   zip: '92262',
+  /** SDS 837P N4 requires ZIP+4 with no hyphen. */
+  zipPlus4: '922625353',
   taxonomy: '251B00000X',
 } as const;
+
+/** SDS billing ZIP: Connections 92262 → 922625353; otherwise digits only, max 9. */
+export function sdsBillingZip(value: unknown): string {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits || digits === T2038_BILLING_PROVIDER.zip || digits.startsWith(T2038_BILLING_PROVIDER.zip)) {
+    return T2038_BILLING_PROVIDER.zipPlus4;
+  }
+  return digits.slice(0, 9);
+}
 
 export type T2038Plan = 'Health Net' | 'Kaiser';
 
