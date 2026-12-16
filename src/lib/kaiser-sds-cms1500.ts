@@ -87,6 +87,93 @@ const money = (value: string) => {
   return Number.isFinite(amount) ? amount.toFixed(2) : value;
 };
 
+const pickRaw = (raw: Record<string, unknown>, ...keys: string[]) => {
+  for (const key of keys) {
+    const value = String(raw[key] ?? '').trim();
+    if (value) return value;
+  }
+  return '';
+};
+
+const formatSampleGender = (value: unknown) => {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'm' || raw.startsWith('male') || raw === 'man') return 'M';
+  if (raw === 'f' || raw.startsWith('female') || raw === 'woman') return 'F';
+  return String(value || '').trim();
+};
+
+/** Map a Caspio Kaiser member to the SDS row shape used by the CMS-1500 sample. */
+export function mapRawKaiserMemberToSdsClaimRow(
+  raw: Record<string, unknown>,
+  clientId2: string
+): KaiserSdsClaimRow {
+  const memberFirstName = pickRaw(raw, 'Senior_First', 'Client_First', 'memberFirstName');
+  const memberLastName = pickRaw(raw, 'Senior_Last', 'Client_Last', 'memberLastName');
+  const dobRaw = pickRaw(
+    raw,
+    'Birth_Date',
+    'Senior_DOB',
+    'Client_Birthdate',
+    'DOB',
+    'Date_of_Birth',
+    'Member_DOB'
+  );
+  const dob = parseDateOnly(dobRaw);
+  return {
+    id: clientId2,
+    plan: 'Kaiser',
+    memberName: [memberLastName, memberFirstName].filter(Boolean).join(', ') || clientId2,
+    memberFirstName,
+    memberLastName,
+    dateOfBirth: dob
+      ? `${String(dob.getMonth() + 1).padStart(2, '0')}/${String(dob.getDate()).padStart(2, '0')}/${dob.getFullYear()}`
+      : dobRaw,
+    gender: formatSampleGender(pickRaw(raw, 'Gender', 'Sex', 'Member_Gender')),
+    memberId: pickRaw(
+      raw,
+      'Kaiser_MRN',
+      'Member_MRN',
+      'MRN',
+      'MCP_CIN',
+      'MediCal_Number',
+      'Medi_Cal_Number'
+    ).replace(/\s+/g, ''),
+    clientId2,
+    address: pickRaw(raw, 'RCFE_Address', 'RCFE_Street', 'Normal_Housing_Street', 'Member_Address'),
+    city: pickRaw(raw, 'RCFE_City', 'Normal_Housing_City', 'Member_City'),
+    state: pickRaw(raw, 'RCFE_State', 'Normal_Housing_State', 'Member_State') || 'CA',
+    zip: pickRaw(raw, 'RCFE_Zip', 'Normal_Housing_Zip', 'Member_Zip'),
+    authorizationNumber: pickRaw(raw, 'Authorization_Number_T2038', 'Authorization_Number_T038'),
+    authorizationStart: pickRaw(raw, 'Authorization_Start_Date_T2038', 'Authorization_Start_T2038'),
+    authorizationEnd: pickRaw(raw, 'Authorization_End_Date_T2038', 'Authorization_End_T2038'),
+    authorizationStartIso: '',
+    authorizationEndIso: '',
+    daysUntilEnd: null,
+    window: 'in_window',
+    calaimStatus: pickRaw(raw, 'CalAIM_Status', 'memberStatus', 'calaimStatus'),
+    diagnosisCode: pickRaw(raw, 'Diagnostic_ICD_Code_1'),
+    lastClaimDate: '',
+    daysSinceLastClaim: null,
+    claimDue: true,
+    batchBlockers: [],
+    region: '',
+    rcfeName: pickRaw(raw, 'RCFE_Name'),
+    isPlaced: Boolean(pickRaw(raw, 'RCFE_Name')),
+  };
+}
+
+/** Build a CMS-1500 sample from a raw Caspio member + the claim date of service. */
+export function buildKaiserSdsCms1500SampleFromRawMember(
+  raw: Record<string, unknown>,
+  clientId2: string,
+  settings: T2038ClaimSettings,
+  serviceDate: Date
+): Cms1500SampleFields {
+  return buildKaiserSdsCms1500Sample(mapRawKaiserMemberToSdsClaimRow(raw, clientId2), settings, serviceDate);
+}
+
 /** Build a fully filled CMS-1500 sample for one Kaiser SDS member. */
 export function buildKaiserSdsCms1500Sample(
   row: KaiserSdsClaimRow,

@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { DEFAULT_T2038_CLAIM_SETTINGS } from './t2038-claims';
-import { buildKaiserSdsCms1500Sample } from './kaiser-sds-cms1500';
+import {
+  buildKaiserSdsCms1500Sample,
+  buildKaiserSdsCms1500SampleFromRawMember,
+} from './kaiser-sds-cms1500';
 import type { KaiserSdsClaimRow } from './kaiser-sds-t2038-claims';
 
 const row: KaiserSdsClaimRow = {
@@ -57,5 +60,30 @@ assert.equal(sample.box33BillingName, sample.box32FacilityName);
 assert.equal(sample.box32aNpi, '1508537325');
 assert.equal(sample.box33bTaxonomy, 'ZZ251B00000X');
 assert.equal(sample.box21Diagnosis, 'R69');
+
+const rawSample = buildKaiserSdsCms1500SampleFromRawMember(
+  {
+    Senior_First: 'Member',
+    Senior_Last: 'Test',
+    Birth_Date: '1950-01-02',
+    Sex: 'Female',
+    Kaiser_MRN: '123456789012',
+    Client_ID2: '7896',
+    Normal_Housing_Street: '1 Main St',
+    Normal_Housing_City: 'Palm Springs',
+    Normal_Housing_State: 'CA',
+    Normal_Housing_Zip: '92262',
+    Authorization_Number_T2038: 'AUTH123',
+    CalAIM_Status: 'Authorization Ended',
+  },
+  '7896',
+  DEFAULT_T2038_CLAIM_SETTINGS,
+  new Date(2026, 8, 15)
+);
+assert.equal(rawSample.box2PatientName, 'Test, Member');
+assert.equal(rawSample.box3Sex, 'F');
+assert.equal(rawSample.box23PriorAuth, 'AUTH123');
+assert.equal(rawSample.box26PatientAccount, '7896');
+assert.equal(rawSample.box24aFrom, '09 15 26');
 
 console.log('kaiser SDS CMS-1500 sample fields ok');

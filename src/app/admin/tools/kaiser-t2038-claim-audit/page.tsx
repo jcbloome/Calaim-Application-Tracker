@@ -36,6 +36,7 @@ import {
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Database,
   Download,
@@ -43,6 +44,8 @@ import {
   MessageSquare,
   RefreshCw,
 } from 'lucide-react';
+import { KaiserSdsCms1500Sample } from '@/components/admin/KaiserSdsCms1500Sample';
+import type { Cms1500SampleFields } from '@/lib/kaiser-sds-cms1500';
 import { MemberNotesModal } from '@/app/admin/kaiser-tracker/components/MemberNotesModal';
 import type { KaiserMember } from '@/app/admin/kaiser-tracker/components/shared';
 import { KaiserMrnMcoMismatchCard } from './KaiserMrnMcoMismatchCard';
@@ -325,6 +328,20 @@ export default function KaiserT2038ClaimAuditPage() {
     return `${y}-${m}-${d}`;
   });
   const [isMarkingSdsSubmitted, setIsMarkingSdsSubmitted] = useState(false);
+  type Cms1500SampleRow = {
+    id: string;
+    caspioClaimPkId: string;
+    clientId2: string;
+    memberName: string;
+    monthKey: string;
+    monthLabel: string;
+    dateOfService: string;
+    sample: Cms1500SampleFields;
+  };
+  const [cms1500Samples, setCms1500Samples] = useState<Cms1500SampleRow[]>([]);
+  const [cms1500SampleId, setCms1500SampleId] = useState('');
+  const [cms1500SampleLoading, setCms1500SampleLoading] = useState(false);
+  const [cms1500SampleError, setCms1500SampleError] = useState('');
 
   const loadMemberActivity = useCallback(
     async (clientId2: string, opts?: { force?: boolean }) => {
@@ -506,6 +523,42 @@ export default function KaiserT2038ClaimAuditPage() {
   useEffect(() => {
     if (!isAdminLoading && isAdmin) void load('saved', { silent: true });
   }, [isAdmin, isAdminLoading, load]);
+
+  const loadCms1500Samples = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    setCms1500SampleLoading(true);
+    setCms1500SampleError('');
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'cms1500_samples' }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body?.success) {
+        throw new Error(String(body?.error || `HTTP ${response.status}`));
+      }
+      const samples = (Array.isArray(body.samples) ? body.samples : []) as Cms1500SampleRow[];
+      setCms1500Samples(samples);
+      setCms1500SampleId((current) =>
+        samples.some((row) => row.id === current) ? current : samples[0]?.id || ''
+      );
+    } catch (err: unknown) {
+      setCms1500Samples([]);
+      setCms1500SampleError(String((err as { message?: string })?.message || err));
+    } finally {
+      setCms1500SampleLoading(false);
+    }
+  }, [auth.currentUser]);
+
+  useEffect(() => {
+    if (!isAdminLoading && isAdmin && hasSavedRun) void loadCms1500Samples();
+  }, [hasSavedRun, isAdmin, isAdminLoading, loadCms1500Samples]);
 
   const openMemberNotes = useCallback(
     async (row: KaiserT2038ClaimAuditRow) => {
@@ -2392,6 +2445,106 @@ export default function KaiserT2038ClaimAuditPage() {
                 Already in Caspio = SDS only (no new insert) · then mark Claim Submitted + date
               </span>
             </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {hasSavedRun ? (
+        <Card>
+          <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <CardTitle>Sample CMS-1500 claim</CardTitle>
+              <CardDescription>
+                First inputted claim is shown by default. Step through blank Claim_Status claims to
+                confirm the filled CMS-1500 matches the SDS 837P file before upload.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cms1500SampleLoading}
+                onClick={() => void loadCms1500Samples()}
+              >
+                {cms1500SampleLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                Refresh sample
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cms1500Samples.findIndex((row) => row.id === cms1500SampleId) <= 0}
+                onClick={() => {
+                  const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
+                  const prev = cms1500Samples[index - 1];
+                  if (prev) setCms1500SampleId(prev.id);
+                }}
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Previous
+              </Button>
+              <label className="min-w-[16rem] space-y-1 text-sm">
+                <span className="text-xs text-muted-foreground">Claim to preview</span>
+                <select
+                  className="block h-9 w-full rounded-md border bg-white px-2 text-sm"
+                  value={cms1500SampleId}
+                  disabled={!cms1500Samples.length}
+                  onChange={(event) => setCms1500SampleId(event.target.value)}
+                >
+                  {cms1500Samples.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.memberName || row.clientId2} · DOS {row.dateOfService || '—'} · PK{' '}
+                      {row.caspioClaimPkId}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  cms1500Samples.findIndex((row) => row.id === cms1500SampleId) < 0 ||
+                  cms1500Samples.findIndex((row) => row.id === cms1500SampleId) >= cms1500Samples.length - 1
+                }
+                onClick={() => {
+                  const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
+                  const next = cms1500Samples[index + 1];
+                  if (next) setCms1500SampleId(next.id);
+                }}
+              >
+                Next
+                <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {cms1500SampleLoading ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading sample claim…
+              </p>
+            ) : cms1500SampleError ? (
+              <p className="text-sm text-rose-700">{cms1500SampleError}</p>
+            ) : cms1500Samples.length ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Showing{' '}
+                  {Math.max(1, cms1500Samples.findIndex((row) => row.id === cms1500SampleId) + 1)} of{' '}
+                  {cms1500Samples.length} inputted claim{cms1500Samples.length === 1 ? '' : 's'}.
+                </p>
+                {cms1500Samples.find((row) => row.id === cms1500SampleId)?.sample ? (
+                  <KaiserSdsCms1500Sample
+                    sample={cms1500Samples.find((row) => row.id === cms1500SampleId)!.sample}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No blank Claim_Status claims ready for SDS right now. Push a claimable month or open
+                Already inputted → SDS batch, then refresh this sample.
+              </p>
+            )}
           </CardContent>
         </Card>
       ) : null}

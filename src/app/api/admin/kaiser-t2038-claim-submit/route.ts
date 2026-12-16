@@ -38,6 +38,7 @@ import {
   type MonthJustification,
 } from '@/lib/kaiser-t2038-claim-audit';
 import { formatUsDate, parseDateOnly } from '@/lib/t2038-claims';
+import { buildKaiserSdsCms1500SampleFromRawMember } from '@/lib/kaiser-sds-cms1500';
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
   sanitizeT2038ClaimSettings,
@@ -1070,7 +1071,8 @@ export async function POST(request: NextRequest) {
       action !== 'list_sds_submitted' &&
       action !== 'list_sds_resubmit' &&
       action !== 'edi_resubmit' &&
-      action !== 'reopen_sds_unsubmitted'
+      action !== 'reopen_sds_unsubmitted' &&
+      action !== 'cms1500_samples'
     ) {
       return NextResponse.json(
         { success: false, error: 'Provide targets: [{ clientId2, monthKey }].' },
@@ -1216,6 +1218,50 @@ export async function POST(request: NextRequest) {
       targets.length > 0
         ? buildPreviewsForTargets(targets, byId, submitter, settings, lastDosByClient)
         : { previews: [] as ConnectionsT2038ClaimPreview[], missing: [] as ClaimTarget[] };
+
+    if (action === 'cms1500_samples') {
+      const inventory = await loadUnsubmittedClaimInventory(adminDb);
+      const samples = [];
+      const skipped: Array<{ id: string; memberName: string; reason: string }> = [];
+      for (const row of inventory) {
+        const clientId2 = String(row.clientId2 || '').trim();
+        const raw = byId.get(clientId2) || byId.get(normalizeClientId2(clientId2)) || null;
+        const dos = parseDateOnly(row.caspioDateOfService) || parseClaimServiceDate(row.caspioDateOfService);
+        if (!clientId2 || !raw) {
+          skipped.push({
+            id: row.caspioClaimPkId,
+            memberName: row.memberName || clientId2 || row.caspioClaimPkId,
+            reason: 'Member not found for CMS-1500 sample',
+          });
+          continue;
+        }
+        if (!dos) {
+          skipped.push({
+            id: row.caspioClaimPkId,
+            memberName: row.memberName || clientId2,
+            reason: 'Missing Date_of_Service for CMS-1500 sample',
+          });
+          continue;
+        }
+        samples.push({
+          id: row.caspioClaimPkId,
+          caspioClaimPkId: row.caspioClaimPkId,
+          clientId2,
+          memberName: row.memberName,
+          monthKey: row.monthKey,
+          monthLabel: row.monthLabel,
+          dateOfService: row.caspioDateOfService,
+          sample: buildKaiserSdsCms1500SampleFromRawMember(raw, clientId2, settings, dos),
+        });
+      }
+      return NextResponse.json({
+        success: true,
+        action: 'cms1500_samples',
+        samples,
+        skipped,
+        settings,
+      });
+    }
 
     if (action === 'preview') {
       return NextResponse.json({
@@ -1945,7 +1991,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: `Unknown action "${action}". Use preview | push | edi | edi_pushed | list_pushed | list_unsubmitted | edi_unsubmitted | mark_sds_submitted | list_sds_submitted | list_sds_resubmit | edi_resubmit | reopen_sds_unsubmitted.`,
+        error: `Unknown action "${action}". Use preview | push | edi | edi_pushed | list_pushed | list_unsubmitted | edi_unsubmitted | mark_sds_submitted | list_sds_submitted | list_sds_resubmit | edi_resubmit | reopen_sds_unsubmitted | cms1500_samples.`,
       },
       { status: 400 }
     );
