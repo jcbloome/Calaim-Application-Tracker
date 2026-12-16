@@ -36,7 +36,7 @@ const edi = build837P(
 
 assert.ok(edi.includes('SBR*P*18*******CI'), 'box 1 Other uses SBR09 CI');
 assert.ok(!edi.includes('SBR*P*18*******MC'), 'does not file as Medicaid');
-assert.ok(edi.includes('CLM*7896*432.00***13:B:1*Y*A*Y*Y'), 'box 26 is Client_ID2 only');
+assert.ok(edi.includes('CLM*7896*432.00***13:B:1*N*A*Y*Y'), 'box 26 is Client_ID2 only; no physician signature');
 assert.ok(edi.includes('DTP*472*RD8*20260915-20260915'), '24A To equals From');
 const sv1 = edi.split('~').find((segment) => segment.startsWith('SV1*')) || '';
 assert.equal(sv1, 'SV1*HC:T2038:U4*432.00*UN*1***1', '24H EPSDT omitted (not N)');

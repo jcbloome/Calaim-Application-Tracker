@@ -9,10 +9,6 @@ import {
   type T2038ClaimSettings,
 } from '@/lib/t2038-claims';
 import type { KaiserSdsClaimRow } from '@/lib/kaiser-sds-t2038-claims';
-import {
-  DEFAULT_837P_RENDERING_FIRST_NAME,
-  DEFAULT_837P_RENDERING_LAST_NAME,
-} from '@/lib/x12-837p';
 
 export type Cms1500SampleFields = {
   memberLabel: string;
@@ -95,8 +91,7 @@ const money = (value: string) => {
 export function buildKaiserSdsCms1500Sample(
   row: KaiserSdsClaimRow,
   settings: T2038ClaimSettings,
-  serviceDate: Date,
-  signedAt = new Date()
+  serviceDate: Date
 ): Cms1500SampleFields {
   const dob = parseDateOnly(row.dateOfBirth);
   const dos = parseDateOnly(serviceDate) || serviceDate;
@@ -150,11 +145,9 @@ export function buildKaiserSdsCms1500Sample(
     box26PatientAccount: row.clientId2,
     box27AcceptAssignment: 'YES',
     box28TotalCharge: charge,
-    box29AmountPaid: '0.00',
-    box31Signature: `${(settings.renderLastName || DEFAULT_837P_RENDERING_LAST_NAME).toUpperCase()}, ${(
-      settings.renderFirstName || DEFAULT_837P_RENDERING_FIRST_NAME
-    ).toUpperCase()}`,
-    box31Date: slashDate(signedAt),
+    box29AmountPaid: '',
+    box31Signature: '',
+    box31Date: '',
     box32FacilityName: settings.facilityName || settings.billName,
     box32Address: settings.billAddress,
     box32CityStateZip: `${settings.billCity}, ${settings.billState} ${billZip}`,

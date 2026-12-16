@@ -154,11 +154,10 @@ export function KaiserSdsCms1500Sample({ sample }: { sample: Cms1500SampleFields
           ${sample.box28TotalCharge}
         </Box>
         <Box n="29" label="Amount paid">
-          ${sample.box29AmountPaid}
+          {sample.box29AmountPaid ? `$${sample.box29AmountPaid}` : '\u00a0'}
         </Box>
         <Box n="31" label="Physician signature">
-          {sample.box31Signature}
-          <div>{sample.box31Date}</div>
+          {sample.box31Signature || '\u00a0'}
         </Box>
         <Box n="32" label="Service facility" className="md:col-span-2">
           {sample.box32FacilityName}

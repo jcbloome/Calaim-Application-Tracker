@@ -279,7 +279,7 @@ export function build837P(
         seg.push(`DMG*D8*${clean(claim.birthDateYyyymmdd, 8)}${sex ? `*${sex}` : ''}`);
         seg.push(`NM1*PR*2*${clean(edi.payerName, 60)}*****PI*${clean(payerId, 80)}`);
         seg.push(
-          `CLM*${clean(claim.patientControlNumber, 38)}*${chargeStr}***${pos}:B:1*Y*A*Y*Y`
+          `CLM*${clean(claim.patientControlNumber, 38)}*${chargeStr}***${pos}:B:1*N*A*Y*Y`
         );
         if (claim.priorAuth.trim()) {
           seg.push(`REF*G1*${clean(claim.priorAuth, 50)}`);

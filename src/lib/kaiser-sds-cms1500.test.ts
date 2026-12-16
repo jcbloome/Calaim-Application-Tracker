@@ -38,8 +38,7 @@ const row: KaiserSdsClaimRow = {
 const sample = buildKaiserSdsCms1500Sample(
   row,
   DEFAULT_T2038_CLAIM_SETTINGS,
-  new Date(2026, 8, 15),
-  new Date(2026, 11, 16)
+  new Date(2026, 8, 15)
 );
 
 assert.equal(sample.box1InsuranceType, 'OTHER');
@@ -50,7 +49,9 @@ assert.equal(sample.box24hEpsdt, '');
 assert.equal(sample.box24iQualifier, 'ZZ');
 assert.equal(sample.box24jTaxonomy, '251B00000X');
 assert.equal(sample.box26PatientAccount, '7896');
-assert.equal(sample.box31Signature, 'BLOOME, JASON');
+assert.equal(sample.box29AmountPaid, '');
+assert.equal(sample.box31Signature, '');
+assert.equal(sample.box31Date, '');
 assert.equal(sample.box32FacilityName, 'Connections Care Home Consultants');
 assert.equal(sample.box33BillingName, sample.box32FacilityName);
 assert.equal(sample.box32aNpi, '1508537325');
