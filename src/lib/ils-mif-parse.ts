@@ -1287,6 +1287,24 @@ export const mergeMifOriginalColumnsPreferNonEmpty = (
   return out;
 };
 
+export function scoreIlsMifMasterRowForDedupe(row: IlsMifMasterRow): number {
+  let n = 0;
+  // A leftover padded-MRN doc saved as duplicate_in_batch must not win over the real member row.
+  if (row.mergeStatus === 'duplicate_in_batch' || row.batchDuplicate) n -= 100;
+  if (String(row.clientId2 || row.caspioMatchedClientId2 || '').trim()) n += 8;
+  if (String(row.memberMrn || '').trim()) n += 4;
+  if (String(row.memberMediCalNum || '').trim()) n += 3;
+  if (String(row.authorizationNumberT2038 || '').trim()) n += 6;
+  if (String(row.authorizationStartT2038 || '').trim()) n += 3;
+  if (String(row.authorizationEndT2038 || '').trim()) n += 3;
+  if (row.caspioExists || row.mergeStatus === 'already_in_caspio') n += 5;
+  if (String(row.sourceFileName || '').trim()) n += 1;
+  if (String(row.memberPhone || row.primaryPhoneNumber || '').trim()) n += 1;
+  if (String(row.memberAddress || row.memberResidentialAddress || '').trim()) n += 1;
+  n += Math.min(12, countNonEmptyMifColumns(row.mifOriginalColumns));
+  return n;
+}
+
 const preferRicherIlsMifMasterRow = (a: IlsMifMasterRow, b: IlsMifMasterRow): IlsMifMasterRow => {
   const pick = (...values: Array<unknown>) => {
     for (const value of values) {
@@ -1295,22 +1313,7 @@ const preferRicherIlsMifMasterRow = (a: IlsMifMasterRow, b: IlsMifMasterRow): Il
     }
     return '';
   };
-  const score = (row: IlsMifMasterRow) => {
-    let n = 0;
-    if (String(row.clientId2 || '').trim()) n += 8;
-    if (String(row.memberMrn || '').trim()) n += 4;
-    if (String(row.memberMediCalNum || '').trim()) n += 3;
-    if (String(row.authorizationNumberT2038 || '').trim()) n += 6;
-    if (String(row.authorizationStartT2038 || '').trim()) n += 3;
-    if (String(row.authorizationEndT2038 || '').trim()) n += 3;
-    if (row.caspioExists || row.mergeStatus === 'already_in_caspio') n += 5;
-    if (String(row.sourceFileName || '').trim()) n += 1;
-    if (String(row.memberPhone || row.primaryPhoneNumber || '').trim()) n += 1;
-    if (String(row.memberAddress || row.memberResidentialAddress || '').trim()) n += 1;
-    n += Math.min(12, countNonEmptyMifColumns(row.mifOriginalColumns));
-    return n;
-  };
-  const preferred = score(b) >= score(a) ? b : a;
+  const preferred = scoreIlsMifMasterRowForDedupe(b) >= scoreIlsMifMasterRowForDedupe(a) ? b : a;
   const other = preferred === a ? b : a;
   const preferredCols = preferred.mifOriginalColumns || {};
   const otherCols = other.mifOriginalColumns || {};
@@ -1330,6 +1333,12 @@ const preferRicherIlsMifMasterRow = (a: IlsMifMasterRow, b: IlsMifMasterRow): Il
   const merged: IlsMifMasterRow = {
     ...preferred,
     ...auth,
+    clientId2: pick(preferred.clientId2, other.clientId2, preferred.caspioMatchedClientId2, other.caspioMatchedClientId2),
+    caspioExists: Boolean(preferred.caspioExists || other.caspioExists),
+    caspioMatchedClientId2: pick(preferred.caspioMatchedClientId2, other.caspioMatchedClientId2, preferred.clientId2, other.clientId2),
+    caspioCalAIMStatus: pick(preferred.caspioCalAIMStatus, other.caspioCalAIMStatus),
+    caspioKaiserStatus: pick(preferred.caspioKaiserStatus, other.caspioKaiserStatus),
+    caspioMatchLabel: pick(preferred.caspioMatchLabel, other.caspioMatchLabel),
     sourceFileName: pick(preferred.sourceFileName, other.sourceFileName),
     memberAddress: pick(preferred.memberAddress, other.memberAddress),
     memberResidentialAddress: pick(preferred.memberResidentialAddress, other.memberResidentialAddress),
@@ -1940,35 +1949,63 @@ export function dedupeIlsMifMasterRows(rows: IlsMifMasterRow[]): IlsMifMasterRow
   });
 
   const groupCanonical = new Map<number, number>();
+  const groupMembers = new Map<number, number[]>();
   rows.forEach((row, index) => {
     const root = find(index);
+    const members = groupMembers.get(root) || [];
+    members.push(index);
+    groupMembers.set(root, members);
     const current = groupCanonical.get(root);
     if (current === undefined) {
       groupCanonical.set(root, index);
       return;
     }
-    const preferred = preferRicherIlsMifMasterRow(rows[current], row);
-    groupCanonical.set(root, preferred === row ? index : current);
+    if (scoreIlsMifMasterRowForDedupe(row) > scoreIlsMifMasterRowForDedupe(rows[current])) {
+      groupCanonical.set(root, index);
+    }
   });
+
+  const mergedCanonical = new Map<number, IlsMifMasterRow>();
+  for (const [root, canonicalIndex] of groupCanonical) {
+    let merged = rows[canonicalIndex];
+    for (const memberIndex of groupMembers.get(root) || []) {
+      if (memberIndex === canonicalIndex) continue;
+      merged = preferRicherIlsMifMasterRow(merged, rows[memberIndex]);
+    }
+    mergedCanonical.set(root, {
+      ...merged,
+      rowId: rows[canonicalIndex]?.rowId || merged.rowId,
+    });
+  }
 
   const usedRowIds = new Set<string>();
   return rows.map((row, index) => {
     const root = find(index);
     const canonicalIndex = groupCanonical.get(root) ?? index;
     if (canonicalIndex === index) {
-      usedRowIds.add(row.rowId);
+      const merged = mergedCanonical.get(root) || row;
+      usedRowIds.add(merged.rowId || row.rowId);
+      const recoveredStatus =
+        merged.mergeStatus === 'duplicate_in_batch'
+          ? merged.caspioExists
+            ? 'already_in_caspio'
+            : 'unique'
+          : merged.mergeStatus;
       return {
-        ...row,
+        ...merged,
         batchDuplicate: false,
         mergeStatus:
-          row.mergeStatus === 'incomplete'
+          recoveredStatus === 'incomplete'
             ? 'incomplete'
-            : resolveIlsMifMergeStatusForCaspioMatch(row, Boolean(row.caspioExists)),
+            : resolveIlsMifMergeStatusForCaspioMatch(
+                { mergeStatus: recoveredStatus, caspioCalAIMStatus: merged.caspioCalAIMStatus },
+                Boolean(merged.caspioExists)
+              ),
         statusNote:
-          row.mergeStatus === 'incomplete'
-            ? row.statusNote
-            : row.mergeStatus === 'already_in_caspio' || row.needsAuthorizedUpdate
-              ? row.statusNote
+          recoveredStatus === 'incomplete'
+            ? merged.statusNote
+            : recoveredStatus === 'already_in_caspio' || merged.needsAuthorizedUpdate
+              ? merged.statusNote
               : '',
       };
     }
@@ -2134,6 +2171,8 @@ export function resolveIlsMifMergeStatusForCaspioMatch(
   caspioMatched: boolean
 ): IlsMifMasterRow['mergeStatus'] {
   if (row.mergeStatus === 'incomplete') return 'incomplete';
+  // Keep non-canonical duplicate lines marked through a Caspio recheck so they stay hidden.
+  // Canonical leftover stored duplicates are cleared in dedupeIlsMifMasterRows before this runs.
   if (row.mergeStatus === 'duplicate_in_batch') return 'duplicate_in_batch';
   if (!caspioMatched) return 'unique';
   return isIlsMifCaspioAuthorizedStatus(row.caspioCalAIMStatus) ? 'already_in_caspio' : 'unique';

@@ -3498,7 +3498,7 @@ export default function IlsMifConsolidatorPage() {
         const caspioAuthorized =
           Boolean(row.caspioExists) && isIlsMifCaspioAuthorizedStatus(row.caspioCalAIMStatus);
         const mergeStatus =
-          row.mergeStatus === 'duplicate_in_batch' || row.mergeStatus === 'incomplete'
+          (row.mergeStatus === 'duplicate_in_batch' && row.batchDuplicate) || row.mergeStatus === 'incomplete'
             ? row.mergeStatus
             : caspioAuthorized
               ? ('already_in_caspio' as const)
