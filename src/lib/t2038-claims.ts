@@ -85,6 +85,18 @@ export type T2038ClaimSettings = {
   units: string;
   acceptAssign: string;
   warningDays: number;
+  /** Provider / organization name required for SDS 837P (CMS-1500 boxes 32/33). */
+  providerName: string;
+  /** CMS-1500 box 31 rendering provider last name. */
+  renderLastName: string;
+  /** CMS-1500 box 31 rendering provider first name. */
+  renderFirstName: string;
+  /** Billing / facility phone (CMS-1500 box 33). */
+  billPhone: string;
+  /** CMS-1500 box 32 service facility name. */
+  facilityName: string;
+  /** CMS-1500 box 32A facility NPI. */
+  facilityNpi: string;
 };
 
 export const DEFAULT_T2038_CLAIM_SETTINGS: T2038ClaimSettings = {
@@ -112,6 +124,12 @@ export const DEFAULT_T2038_CLAIM_SETTINGS: T2038ClaimSettings = {
   units: '1',
   acceptAssign: 'Y',
   warningDays: 30,
+  providerName: T2038_BILLING_PROVIDER.name,
+  renderLastName: 'Bloome',
+  renderFirstName: 'Jason',
+  billPhone: '800-330-5993',
+  facilityName: T2038_BILLING_PROVIDER.name,
+  facilityNpi: '1508537325',
 };
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -425,6 +443,17 @@ export function sanitizeT2038ClaimSettings(raw: unknown): T2038ClaimSettings {
       !savedName || savedName.toLowerCase() === 'connections'
         ? DEFAULT_T2038_CLAIM_SETTINGS.billName
         : savedName,
+    providerName:
+      clean(source.providerName) ||
+      (!savedName || savedName.toLowerCase() === 'connections'
+        ? DEFAULT_T2038_CLAIM_SETTINGS.providerName
+        : savedName),
+    renderLastName: clean(source.renderLastName) || DEFAULT_T2038_CLAIM_SETTINGS.renderLastName,
+    renderFirstName: clean(source.renderFirstName) || DEFAULT_T2038_CLAIM_SETTINGS.renderFirstName,
+    billPhone: clean(source.billPhone) || DEFAULT_T2038_CLAIM_SETTINGS.billPhone,
+    facilityName: clean(source.facilityName) || DEFAULT_T2038_CLAIM_SETTINGS.facilityName,
+    facilityNpi:
+      clean(source.facilityNpi).replace(/\D/g, '') || DEFAULT_T2038_CLAIM_SETTINGS.facilityNpi,
     billNpi: clean(source.billNpi).replace(/\D/g, '') || DEFAULT_T2038_CLAIM_SETTINGS.billNpi,
     billTaxId: clean(source.billTaxId).replace(/\D/g, '') || DEFAULT_T2038_CLAIM_SETTINGS.billTaxId,
     healthNetPayerId: clean(source.healthNetPayerId) || DEFAULT_T2038_CLAIM_SETTINGS.healthNetPayerId,

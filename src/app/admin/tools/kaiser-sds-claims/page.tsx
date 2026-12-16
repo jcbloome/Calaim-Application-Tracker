@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, RefreshCw, Save } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+  RefreshCw,
+  Save,
+} from 'lucide-react';
 import { useAdmin } from '@/hooks/use-admin';
 import { useAuth } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
@@ -25,6 +34,7 @@ import { cn } from '@/lib/utils';
 import {
   buildKaiserSdsT2038Edi,
   missingKaiserSdsClaimSettings,
+  sdsClaimBlockers,
   type KaiserSdsClaimRow,
   type KaiserSdsPlacementFilter,
 } from '@/lib/kaiser-sds-t2038-claims';
@@ -81,6 +91,8 @@ export default function KaiserSdsClaimsPage() {
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [previewMemberId, setPreviewMemberId] = useState('');
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
 
   const getToken = useCallback(async () => {
     const user = auth?.currentUser;
@@ -166,10 +178,21 @@ export default function KaiserSdsClaimsPage() {
     [selected, visibleRows]
   );
 
+  const claimableRows = useMemo(() => {
+    const dos = parseDateOnly(serviceDate);
+    if (!dos) return [];
+    return visibleRows.filter((row) => sdsClaimBlockers(row, settings, dos).length === 0);
+  }, [serviceDate, settings, visibleRows]);
+
   const previewRows = useMemo(() => {
-    const source = selectedRows.length ? selectedRows : visibleRows;
-    return source;
-  }, [selectedRows, visibleRows]);
+    if (selectedRows.length) {
+      const selectedClaimable = selectedRows.filter((row) =>
+        claimableRows.some((claimable) => claimable.id === row.id)
+      );
+      return selectedClaimable.length ? selectedClaimable : selectedRows;
+    }
+    return claimableRows.length ? claimableRows : visibleRows;
+  }, [claimableRows, selectedRows, visibleRows]);
 
   const previewIndex = useMemo(() => {
     if (!previewRows.length) return -1;
@@ -375,8 +398,9 @@ export default function KaiserSdsClaimsPage() {
         <CardContent className="space-y-2 text-sm">
           {ediReady ? (
             <p className="text-muted-foreground">
-              Billing envelope looks ready for 837P download. Optional SDS Sender/Receiver IDs (and 270
-              settings) can still be edited on the{' '}
+              Billing envelope looks ready for 837P download. Provider name, NPI, and Kaiser payer ID
+              come from T2038 billing defaults below. Optional SDS Sender/Receiver IDs can still be
+              edited on the{' '}
               <Link href="/admin/tools/batch-eligibility-checker" className="underline">
                 Batch Eligibility Checker
               </Link>
@@ -386,11 +410,12 @@ export default function KaiserSdsClaimsPage() {
             <Alert>
               <AlertTitle>EDI settings incomplete</AlertTitle>
               <AlertDescription>
-                Fill sender/receiver ID, Kaiser payer ID(s), provider name, and NPI on the{' '}
+                Fill the required billing fields in section 2 (provider / organization name, NPI,
+                Kaiser payer ID). Optional Sender/Receiver IDs stay on the{' '}
                 <Link href="/admin/tools/batch-eligibility-checker" className="underline">
                   Batch Eligibility Checker
                 </Link>
-                , then refresh this page.
+                .
               </AlertDescription>
             </Alert>
           )}
@@ -399,18 +424,38 @@ export default function KaiserSdsClaimsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>2. T2038 billing defaults</CardTitle>
-          <CardDescription>
-            Shared with the Claim.MD T2038 tool (Firestore). Kaiser defaults: diagnosis R69, CPT T2038,
-            modifier U4, POS 13 (Assisted Living), ILS payer 81397, charge $432.
-          </CardDescription>
+          <button
+            type="button"
+            className="flex w-full items-start justify-between gap-3 text-left"
+            onClick={() => setBillingOpen((open) => !open)}
+            aria-expanded={billingOpen}
+          >
+            <div>
+              <CardTitle>2. T2038 billing defaults</CardTitle>
+              <CardDescription>
+                Collapsed by default. Expand to edit required SDS / CMS-1500 billing fields.
+                {missing.length
+                  ? ` Still needed: ${missing.join(', ')}.`
+                  : ' Ready to build an 837P file.'}
+              </CardDescription>
+            </div>
+            <ChevronDown
+              className={cn(
+                'mt-1 h-5 w-5 shrink-0 text-muted-foreground transition-transform',
+                billingOpen && 'rotate-180'
+              )}
+            />
+          </button>
         </CardHeader>
+        {billingOpen ? (
         <CardContent className="grid gap-3 md:grid-cols-3">
           {(
             [
-              ['billName', 'Billing name'],
-              ['billNpi', 'Billing NPI'],
+              ['providerName', 'Provider / organization name'],
+              ['billName', 'Billing name (box 33)'],
+              ['billNpi', 'Billing NPI (33A)'],
               ['billTaxId', 'Tax ID (9 digits)'],
+              ['billPhone', 'Billing phone (box 33)'],
               ['kaiserPayerId', 'Kaiser ILS payer ID'],
               ['charge', 'T2038 charge'],
               ['diag1', 'Diagnosis (R69)'],
@@ -419,9 +464,14 @@ export default function KaiserSdsClaimsPage() {
               ['billCity', 'City'],
               ['billState', 'State'],
               ['billZip', 'ZIP'],
-              ['billTaxonomy', 'Taxonomy'],
+              ['billTaxonomy', 'Taxonomy (24J / 33B)'],
+              ['renderLastName', 'Rendering last name (box 31)'],
+              ['renderFirstName', 'Rendering first name (box 31)'],
+              ['facilityName', 'Service facility name (box 32)'],
+              ['facilityNpi', 'Facility NPI (32A)'],
               ['placeOfService', 'Place of service (13 = ALF)'],
               ['units', 'Units'],
+              ['acceptAssign', 'Accept assignment (Y/N)'],
               ['warningDays', 'Warn within (days)'],
             ] as const
           ).map(([key, label]) => (
@@ -451,18 +501,115 @@ export default function KaiserSdsClaimsPage() {
             )}
           </div>
         </CardContent>
+        ) : null}
       </Card>
 
       <Card>
         <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <CardTitle>3. Download 837P for {serviceDate}</CardTitle>
+            <CardTitle>3. Sample CMS-1500 claim</CardTitle>
             <CardDescription>
-              One professional claim per selected (or all billable) member whose T2038 authorization covers
-              this date of service. Download the `.edi`, then upload it manually in the SDS claims portal.
-              {lastRefreshedAt ? ` Loaded ${format(lastRefreshedAt, 'M/d/yyyy h:mm a')}.` : ''}
+              First claimable member is shown by default. Step through claimable members to review the
+              filled CMS-1500 that matches the SDS 837P file for this date of service.
             </CardDescription>
           </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="sds-sample-dos">Date of service</Label>
+              <Input
+                id="sds-sample-dos"
+                type="date"
+                value={serviceDate}
+                onChange={(event) => setServiceDate(event.target.value)}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={previewIndex <= 0}
+              onClick={() => {
+                const prev = previewRows[previewIndex - 1];
+                if (prev) setPreviewMemberId(prev.id);
+              }}
+            >
+              <ChevronLeft className="mr-1 h-4 w-4" />
+              Previous
+            </Button>
+            <div className="min-w-[16rem] space-y-1">
+              <Label htmlFor="sds-sample-member">Claimable member</Label>
+              <Select
+                value={previewRow?.id}
+                onValueChange={(value) => setPreviewMemberId(value)}
+                disabled={!previewRows.length}
+              >
+                <SelectTrigger id="sds-sample-member">
+                  <SelectValue placeholder="Select a member" />
+                </SelectTrigger>
+                <SelectContent>
+                  {previewRows.map((row) => (
+                    <SelectItem key={row.id} value={row.id}>
+                      {row.memberName || 'Unnamed'} · {row.clientId2 || 'no Client_ID2'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={previewIndex < 0 || previewIndex >= previewRows.length - 1}
+              onClick={() => {
+                const next = previewRows[previewIndex + 1];
+                if (next) setPreviewMemberId(next.id);
+              }}
+            >
+              Next
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {previewRows.length ? (
+            <p className="text-xs text-muted-foreground">
+              Showing {previewIndex + 1} of {previewRows.length} claimable{' '}
+              {previewRows.length === 1 ? 'member' : 'members'} for date of service {serviceDate}.
+            </p>
+          ) : null}
+          {cms1500Sample ? (
+            <KaiserSdsCms1500Sample sample={cms1500Sample} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {isLoading
+                ? 'Loading members…'
+                : 'Load members and choose a date of service to preview a filled CMS-1500.'}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <button
+            type="button"
+            className="flex flex-1 items-start justify-between gap-3 text-left"
+            onClick={() => setDownloadOpen((open) => !open)}
+            aria-expanded={downloadOpen}
+          >
+            <div>
+              <CardTitle>4. Download 837P for {serviceDate}</CardTitle>
+              <CardDescription>
+                Collapsed by default. Expand to filter members, select claims, and download the `.edi`
+                for the SDS claims portal.
+                {lastRefreshedAt ? ` Loaded ${format(lastRefreshedAt, 'M/d/yyyy h:mm a')}.` : ''}
+              </CardDescription>
+            </div>
+            <ChevronDown
+              className={cn('mt-1 h-5 w-5 shrink-0 text-muted-foreground transition-transform', downloadOpen && 'rotate-180')}
+            />
+          </button>
+          {downloadOpen ? (
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="sds-dos">Date of service</Label>
@@ -479,7 +626,9 @@ export default function KaiserSdsClaimsPage() {
               {selectedRows.length ? ` (${selectedRows.length})` : ''}
             </Button>
           </div>
+          ) : null}
         </CardHeader>
+        {downloadOpen ? (
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
             {(
@@ -649,85 +798,7 @@ export default function KaiserSdsClaimsPage() {
             </Table>
           </div>
         </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <CardTitle>4. Sample CMS-1500 claim</CardTitle>
-            <CardDescription>
-              Member-by-member filled claim using the same SDS 837P fields: box 1 Other, 11d No, 24A
-              To = From, 24H blank, 24I ZZ, 24J taxonomy, patient account = Client_ID2, box 31 Jason
-              Bloome, boxes 32/33 Connections Care Home Consultants, 32A NPI 1508537325, 33B
-              ZZ251B00000X. Click a member name above, or step through the list.
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={previewIndex <= 0}
-              onClick={() => {
-                const prev = previewRows[previewIndex - 1];
-                if (prev) setPreviewMemberId(prev.id);
-              }}
-            >
-              <ChevronLeft className="mr-1 h-4 w-4" />
-              Previous
-            </Button>
-            <div className="min-w-[16rem] space-y-1">
-              <Label htmlFor="sds-sample-member">Member</Label>
-              <Select
-                value={previewRow?.id}
-                onValueChange={(value) => setPreviewMemberId(value)}
-                disabled={!previewRows.length}
-              >
-                <SelectTrigger id="sds-sample-member">
-                  <SelectValue placeholder="Select a member" />
-                </SelectTrigger>
-                <SelectContent>
-                  {previewRows.map((row) => (
-                    <SelectItem key={row.id} value={row.id}>
-                      {row.memberName || 'Unnamed'} · {row.clientId2 || 'no Client_ID2'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={previewIndex < 0 || previewIndex >= previewRows.length - 1}
-              onClick={() => {
-                const next = previewRows[previewIndex + 1];
-                if (next) setPreviewMemberId(next.id);
-              }}
-            >
-              Next
-              <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {previewRows.length ? (
-            <p className="text-xs text-muted-foreground">
-              Showing {previewIndex + 1} of {previewRows.length}
-              {selectedRows.length ? ' selected' : ' visible'} member
-              {previewRows.length === 1 ? '' : 's'} for date of service {serviceDate}.
-            </p>
-          ) : null}
-          {cms1500Sample ? (
-            <KaiserSdsCms1500Sample sample={cms1500Sample} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {isLoading
-                ? 'Loading members…'
-                : 'Load members and choose a date of service to preview a filled CMS-1500.'}
-            </p>
-          )}
-        </CardContent>
+        ) : null}
       </Card>
     </div>
   );

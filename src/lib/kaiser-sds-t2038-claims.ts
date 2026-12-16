@@ -48,7 +48,7 @@ export function isKaiserMemberPlaced(rcfeName: unknown): boolean {
 
 export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P_Billing {
   return {
-    billName: settings.billName,
+    billName: settings.providerName || settings.billName,
     billNpi: settings.billNpi,
     billTaxId: settings.billTaxId,
     billAddress: settings.billAddress,
@@ -57,11 +57,13 @@ export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P
     billZip: sdsBillingZip(settings.billZip),
     billTaxonomy: settings.billTaxonomy,
     // SDS requires Loop 1000A PER (Submitter EDI Contact Information).
-    billContactPhone: '800-330-5993',
-    billContactName: settings.billName,
+    billContactPhone: settings.billPhone || '800-330-5993',
+    billContactName: settings.providerName || settings.billName,
     billContactEmail: 'calaim@carehomefinders.com',
-    renderLastName: 'BLOOME',
-    renderFirstName: 'JASON',
+    renderLastName: settings.renderLastName || 'BLOOME',
+    renderFirstName: settings.renderFirstName || 'JASON',
+    facilityName: settings.facilityName || settings.billName,
+    facilityNpi: settings.facilityNpi || settings.billNpi,
   };
 }
 
@@ -71,7 +73,15 @@ export function missingKaiserSdsClaimSettings(edi: Edi270Settings, settings: T20
   if (!settings.kaiserPayerId.trim()) missing.push('Kaiser ILS payer ID (81397)');
   if (!(settings.diag1 || 'R69').trim()) missing.push('Kaiser diagnosis (R69)');
   if (!/^\d{2}$/.test(settings.placeOfService.trim())) missing.push('Place of service (13)');
-  return missing;
+  if (!(settings.providerName || settings.billName).trim()) missing.push('Provider / organization name');
+  if (!(settings.renderLastName || '').trim()) missing.push('Rendering provider last name');
+  if (!(settings.renderFirstName || '').trim()) missing.push('Rendering provider first name');
+  if (String(settings.billPhone || '').replace(/\D/g, '').length < 10) missing.push('Billing phone (10 digits)');
+  if (!(settings.facilityName || settings.billName).trim()) missing.push('Service facility name');
+  if (!/^\d{10}$/.test(String(settings.facilityNpi || settings.billNpi).replace(/\D/g, ''))) {
+    missing.push('Facility NPI (10 digits)');
+  }
+  return [...new Set(missing)];
 }
 
 export function filterKaiserAuthorizedRows(rows: T2038ClaimMemberRow[]): T2038ClaimMemberRow[] {

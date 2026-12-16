@@ -53,6 +53,10 @@ export type X12_837P_Billing = {
   renderLastName?: string;
   /** CMS-1500 box 31 rendering provider first name. */
   renderFirstName?: string;
+  /** CMS-1500 box 32 service facility name (defaults to billing name). */
+  facilityName?: string;
+  /** CMS-1500 box 32A facility NPI (defaults to billing NPI). */
+  facilityNpi?: string;
 };
 
 /** CMS-1500 box 31 / 837 Loop 2310B rendering provider. */
@@ -82,9 +86,14 @@ const pad = (value: string, length: number) => clean(value, length).padEnd(lengt
  */
 export function missing837Settings(edi: Edi270Settings, billing: X12_837P_Billing, charge: string): string[] {
   // Keep provider NPI from eligibility EDI settings when billing NPI is empty.
-  const missing = missingEdiSettings(edi).filter(
-    (item) => !item.includes('Sender') && !item.includes('Receiver')
-  );
+  const missing = missingEdiSettings(edi).filter((item) => {
+    if (item.includes('Sender') || item.includes('Receiver')) return false;
+    // Billing defaults on the SDS page supply provider name / NPI when EDI envelope fields are blank.
+    if (item.includes('Provider / organization name') && billing.billName.trim()) return false;
+    if (item.includes('Provider NPI') && /^\d{10}$/.test(billing.billNpi.trim())) return false;
+    if (item.includes('Kaiser payer ID')) return false;
+    return true;
+  });
   if (!billing.billName.trim()) missing.push('Billing name');
   if (!billing.billAddress.trim()) missing.push('Billing address');
   if (!billing.billCity.trim()) missing.push('Billing city');
@@ -213,6 +222,8 @@ export function build837P(
   const taxonomy = clean(billing.billTaxonomy, 50);
   const renderLast = clean(billing.renderLastName || DEFAULT_837P_RENDERING_LAST_NAME, 60);
   const renderFirst = clean(billing.renderFirstName || DEFAULT_837P_RENDERING_FIRST_NAME, 35);
+  const facilityName = clean(billing.facilityName || billing.billName || edi.providerName, 60);
+  const facilityNpi = String(billing.facilityNpi || npi).replace(/\D/g, '').slice(0, 10) || npi;
   const billPhone = String(billing.billContactPhone || DEFAULT_837P_SUBMITTER_PHONE)
     .replace(/\D/g, '')
     .slice(0, 10);
@@ -278,7 +289,7 @@ export function build837P(
         seg.push(`NM1*82*1*${renderLast}*${renderFirst}****XX*${npi}`);
         seg.push(`PRV*PE*PXC*${taxonomy}`);
         // Box 32 / 32A — service facility same as billing provider.
-        seg.push(`NM1*77*2*${billName}*****XX*${npi}`);
+        seg.push(`NM1*77*2*${facilityName}*****XX*${facilityNpi}`);
         seg.push(`N3*${billAddress}`);
         seg.push(`N4*${billCity}*${billState}*${billZip}`);
         seg.push('LX*1');
