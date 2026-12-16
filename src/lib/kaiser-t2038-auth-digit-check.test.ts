@@ -7,6 +7,7 @@ import {
   compareHousingAddresses,
   digitsOnlyAuth,
   extractMifResidentialHousing,
+  housingAddressesMatch,
   isAuthDigitSubsequence,
   normalizeStreetForCompare,
   normalizeUsStateCode,
@@ -67,6 +68,11 @@ const run = () => {
         normalHousingCity: 'Beaumont',
         normalHousingState: 'CA',
         normalHousingZip: '92223',
+        rcfeName: 'Sunrise Care Home',
+        rcfeStreet: '9 Other Avenue',
+        rcfeCity: 'Beaumont',
+        rcfeState: 'CA',
+        rcfeZip: '92223',
       },
     ],
     mifRows: [
@@ -113,6 +119,16 @@ const run = () => {
   assert.equal(rows[0].canUpdateAuthFromMif, true);
   assert.deepEqual(caspioAuthUpdateFromMif(rows[0]), { Authorization_Number_T2038: '12233445566778' });
   assert.equal(rows[0].addressIssue, 'mismatch');
+  assert.equal(rows[0].hasRcfeName, true);
+  assert.equal(rows[0].caspioAddressIsRcfeAddress, true);
+  assert.equal(rows[0].mifAddressIsRcfeAddress, false);
+  assert.equal(
+    housingAddressesMatch(
+      { street: '9 Other Ave', city: 'Beaumont', state: 'CA', zip: '92223' },
+      { street: '9 Other Avenue', city: 'Beaumont', state: 'California', zip: '92223-1111' }
+    ),
+    true
+  );
   assert.equal(rows[0].canUpdateAddressFromMif, true);
   assert.deepEqual(caspioHousingUpdateFromMif(rows[0]), {
     Normal_Housing_Street: '123 Main Street',

@@ -4,6 +4,7 @@ import {
   formatMifGeneratedDateLabel,
   resolveIlsMifAuthorizationFields,
 } from '@/lib/ils-mif-parse';
+import { isPlaceholderRcfeName } from '@/lib/rcfe-utils';
 import { formatUsDate, parseDateOnly } from '@/lib/t2038-claims';
 
 export const T2038_AUTH_MIN_DIGITS = 13;
@@ -77,6 +78,12 @@ export type T2038AuthDigitCheckRow = {
   addressIssue: T2038AddressIssue;
   addressIssueLabel: string;
   addressDiffs: T2038AddressFieldDiff[];
+  rcfeName: string;
+  hasRcfeName: boolean;
+  rcfeNameIsPlaceholder: boolean;
+  rcfeHousing: T2038HousingAddress;
+  caspioAddressIsRcfeAddress: boolean;
+  mifAddressIsRcfeAddress: boolean;
   canUpdateAuthFromMif: boolean;
   canUpdateAddressFromMif: boolean;
 };
@@ -335,6 +342,15 @@ export function compareHousingAddresses(
   return { issue: caspioBlank ? 'caspio_blank' : 'mismatch', diffs };
 }
 
+export function housingAddressesMatch(left: T2038HousingAddress, right: T2038HousingAddress): boolean {
+  if (!(right.street || right.city || right.zip) || !(left.street || left.city || left.zip)) return false;
+  return compareHousingAddresses(left, right).issue === 'ok';
+}
+
+export function formatHousingAddress(address: T2038HousingAddress): string {
+  return [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
+}
+
 export function caspioAuthUpdateFromMif(row: Pick<T2038AuthDigitCheckRow, 'expectedMifAuthorizationNumber' | 'canUpdateAuthFromMif'>): Record<string, string> | null {
   if (!row.canUpdateAuthFromMif) return null;
   const auth = clean(row.expectedMifAuthorizationNumber);
@@ -371,6 +387,11 @@ type CaspioMemberInput = {
   normalHousingCity?: string;
   normalHousingState?: string;
   normalHousingZip?: string;
+  rcfeName?: string;
+  rcfeStreet?: string;
+  rcfeCity?: string;
+  rcfeState?: string;
+  rcfeZip?: string;
 };
 
 type MifRowInput = {
@@ -452,6 +473,11 @@ export function mapCaspioMemberForAuthCheck(raw: Record<string, unknown>): Caspi
     normalHousingZip: clean(
       raw.Normal_Housing_Zip || raw['Normal Housing Zip'] || raw['Normal Housing_Zip'] || raw.Home_Zip
     ),
+    rcfeName: clean(raw.RCFE_Name || raw.rcfeName || raw.Assisted_Living_Facility_Name),
+    rcfeStreet: clean(raw.RCFE_Address || raw.RCFE_Street || raw.rcfeAddress),
+    rcfeCity: clean(raw.RCFE_City || raw.rcfeCity),
+    rcfeState: clean(raw.RCFE_State || raw.rcfeState),
+    rcfeZip: clean(raw.RCFE_Zip || raw.rcfeZip),
   };
 }
 
@@ -654,6 +680,13 @@ export function buildT2038AuthDigitCheckRows(opts: {
         }
       : emptyHousing();
     const addressCompared = compareHousingAddresses(caspioHousing, mifHousing);
+    const rcfeName = clean(member.rcfeName);
+    const rcfeHousing: T2038HousingAddress = {
+      street: clean(member.rcfeStreet),
+      city: clean(member.rcfeCity),
+      state: clean(member.rcfeState),
+      zip: clean(member.rcfeZip),
+    };
     const canUpdateAuthFromMif = Boolean(
       expected?.authorizationNumber &&
         digitsOnlyAuth(expected.authorizationNumber) &&
@@ -693,6 +726,12 @@ export function buildT2038AuthDigitCheckRows(opts: {
       addressIssue: addressCompared.issue,
       addressIssueLabel: addressIssueLabelFor(addressCompared.issue),
       addressDiffs: addressCompared.diffs,
+      rcfeName,
+      hasRcfeName: Boolean(rcfeName),
+      rcfeNameIsPlaceholder: isPlaceholderRcfeName(rcfeName),
+      rcfeHousing,
+      caspioAddressIsRcfeAddress: housingAddressesMatch(caspioHousing, rcfeHousing),
+      mifAddressIsRcfeAddress: housingAddressesMatch(mifHousing, rcfeHousing),
       canUpdateAuthFromMif,
       canUpdateAddressFromMif,
     });

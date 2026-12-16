@@ -29,12 +29,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import type {
-  T2038AddressIssue,
-  T2038AuthDigitCheckRow,
-  T2038AuthDigitCheckSummary,
-  T2038AuthDigitIssue,
-  T2038HousingAddress,
+import {
+  formatHousingAddress,
+  type T2038AddressIssue,
+  type T2038AuthDigitCheckRow,
+  type T2038AuthDigitCheckSummary,
+  type T2038AuthDigitIssue,
+  type T2038HousingAddress,
 } from '@/lib/kaiser-t2038-auth-digit-check';
 
 type FilterKey =
@@ -83,8 +84,18 @@ function addressBadgeClass(issue: T2038AddressIssue) {
 }
 
 function formatHousing(address: T2038HousingAddress) {
-  const line = [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
-  return line || '—';
+  return formatHousingAddress(address) || '—';
+}
+
+function rcfeSummary(row: T2038AuthDigitCheckRow) {
+  if (!row.hasRcfeName) return 'No RCFE_Name';
+  const name = row.rcfeNameIsPlaceholder ? `${row.rcfeName} (placeholder)` : row.rcfeName;
+  if (!(row.rcfeHousing.street || row.rcfeHousing.city || row.rcfeHousing.zip)) {
+    return `RCFE_Name: ${name} · RCFE address not on file`;
+  }
+  return row.caspioAddressIsRcfeAddress
+    ? `RCFE_Name: ${name} · Caspio address is the RCFE address`
+    : `RCFE_Name: ${name} · Caspio address is not the RCFE address`;
 }
 
 function csvEscape(value: unknown) {
@@ -173,6 +184,8 @@ export default function KaiserT2038AuthCheckPage() {
         row.caspioHousing.city,
         row.mifHousing.street,
         row.mifHousing.city,
+        row.rcfeName,
+        row.rcfeHousing.street,
       ]
         .join(' ')
         .toLowerCase()
@@ -249,6 +262,9 @@ export default function KaiserT2038AuthCheckPage() {
       'MIF State',
       'MIF Zip',
       'MIF Address File',
+      'RCFE_Name',
+      'RCFE Address',
+      'Caspio address is RCFE address',
     ];
     const lines = [
       header.join(','),
@@ -278,6 +294,9 @@ export default function KaiserT2038AuthCheckPage() {
           row.mifHousing.state,
           row.mifHousing.zip,
           row.mifHousingFileName,
+          row.rcfeName,
+          formatHousingAddress(row.rcfeHousing),
+          row.caspioAddressIsRcfeAddress ? 'Yes' : 'No',
         ]
           .map(csvEscape)
           .join(',')
@@ -517,7 +536,7 @@ export default function KaiserT2038AuthCheckPage() {
                             {row.expectedMifAuthorizationNumber || '—'}
                           </TableCell>
                           <TableCell>{row.expectedMifDigitCount || '—'}</TableCell>
-                          <TableCell>
+                          <TableCell className="min-w-[240px] max-w-[320px]">
                             <Badge variant="outline" className={addressBadgeClass(row.addressIssue)}>
                               {row.addressIssue === 'ok' ? <CheckCircle2 className="mr-1 h-3 w-3" /> : null}
                               {row.addressIssue === 'ok'
@@ -528,6 +547,17 @@ export default function KaiserT2038AuthCheckPage() {
                                     ? 'Caspio blank'
                                     : 'No MIF'}
                             </Badge>
+                            {row.addressIssue === 'mismatch' || row.addressIssue === 'caspio_blank' ? (
+                              <div className="mt-1 space-y-0.5 text-xs leading-snug">
+                                <div>
+                                  <span className="font-medium">Caspio:</span> {formatHousing(row.caspioHousing)}
+                                </div>
+                                <div>
+                                  <span className="font-medium">MIF:</span> {formatHousing(row.mifHousing)}
+                                </div>
+                                <div className="text-muted-foreground">{rcfeSummary(row)}</div>
+                              </div>
+                            ) : null}
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className={issueBadgeClass(row.issue)}>
@@ -581,7 +611,7 @@ export default function KaiserT2038AuthCheckPage() {
                                   {row.caspioAuthorizationEnd || '—'}
                                   {row.nextAuthNumber ? ` · Next auth # ${row.nextAuthNumber}` : ''}
                                 </div>
-                                <div className="grid gap-2 md:grid-cols-2">
+                                <div className="grid gap-2 md:grid-cols-3">
                                   <div className="rounded border bg-white p-3">
                                     <div className="text-xs uppercase tracking-wide text-muted-foreground">
                                       Caspio Normal Housing
@@ -609,6 +639,28 @@ export default function KaiserT2038AuthCheckPage() {
                                             {diff.label}: Caspio {diff.caspioValue || '(blank)'} → MIF {diff.mifValue}
                                           </div>
                                         ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                  <div className="rounded border bg-white p-3">
+                                    <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                                      Caspio RCFE
+                                    </div>
+                                    <div className="mt-1">{row.hasRcfeName ? row.rcfeName : 'No RCFE_Name'}</div>
+                                    {row.rcfeNameIsPlaceholder ? (
+                                      <div className="mt-1 text-xs text-amber-800">Placeholder RCFE name</div>
+                                    ) : null}
+                                    <div className="mt-1 text-xs text-muted-foreground">
+                                      {formatHousing(row.rcfeHousing)}
+                                    </div>
+                                    <div className="mt-2 text-xs">
+                                      {row.caspioAddressIsRcfeAddress
+                                        ? 'Caspio Normal Housing matches the RCFE address.'
+                                        : 'Caspio Normal Housing does not match the RCFE address.'}
+                                    </div>
+                                    {row.mifAddressIsRcfeAddress ? (
+                                      <div className="mt-1 text-xs text-muted-foreground">
+                                        MIF residential address matches the RCFE address.
                                       </div>
                                     ) : null}
                                   </div>
