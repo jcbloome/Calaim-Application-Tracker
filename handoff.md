@@ -17,11 +17,7 @@
 
 ## Changes 2026-12-15
 
-- **SDS individual resubmit for rejected Shannon / Perez claims:** The 12/15 SDS batch marked Caspio `Claim_Status=Claim Submitted` (including Shannon Daniel PKs 23958–23960 and Perez Carlos PK 24128), so the blank-status SDS inventory went to 0 while the saved audit snapshot still listed those rows. Staff can now open **SDS resubmit**, check one claim at a time, download that claim’s 837P, and upload to SDS again. **Reopen blank Claim_Status** puts selected rows back on the blank queue after a failed SDS upload. Blank-status rows also have a per-claim **SDS EDI** button. After Update Caspio, the audit live-refreshes instead of reloading the stale snapshot. Files: `kaiser-t2038-claim-submit/route.ts`, `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-claim-audit.ts`, `handoff.md`.
-
-- **SDS 837P Connections ZIP+4:** Billing provider N4 now uses 9-digit ZIP `922625353` (was 5-digit `92262`). SDS requires ZIP+4. Files: `t2038-claims.ts`, `kaiser-sds-t2038-claims.ts`, `x12-837p.ts`, `handoff.md`.
-
-- **SDS filtered batch — Update Caspio Claim Submitted + today:** After SDS upload, the blank-status batch panel has **Update Caspio · Claim Submitted**. Writes `Claim_Status=Claim Submitted` and `Claim_Submit_Date_To_MCP` (falls back to `Claim_Submit_To_MCP` if that is the live column) using today unless staff change the date. Confirms before PUT and re-reads the Caspio row. Files: `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-claim-submit/route.ts`, `kaiser-t2038-claim-audit.ts`, `handoff.md`.
+- **Commit `148fd58e` — SDS resubmit + ZIP+4 + Update Caspio Claim Submitted:** Staff can reopen/resubmit SDS claims individually after a failed upload (Shannon Daniel PKs 23958–23960, Perez Carlos PK 24128). Billing N4 uses ZIP+4 `922625353`. After SDS upload, **Update Caspio · Claim Submitted** writes `Claim_Status` and today’s `Claim_Submit_Date_To_MCP`. Files: `kaiser-t2038-claim-audit/page.tsx`, `kaiser-t2038-claim-submit/route.ts`, `kaiser-t2038-claim-audit.ts`, `t2038-claims.ts`, `kaiser-sds-t2038-claims.ts`, `x12-837p.ts`, `handoff.md`.
 
 - **Commit `c15b5ac4` — SDS 837P add required Submitter EDI Contact Information (PER):** SDS rejected uploads with “Required segment (Submitter Edi Contact Information) missing, PER”. Loop 1000A now emits `PER*IC*{org}*TE*8003305993*EM*calaim@carehomefinders.com` immediately after `NM1*41`. Files: `x12-837p.ts`, `kaiser-sds-t2038-claims.ts`, `handoff.md`.
 
