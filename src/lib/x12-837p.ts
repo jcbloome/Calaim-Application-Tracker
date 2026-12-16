@@ -6,7 +6,7 @@ import { missingEdiSettings, payerIdForMember } from '@/lib/x12-270';
 import { sdsBillingZip } from '@/lib/t2038-claims';
 
 export type X12_837P_ClaimInput = {
-  /** Patient control / account number (CLM01 / CMS-1500 box 26) — Caspio Client_ID2. */
+  /** Patient control / claim ID (CLM01) — unique per claim, Client_ID2 + DOS. */
   patientControlNumber: string;
   lastName: string;
   firstName: string;
@@ -64,10 +64,10 @@ export const DEFAULT_837P_RENDERING_LAST_NAME = 'BLOOME';
 export const DEFAULT_837P_RENDERING_FIRST_NAME = 'JASON';
 
 /**
- * CMS-1500 box 1 Other. SBR09 CI (Commercial) prints as Other on Claim.MD / NUCC maps;
- * MC would print Medicaid.
+ * Kaiser CalAIM T2038 files as Medicaid (`SBR09 MC`), matching the 12/15 SDS upload
+ * that Stream processed. The 12/16 file used `CI` and SDS rejected it as non-standard.
  */
-export const SDS_837P_CLAIM_FILING_INDICATOR = 'CI';
+export const SDS_837P_CLAIM_FILING_INDICATOR = 'MC';
 
 const clean = (value: string, max: number) =>
   String(value || '')
@@ -220,13 +220,7 @@ export function build837P(
   const billState = clean(billing.billState, 2);
   const billZip = sdsBillingZip(billing.billZip);
   const taxonomy = clean(billing.billTaxonomy, 50);
-  const renderLast = clean(billing.renderLastName || DEFAULT_837P_RENDERING_LAST_NAME, 60);
-  const renderFirst = clean(billing.renderFirstName || DEFAULT_837P_RENDERING_FIRST_NAME, 35);
-  const facilityName = clean(billing.facilityName || billing.billName || edi.providerName, 60);
-  const facilityNpi = String(billing.facilityNpi || npi).replace(/\D/g, '').slice(0, 10) || npi;
-  const billPhone = String(billing.billContactPhone || DEFAULT_837P_SUBMITTER_PHONE)
-    .replace(/\D/g, '')
-    .slice(0, 10);
+  const seenControlNumbers = new Set<string>();
 
   for (const [payerId, payerClaims] of byPayer) {
     for (let start = 0; start < payerClaims.length; start += max) {
@@ -248,9 +242,6 @@ export function build837P(
       seg.push(`NM1*85*2*${billName}*****XX*${npi}`);
       seg.push(`N3*${billAddress}`);
       seg.push(`N4*${billCity}*${billState}*${billZip}`);
-      if (billPhone.length === 10) {
-        seg.push(`PER*IC*${billName}*TE*${billPhone}`);
-      }
       seg.push(`REF*EI*${taxId}`);
 
       let hl = 1;
@@ -266,8 +257,15 @@ export function build837P(
         const mod1 = clean(claim.mod1 || '', 2);
         const procComposite = mod1 ? `HC:${proc}:${mod1}` : `HC:${proc}`;
         const dos = clean(claim.serviceDateYyyymmdd, 8);
+        const controlNumber = clean(claim.patientControlNumber, 38);
+        if (!controlNumber || seenControlNumbers.has(controlNumber)) {
+          throw new Error(
+            `837P CLM01 must be unique in the file (duplicate or blank patient control number).`
+          );
+        }
+        seenControlNumbers.add(controlNumber);
         seg.push(`HL*${hl}*1*22*0`);
-        // Box 1 Other (CI). No Loop 2320 other insurance → box 11d No.
+        // Kaiser CalAIM: Medicaid filing indicator. No Loop 2320 other insurance.
         seg.push(`SBR*P*18*******${SDS_837P_CLAIM_FILING_INDICATOR}`);
         seg.push(
           `NM1*IL*1*${clean(claim.lastName, 60)}*${clean(claim.firstName, 35)}****MI*${clean(claim.memberId, 80)}`
@@ -279,24 +277,17 @@ export function build837P(
         seg.push(`DMG*D8*${clean(claim.birthDateYyyymmdd, 8)}${sex ? `*${sex}` : ''}`);
         seg.push(`NM1*PR*2*${clean(edi.payerName, 60)}*****PI*${clean(payerId, 80)}`);
         seg.push(
-          `CLM*${clean(claim.patientControlNumber, 38)}*${chargeStr}***${pos}:B:1*N*A*Y*Y`
+          `CLM*${controlNumber}*${chargeStr}***${pos}:B:1*Y*A*Y*Y`
         );
         if (claim.priorAuth.trim()) {
           seg.push(`REF*G1*${clean(claim.priorAuth, 50)}`);
         }
         seg.push(`HI*ABK:${diag}`);
-        // Box 31 / 24I ZZ / 24J taxonomy — rendering provider + taxonomy.
-        seg.push(`NM1*82*1*${renderLast}*${renderFirst}****XX*${npi}`);
-        seg.push(`PRV*PE*PXC*${taxonomy}`);
-        // Box 32 / 32A — service facility same as billing provider.
-        seg.push(`NM1*77*2*${facilityName}*****XX*${facilityNpi}`);
-        seg.push(`N3*${billAddress}`);
-        seg.push(`N4*${billCity}*${billState}*${billZip}`);
         seg.push('LX*1');
         // SV1 without SV111 so CMS-1500 box 24H stays blank (not N).
         seg.push(`SV1*${procComposite}*${chargeStr}*UN*${clean(claim.units || '1', 15)}***1`);
-        // Box 24A From and To are the same date of service.
-        seg.push(`DTP*472*RD8*${dos}-${dos}`);
+        // Single date of service uses D8. SDS accepted this on the 12/15 upload.
+        seg.push(`DTP*472*D8*${dos}`);
       }
 
       seg.push(`SE*${seg.length + 1}*${stControl}`);

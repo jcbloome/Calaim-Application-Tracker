@@ -147,7 +147,7 @@ export function to837ClaimInput(
   if (!dosYmd || !dob || !row.memberId || !row.clientId2 || !diagnosis) return null;
   if (!Number.isFinite(chargeNumber) || chargeNumber <= 0) return null;
   return {
-    patientControlNumber: String(row.clientId2 || '').trim().slice(0, 38),
+    patientControlNumber: `T2038-${String(row.clientId2 || '').trim()}-${dosYmd}`.slice(0, 38),
     lastName: row.memberLastName,
     firstName: row.memberFirstName,
     birthDateYyyymmdd: dob,

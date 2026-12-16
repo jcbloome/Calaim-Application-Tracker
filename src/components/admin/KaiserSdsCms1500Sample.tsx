@@ -52,12 +52,12 @@ export function KaiserSdsCms1500Sample({ sample }: { sample: Cms1500SampleFields
       <div className="grid gap-1 md:grid-cols-4">
         <Box n="1" label="Insurance type" className="md:col-span-2">
           <Check on={false} label="Medicare" />
-          <Check on={false} label="Medicaid" />
+          <Check on={sample.box1InsuranceType === 'MEDICAID'} label="Medicaid" />
           <Check on={false} label="Tricare" />
           <Check on={false} label="ChampVA" />
           <Check on={false} label="Group" />
           <Check on={false} label="FECA" />
-          <Check on={sample.box1InsuranceType === 'OTHER'} label="Other" />
+          <Check on={false} label="Other" />
         </Box>
         <Box n="1a" label="Insured's ID">
           {sample.box1aInsuredId || '—'}

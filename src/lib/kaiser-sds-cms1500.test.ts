@@ -44,17 +44,16 @@ const sample = buildKaiserSdsCms1500Sample(
   new Date(2026, 8, 15)
 );
 
-assert.equal(sample.box1InsuranceType, 'OTHER');
+assert.equal(sample.box1InsuranceType, 'MEDICAID');
 assert.equal(sample.box11dOtherPlan, 'NO');
 assert.equal(sample.box24aFrom, '09 15 26');
 assert.equal(sample.box24aTo, '09 15 26');
 assert.equal(sample.box24hEpsdt, '');
 assert.equal(sample.box24iQualifier, 'ZZ');
 assert.equal(sample.box24jTaxonomy, '251B00000X');
-assert.equal(sample.box26PatientAccount, '7896');
+assert.equal(sample.box26PatientAccount, 'T2038-7896-20260915');
 assert.equal(sample.box29AmountPaid, '');
-assert.equal(sample.box31Signature, '');
-assert.equal(sample.box31Date, '');
+assert.equal(sample.box31Signature, 'SIGNATURE ON FILE');
 assert.equal(sample.box32FacilityName, 'Connections Care Home Consultants');
 assert.equal(sample.box33BillingName, sample.box32FacilityName);
 assert.equal(sample.box32aNpi, '1508537325');
@@ -83,7 +82,7 @@ const rawSample = buildKaiserSdsCms1500SampleFromRawMember(
 assert.equal(rawSample.box2PatientName, 'Test, Member');
 assert.equal(rawSample.box3Sex, 'F');
 assert.equal(rawSample.box23PriorAuth, 'AUTH123');
-assert.equal(rawSample.box26PatientAccount, '7896');
+assert.equal(rawSample.box26PatientAccount, 'T2038-7896-20260915');
 assert.equal(rawSample.box24aFrom, '09 15 26');
 
 console.log('kaiser SDS CMS-1500 sample fields ok');
