@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/firebase';
 import { useAdmin } from '@/hooks/use-admin';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -244,9 +245,26 @@ function rowToKaiserMember(row: KaiserT2038ClaimAuditRow): KaiserMember {
 }
 
 export default function KaiserT2038ClaimAuditPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading Claim Audit / SDS…
+        </div>
+      }
+    >
+      <KaiserT2038ClaimAuditPageInner />
+    </Suspense>
+  );
+}
+
+function KaiserT2038ClaimAuditPageInner() {
   const auth = useAuth();
   const { isAdmin, isLoading: isAdminLoading } = useAdmin();
   const { toast } = useToast();
+  const searchParams = useSearchParams() ?? new URLSearchParams();
+  const sdsFocusOpenedRef = useRef(false);
   const [rows, setRows] = useState<KaiserT2038ClaimAuditRow[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [fetchedAt, setFetchedAt] = useState('');
@@ -331,6 +349,9 @@ export default function KaiserT2038ClaimAuditPage() {
     return `${y}-${m}-${d}`;
   });
   const [isMarkingSdsSubmitted, setIsMarkingSdsSubmitted] = useState(false);
+  /** PK ids from the last SDS EDI batch download — one confirm covers the whole batch. */
+  const [lastSdsBatchPkIds, setLastSdsBatchPkIds] = useState<string[]>([]);
+  const [sdsBatchUploadConfirmed, setSdsBatchUploadConfirmed] = useState(false);
   type Cms1500SampleRow = {
     id: string;
     caspioClaimPkId: string;
@@ -1738,6 +1759,14 @@ export default function KaiserT2038ClaimAuditPage() {
         }
         setUnsubmittedSdsOpen(true);
         setSummaryUnsubmittedOpen(true);
+        // Deep-link from old SDS Claims URL (?focus=sds) lands on the SDS batch panel.
+        if (typeof document !== 'undefined') {
+          window.requestAnimationFrame(() => {
+            document
+              .getElementById('claim-audit-sds-batch')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
       } catch (err: unknown) {
         toast({
           title: 'Could not load blank Claim_Status claims',
@@ -1750,6 +1779,15 @@ export default function KaiserT2038ClaimAuditPage() {
     },
     [auth.currentUser, toast]
   );
+
+  // Old /admin/tools/kaiser-sds-claims redirects here with ?focus=sds.
+  useEffect(() => {
+    if (!isAdmin || isAdminLoading) return;
+    if (searchParams.get('focus') !== 'sds') return;
+    if (sdsFocusOpenedRef.current) return;
+    sdsFocusOpenedRef.current = true;
+    void loadUnsubmittedSdsBatch();
+  }, [isAdmin, isAdminLoading, loadUnsubmittedSdsBatch, searchParams]);
 
   /** Open SDS checkbox selection for one queue member (blank Claim_Status already in Caspio). */
   const openSdsSelectionForMember = useCallback(
@@ -1825,9 +1863,12 @@ export default function KaiserT2038ClaimAuditPage() {
         blob
       );
       setEdiFileLogRefresh((value) => value + 1);
+      setLastSdsBatchPkIds(pkIds);
+      setSdsBatchUploadConfirmed(false);
+      setSelectedUnsubmittedPkIds(new Set(pkIds));
       toast({
         title: 'SDS EDI ready',
-        description: `${body.included || pkIds.length} already-in-Caspio claim(s) — upload in SDS, then Update Caspio (Claim Submitted + today’s Claim_Submit_Date_To_MCP).`,
+        description: `${body.included || pkIds.length} claim(s) downloaded — upload in SDS, then check “batch uploaded” once and Update Caspio (Claim_Acceptance Pending + Claim_Submit_Date_To_MCP).`,
       });
     } catch (err: unknown) {
       toast({
@@ -1954,18 +1995,29 @@ export default function KaiserT2038ClaimAuditPage() {
   }, [auth.currentUser, load, loadUnsubmittedSdsBatch, selectedSdsResubmitPkIds, toast]);
 
   const markSelectedSdsSubmitted = useCallback(async () => {
-    const pkIds = [...selectedUnsubmittedPkIds];
+    // Prefer the last downloaded batch when present — one confirm covers every claim in that file.
+    const usingLastBatch = lastSdsBatchPkIds.length > 0;
+    if (usingLastBatch && !sdsBatchUploadConfirmed) {
+      toast({
+        title: 'Confirm SDS upload first',
+        description:
+          'Check “I uploaded this SDS batch to the portal” once for all claims in the file, then Update Caspio.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const pkIds = usingLastBatch ? [...lastSdsBatchPkIds] : [...selectedUnsubmittedPkIds];
     if (!pkIds.length) {
       toast({
         title: 'Nothing selected',
-        description: 'Select the claims you transmitted to SDS first.',
+        description: 'Download an SDS EDI batch (or select claims) first.',
         variant: 'destructive',
       });
       return;
     }
     const submitDate = sdsSubmitDate || new Date().toISOString().slice(0, 10);
     const ok = window.confirm(
-      `Update ${pkIds.length} Caspio claim row${pkIds.length === 1 ? '' : 's'}?\n\nClaim_Status → Claim Submitted\nClaim_Submit_Date_To_MCP → ${submitDate}`
+      `Update ${pkIds.length} Caspio claim row${pkIds.length === 1 ? '' : 's'} after SDS upload?\n\nClaim_Status → Claim Submitted\nClaim_Acceptance → Pending\nClaim_Submit_Date_To_MCP → ${submitDate}`
     );
     if (!ok) return;
     const user = auth.currentUser;
@@ -1991,9 +2043,11 @@ export default function KaiserT2038ClaimAuditPage() {
       }
       toast({
         title: 'Caspio updated',
-        description: `${body.updatedCount || pkIds.length} claim(s) · Claim_Status = Claim Submitted · Claim_Submit_Date_To_MCP ${body.claimSubmitToMcp || submitDate}.`,
+        description: `${body.updatedCount || pkIds.length} claim(s) · Claim_Status = Claim Submitted · Claim_Acceptance = Pending · Claim_Submit_Date_To_MCP ${body.claimSubmitToMcp || submitDate}.`,
       });
       setSelectedUnsubmittedPkIds(new Set());
+      setLastSdsBatchPkIds([]);
+      setSdsBatchUploadConfirmed(false);
       await loadUnsubmittedSdsBatch();
       void load('incremental', { silent: true, forceCaspio: true });
     } catch (err: unknown) {
@@ -2007,8 +2061,10 @@ export default function KaiserT2038ClaimAuditPage() {
     }
   }, [
     auth.currentUser,
+    lastSdsBatchPkIds,
     load,
     loadUnsubmittedSdsBatch,
+    sdsBatchUploadConfirmed,
     sdsSubmitDate,
     selectedUnsubmittedPkIds,
     toast,
@@ -2173,14 +2229,17 @@ export default function KaiserT2038ClaimAuditPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Kaiser T2038 Claim Audit</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Kaiser T2038 Claim Audit / SDS</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Kaiser members (<span className="font-medium">Authorized</span> or{' '}
+            Claim month audit plus SDS 837P batch download, CMS-1500 sample, and EDI file log (merged from the old
+            Kaiser SDS Claims page). Kaiser members (<span className="font-medium">Authorized</span> or{' '}
             <span className="font-medium">H2022</span>, plus ended auths) vs{' '}
             <span className="font-medium">Kaiser-only</span>{' '}
             <code className="text-xs">CalAIM_Claim_Submit_T2038</code> rows (<code className="text-xs">MCP</code>).{' '}
             <span className="font-medium">Unsubmitted</span> = blank <code className="text-xs">Claim_Status</code>{' '}
-            (entered in Caspio, not sent to clearinghouse).{' '}
+            (entered in Caspio, not sent to clearinghouse). After SDS portal upload, one batch checkbox updates Caspio{' '}
+            <code className="text-xs">Claim_Acceptance</code> to Pending and{' '}
+            <code className="text-xs">Claim_Submit_Date_To_MCP</code>.{' '}
             <span className="font-medium">No claims yet</span> = no clearinghouse-submitted rows on the member (prior
             auths count). Gap months start at the first claim on/after the current auth start through auth end / today;
             gaps from <span className="font-medium">2025</span> or <span className="font-medium">older than 3 months</span>{' '}
@@ -2501,13 +2560,14 @@ export default function KaiserT2038ClaimAuditPage() {
                 SDS resubmit
               </Button>
               <span className="self-center text-[11px] text-muted-foreground">
-                Already in Caspio = SDS only (no new insert) · then mark Claim Submitted + date
+                Already in Caspio = SDS only · one batch check → Claim_Acceptance Pending + submit date
               </span>
             </div>
           </CardContent>
         </Card>
       ) : null}
 
+      <div id="claim-audit-sds" className="scroll-mt-20 space-y-6">
       <KaiserSdsEdiFileLogCard getToken={getAdminToken} refreshToken={ediFileLogRefresh} />
 
       {hasSavedRun ? (
@@ -2626,6 +2686,7 @@ export default function KaiserT2038ClaimAuditPage() {
           ) : null}
         </Card>
       ) : null}
+      </div>
 
       {pushedLogOpen ? (
         <Card className="border-emerald-200/80">
@@ -3102,7 +3163,7 @@ export default function KaiserT2038ClaimAuditPage() {
               ) : null}
             </div>
 
-            <div className="rounded border border-amber-200">
+            <div id="claim-audit-sds-batch" className="scroll-mt-20 rounded border border-amber-200">
               <div className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <button
                   type="button"
@@ -3198,8 +3259,9 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="space-y-3 border-t border-amber-200 bg-white px-3 py-3">
                   <p className="text-xs text-amber-950">
                     These rows are already in Caspio with blank Claim_Status. Build SDS 837P only — do
-                    not insert again. After portal transmit, Update Caspio: Claim_Status = Claim
-                    Submitted and Claim_Submit_Date_To_MCP = today (logged).
+                    not insert again. After portal upload, check the one batch confirm, then Update
+                    Caspio: Claim_Status = Claim Submitted, Claim_Acceptance = Pending, and
+                    Claim_Submit_Date_To_MCP = the date below.
                   </p>
                   <div className="flex flex-wrap items-end gap-2">
                     <Button
@@ -3249,24 +3311,60 @@ export default function KaiserT2038ClaimAuditPage() {
                     <Button
                       type="button"
                       size="sm"
-                      variant="secondary"
-                      disabled={isMarkingSdsSubmitted || selectedUnsubmittedPkIds.size === 0}
-                      onClick={() => void markSelectedSdsSubmitted()}
-                    >
-                      {isMarkingSdsSubmitted ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                      ) : null}
-                      Update Caspio · Claim Submitted ({selectedUnsubmittedPkIds.size})
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
                       variant="ghost"
                       onClick={() => void loadUnsubmittedSdsBatch()}
                     >
                       Refresh
                     </Button>
                   </div>
+                  {lastSdsBatchPkIds.length > 0 ? (
+                    <div className="rounded border border-amber-300 bg-amber-50/80 px-3 py-2 space-y-2">
+                      <label className="flex items-start gap-2 text-sm text-amber-950">
+                        <Checkbox
+                          checked={sdsBatchUploadConfirmed}
+                          onCheckedChange={(value) => setSdsBatchUploadConfirmed(value === true)}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          I uploaded this SDS batch to the portal ({lastSdsBatchPkIds.length} claim
+                          {lastSdsBatchPkIds.length === 1 ? '' : 's'} in the last EDI download). One
+                          check covers the whole batch.
+                        </span>
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={
+                          isMarkingSdsSubmitted ||
+                          !sdsBatchUploadConfirmed ||
+                          lastSdsBatchPkIds.length === 0
+                        }
+                        onClick={() => void markSelectedSdsSubmitted()}
+                      >
+                        {isMarkingSdsSubmitted ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        Update Caspio for batch · Pending + submit date (
+                        {lastSdsBatchPkIds.length})
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={isMarkingSdsSubmitted || selectedUnsubmittedPkIds.size === 0}
+                        onClick={() => void markSelectedSdsSubmitted()}
+                      >
+                        {isMarkingSdsSubmitted ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        Update Caspio · Pending + submit date ({selectedUnsubmittedPkIds.size})
+                      </Button>
+                    </div>
+                  )}
                   <div className="max-h-72 overflow-auto rounded border">
                     {unsubmittedSdsLoading ? (
                       <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">

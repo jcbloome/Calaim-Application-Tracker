@@ -14,6 +14,7 @@ import {
   appendClaimAuditActivity,
   appendClaimPushedLog,
   appendClaimSdsSubmitLog,
+  CASPIO_CLAIM_ACCEPTANCE_PENDING,
   CASPIO_CLAIM_STATUS_SUBMITTED,
   CASPIO_CLAIM_SUBMIT_DATE_FIELDS,
   pickCaspioClaimSubmitDateField,
@@ -665,12 +666,14 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
   );
 
   const liveByPk = new Map<string, Record<string, unknown>>();
+  let livePkLookupOk = false;
   try {
     const credentials = getCaspioCredentialsFromEnv();
     const liveRows = await fetchCaspioClaimsByPks(
       credentials,
       blankDocs.map((row) => row.pkId)
     );
+    livePkLookupOk = true;
     for (const row of liveRows) {
       const pk = String(row.PK_ID || '').trim();
       if (pk) liveByPk.set(pk, row);
@@ -682,8 +685,28 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
   const nowIso = new Date().toISOString();
   const out: UnsubmittedClaimRow[] = [];
   let droppedHealthNet = 0;
+  let droppedMissingLive = 0;
   for (const blank of blankDocs) {
     const live = liveByPk.get(blank.pkId);
+    // When Caspio PK lookup succeeded but this PK is gone, the blank was deleted in Caspio —
+    // soft-delete inventory so SDS does not keep showing stale Firestore blanks.
+    if (livePkLookupOk && !live) {
+      droppedMissingLive += 1;
+      try {
+        await blank.ref.set(
+          {
+            deleted: true,
+            deletedReason: 'missing_from_caspio',
+            deletedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } catch {
+        // skip soft-delete failures
+      }
+      continue;
+    }
     const record = live ? { ...blank.record, ...live, PK_ID: blank.pkId } : blank.record;
     if (live) {
       const compact = compactClaimRecordForStorage(record);
@@ -784,6 +807,11 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
   if (droppedHealthNet > 0) {
     console.info(
       `[kaiser-t2038-claim-submit] SDS inventory dropped ${droppedHealthNet} non-Kaiser / Health Net blank Claim_Status row(s)`
+    );
+  }
+  if (droppedMissingLive > 0) {
+    console.info(
+      `[kaiser-t2038-claim-submit] SDS inventory soft-deleted ${droppedMissingLive} blank row(s) missing from Caspio (deleted PKs)`
     );
   }
   out.sort((a, b) => {
@@ -1087,28 +1115,48 @@ async function updateCaspioClaimSubmitted(
   ];
   let lastError = '';
   let usedField = preferred;
+  let acceptanceWritten = false;
   for (const dateField of dateFields) {
-    const payload = {
-      Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
-      [dateField]: submitDateUs,
-    };
-    const result = await putCaspioClaimFields(credentials, token, pkId, payload);
-    if (result.ok) {
-      usedField = dateField;
-      const verified = await fetchCaspioClaimByPk(credentials, token, pkId);
-      const status = String(verified?.Claim_Status || '').trim();
-      if (status && status !== CASPIO_CLAIM_STATUS_SUBMITTED) {
-        throw new Error(
-          `Caspio PK_ID ${pkId} Claim_Status is "${status}" after update (expected ${CASPIO_CLAIM_STATUS_SUBMITTED}).`
-        );
+    // Prefer writing Claim_Acceptance Pending with Claim Submitted + submit date.
+    const payloadAttempts: Array<Record<string, string>> = [
+      {
+        Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
+        Claim_Acceptance: CASPIO_CLAIM_ACCEPTANCE_PENDING,
+        [dateField]: submitDateUs,
+      },
+      {
+        Claim_Status: CASPIO_CLAIM_STATUS_SUBMITTED,
+        [dateField]: submitDateUs,
+      },
+    ];
+    for (const payload of payloadAttempts) {
+      const result = await putCaspioClaimFields(credentials, token, pkId, payload);
+      if (result.ok) {
+        usedField = dateField;
+        acceptanceWritten = Object.prototype.hasOwnProperty.call(payload, 'Claim_Acceptance');
+        const verified = await fetchCaspioClaimByPk(credentials, token, pkId);
+        const status = String(verified?.Claim_Status || '').trim();
+        if (status && status !== CASPIO_CLAIM_STATUS_SUBMITTED) {
+          throw new Error(
+            `Caspio PK_ID ${pkId} Claim_Status is "${status}" after update (expected ${CASPIO_CLAIM_STATUS_SUBMITTED}).`
+          );
+        }
+        return { payload, dateField: usedField, acceptanceWritten };
       }
-      return { payload, dateField: usedField };
-    }
-    lastError = `Caspio update failed for PK_ID ${pkId} (HTTP ${result.status}): ${
-      result.text.slice(0, 220) || 'update rejected'
-    }`;
-    // Unknown column — try the other submit-date field name.
-    if (!/FieldNotFound|not found|does not exist/i.test(result.text)) {
+      lastError = `Caspio update failed for PK_ID ${pkId} (HTTP ${result.status}): ${
+        result.text.slice(0, 220) || 'update rejected'
+      }`;
+      // Unknown Claim_Acceptance — retry without it on same date field.
+      if (
+        Object.prototype.hasOwnProperty.call(payload, 'Claim_Acceptance') &&
+        /FieldNotFound|not found|does not exist|Claim_Acceptance/i.test(result.text)
+      ) {
+        continue;
+      }
+      // Unknown date column — try the other submit-date field name.
+      if (/FieldNotFound|not found|does not exist/i.test(result.text)) {
+        break;
+      }
       throw new Error(lastError);
     }
   }
@@ -2071,6 +2119,9 @@ export async function POST(request: NextRequest) {
                 ? { ...(data.record as Record<string, unknown>) }
                 : { ...data };
             record.Claim_Status = CASPIO_CLAIM_STATUS_SUBMITTED;
+            if (updated.acceptanceWritten) {
+              record.Claim_Acceptance = CASPIO_CLAIM_ACCEPTANCE_PENDING;
+            }
             record[updated.dateField] = submitDateUs;
             record.Claim_Submit_Date_To_MCP = submitDateUs;
             record.Claim_Submit_To_MCP = submitDateUs;
@@ -2109,7 +2160,7 @@ export async function POST(request: NextRequest) {
               monthKey,
               memberName: meta?.memberName || '',
               action: 'sds_submitted',
-              summary: `SDS submitted · Claim_Status ${CASPIO_CLAIM_STATUS_SUBMITTED} · Claim_Submit_Date_To_MCP ${submitDateUs}${
+              summary: `SDS uploaded · Claim_Status ${CASPIO_CLAIM_STATUS_SUBMITTED} · Claim_Acceptance ${CASPIO_CLAIM_ACCEPTANCE_PENDING} · Claim_Submit_Date_To_MCP ${submitDateUs}${
                 dos ? ` · DOS ${dos}` : ''
               } · PK_ID ${pkId}`,
               actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
@@ -2120,6 +2171,7 @@ export async function POST(request: NextRequest) {
                 caspioClaimPkId: pkId,
                 claimSubmitToMcp: submitDateUs,
                 claimStatus: CASPIO_CLAIM_STATUS_SUBMITTED,
+                claimAcceptance: CASPIO_CLAIM_ACCEPTANCE_PENDING,
                 batchId,
               },
             });
@@ -2144,12 +2196,13 @@ export async function POST(request: NextRequest) {
         batchId,
         claimSubmitToMcp: submitDateUs,
         claimStatus: CASPIO_CLAIM_STATUS_SUBMITTED,
+        claimAcceptance: CASPIO_CLAIM_ACCEPTANCE_PENDING,
         updatedCount: okCount,
         failedCount: failCount,
         results,
         message:
           failCount === 0
-            ? `Marked ${okCount} claim(s) Claim Submitted · Claim_Submit_Date_To_MCP ${submitDateUs}`
+            ? `Marked ${okCount} claim(s) Claim Submitted · Claim_Acceptance Pending · Claim_Submit_Date_To_MCP ${submitDateUs}`
             : `Updated ${okCount}, failed ${failCount}`,
         error:
           failCount > 0

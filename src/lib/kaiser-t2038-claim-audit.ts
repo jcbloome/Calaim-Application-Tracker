@@ -25,6 +25,9 @@ export const KAISER_T2038_SDS_SUBMIT_LOG_COLLECTION = 'kaiser_t2038_sds_submit_l
 /** Caspio Claim_Status after SDS / clearinghouse transmit. */
 export const CASPIO_CLAIM_STATUS_SUBMITTED = 'Claim Submitted';
 
+/** Caspio Claim_Acceptance after staff confirms the SDS batch was uploaded. */
+export const CASPIO_CLAIM_ACCEPTANCE_PENDING = 'Pending';
+
 /**
  * Live CalAIM_Claim_Submit_T2038 submit-date column. Staff/Caspio UI uses
  * Claim_Submit_Date_To_MCP; older notes used Claim_Submit_To_MCP.
