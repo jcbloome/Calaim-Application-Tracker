@@ -41,7 +41,10 @@ import {
 } from '@/lib/kaiser-t2038-claim-audit';
 import { formatUsDate, parseDateOnly } from '@/lib/t2038-claims';
 import { buildKaiserSdsCms1500SampleFromRawMember } from '@/lib/kaiser-sds-cms1500';
-import { saveKaiserSdsEdiFileLog } from '@/lib/kaiser-sds-edi-file-log';
+import {
+  markKaiserSdsEdiFileLogStep3Complete,
+  saveKaiserSdsEdiFileLog,
+} from '@/lib/kaiser-sds-edi-file-log';
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
   sanitizeT2038ClaimSettings,
@@ -2069,6 +2072,9 @@ export async function POST(request: NextRequest) {
             .filter(Boolean)
         : [];
       const submitDateRaw = String(body.claimSubmitToMcp || body.submitDate || '').trim();
+      const forceAlreadySubmitted = Boolean(
+        body.forceAlreadySubmitted || body.confirmAlreadyMarked || body.override
+      );
       // Default to today when staff omit the date after SDS upload.
       const submitParsed =
         parseDateOnly(submitDateRaw) || parseDateOnly(new Date().toLocaleDateString('en-US'));
@@ -2089,6 +2095,73 @@ export async function POST(request: NextRequest) {
       const byPk = new Map(inventory.map((row) => [row.caspioClaimPkId, row]));
       // Also allow marking when inventory already refreshed — load raw claims by PK.
       const token = await getCaspioToken(credentials);
+
+      // Warn when Step 3 already ran for these claim rows (unless staff confirm override).
+      if (!forceAlreadySubmitted) {
+        const liveRows = await fetchCaspioClaimsByPks(credentials, pkIds);
+        const alreadyMarked = liveRows
+          .map((row) => {
+            const pkId = String(row.PK_ID || row.pkId || '').trim();
+            const status = String(row.Claim_Status || '').trim();
+            const statusNorm = status.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+            if (statusNorm !== 'claim submitted') return null;
+            const meta = byPk.get(pkId);
+            const memberName =
+              String(
+                row.Client_Name ||
+                  [row.Client_Last, row.Client_First].filter(Boolean).join(', ') ||
+                  meta?.memberName ||
+                  ''
+              ).trim() || pkId;
+            const dos = String(
+              row.Date_of_Service || row.DOS || meta?.caspioDateOfService || ''
+            ).trim();
+            const acceptance = String(row.Claim_Acceptance || '').trim();
+            const submitDate = String(
+              row.Claim_Submit_Date_To_MCP || row.Claim_Submit_To_MCP || ''
+            ).trim();
+            return {
+              pkId,
+              memberName,
+              dateOfService: dos,
+              claimStatus: status,
+              claimAcceptance: acceptance,
+              claimSubmitToMcp: submitDate,
+            };
+          })
+          .filter(Boolean) as Array<{
+          pkId: string;
+          memberName: string;
+          dateOfService: string;
+          claimStatus: string;
+          claimAcceptance: string;
+          claimSubmitToMcp: string;
+        }>;
+        if (alreadyMarked.length) {
+          const sample = alreadyMarked
+            .slice(0, 6)
+            .map((row) =>
+              [row.memberName, row.dateOfService ? `DOS ${row.dateOfService}` : '', `PK ${row.pkId}`]
+                .filter(Boolean)
+                .join(' · ')
+            )
+            .join('\n');
+          return NextResponse.json(
+            {
+              success: false,
+              needsConfirmAlreadyMarked: true,
+              alreadyMarkedCount: alreadyMarked.length,
+              alreadyMarked,
+              error: `${alreadyMarked.length} claim(s) already have Claim_Status = Claim Submitted. Confirm to overwrite.`,
+              message: `${alreadyMarked.length} claim(s) were already marked Step 3 before:\n${sample}${
+                alreadyMarked.length > 6 ? '\n…' : ''
+              }`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       const batchId = `sds-${Date.now().toString(36)}`;
       const submittedAt = new Date().toISOString();
       const results: Array<{
@@ -2190,6 +2263,20 @@ export async function POST(request: NextRequest) {
 
       const okCount = results.filter((row) => row.ok).length;
       const failCount = results.filter((row) => !row.ok).length;
+      let fileLogIdsMarked: string[] = [];
+      if (okCount > 0) {
+        try {
+          fileLogIdsMarked = await markKaiserSdsEdiFileLogStep3Complete(adminDb, {
+            fileLogId: String(body.fileLogId || '').trim(),
+            claimPkIds: results.filter((row) => row.ok).map((row) => row.pkId),
+            actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
+            actorEmail: String(authz.email || '').trim(),
+            completedAt: submittedAt,
+          });
+        } catch (err) {
+          console.error('[kaiser-t2038-claim-submit] Step 3 file-log mark failed', err);
+        }
+      }
       return NextResponse.json({
         success: failCount === 0,
         action: 'mark_sds_submitted',
@@ -2199,6 +2286,7 @@ export async function POST(request: NextRequest) {
         claimAcceptance: CASPIO_CLAIM_ACCEPTANCE_PENDING,
         updatedCount: okCount,
         failedCount: failCount,
+        fileLogIdsMarked,
         results,
         message:
           failCount === 0

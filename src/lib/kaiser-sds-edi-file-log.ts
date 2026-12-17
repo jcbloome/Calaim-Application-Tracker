@@ -44,7 +44,47 @@ export type KaiserSdsEdiFileLogEntry = {
   ediBytes: number;
   hasEdi: boolean;
   claims: KaiserSdsEdiFileClaim[];
+  /** Set after Step 3 marks Claim Submitted · Pending · submit date for this batch. */
+  step3CompletedAt: string;
+  step3CompletedByName: string;
+  step3CompletedByEmail: string;
+  /** Live Caspio: how many batch PKs already have Claim_Status = Claim Submitted. */
+  step3AlreadyMarkedCount?: number;
+  step3PkCount?: number;
+  /** True when Step 3 was logged or every stored PK is already Claim Submitted in Caspio. */
+  step3Complete?: boolean;
 };
+
+export function isClaimStatusSubmitted(value: unknown) {
+  const status = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  return status === 'claim submitted';
+}
+
+export function applyStep3CaspioEnrichment(
+  entry: KaiserSdsEdiFileLogEntry,
+  submittedPkIds: Set<string>
+): KaiserSdsEdiFileLogEntry {
+  const pkIds = [
+    ...new Set(
+      (entry.claims || [])
+        .map((claim) => String(claim.caspioClaimPkId || '').trim())
+        .filter(Boolean)
+    ),
+  ];
+  const alreadyMarkedCount = pkIds.filter((pkId) => submittedPkIds.has(pkId)).length;
+  const loggedComplete = Boolean(entry.step3CompletedAt);
+  const allMarked = pkIds.length > 0 && alreadyMarkedCount >= pkIds.length;
+  return {
+    ...entry,
+    step3PkCount: pkIds.length,
+    step3AlreadyMarkedCount: alreadyMarkedCount,
+    step3Complete: loggedComplete || allMarked,
+  };
+}
 
 const MAX_EDI_CHARS = 900_000;
 const MAX_CLAIMS = 2000;
@@ -79,18 +119,28 @@ export function toKaiserSdsEdiFileLogEntry(
   opts?: { includeEdi?: boolean }
 ): KaiserSdsEdiFileLogEntry & { edi?: string } {
   const row = data || {};
+  const storedPkIds = Array.isArray(row.claimPkIds)
+    ? (row.claimPkIds as unknown[]).map((id) => clip(id, 40)).filter(Boolean)
+    : [];
   const storedClaims = sanitizeKaiserSdsEdiClaims(
     Array.isArray(row.claims) ? (row.claims as Array<Partial<KaiserSdsEdiFileClaim>>) : []
   );
-  const claims = storedClaims.length
-    ? storedClaims
+  const claimsWithPk = storedClaims.map((claim, index) =>
+    claim.caspioClaimPkId
+      ? claim
+      : { ...claim, caspioClaimPkId: storedPkIds[index] || '' }
+  );
+  const claims = claimsWithPk.length
+    ? claimsWithPk
     : sanitizeKaiserSdsEdiClaims(
-        Array.isArray(row.clientIds)
-          ? (row.clientIds as unknown[]).map((id) => ({
-              patientControlNumber: String(id || '').trim(),
-              clientId2: String(id || '').trim(),
-            }))
-          : []
+        storedPkIds.length
+          ? storedPkIds.map((pkId) => ({ caspioClaimPkId: pkId }))
+          : Array.isArray(row.clientIds)
+            ? (row.clientIds as unknown[]).map((id) => ({
+                patientControlNumber: String(id || '').trim(),
+                clientId2: String(id || '').trim(),
+              }))
+            : []
       );
   const edi = String(row.edi || '');
   const sourceRaw = clip(row.source, 40);
@@ -115,9 +165,69 @@ export function toKaiserSdsEdiFileLogEntry(
     ediBytes: Number(row.ediBytes) || edi.length,
     hasEdi: Boolean(edi) || Boolean(row.hasEdi),
     claims,
+    step3CompletedAt: clip(row.step3CompletedAt, 40),
+    step3CompletedByName: clip(row.step3CompletedByName, 120),
+    step3CompletedByEmail: clip(row.step3CompletedByEmail, 120),
   };
   if (opts?.includeEdi && edi) entry.edi = edi;
   return entry;
+}
+
+/** Mark a generated SDS batch as Step 3 complete (greys out the log action until override). */
+export async function markKaiserSdsEdiFileLogStep3Complete(
+  adminDb: any,
+  opts: {
+    fileLogId?: string;
+    claimPkIds?: string[];
+    actorName?: string;
+    actorEmail?: string;
+    completedAt?: string;
+  }
+) {
+  const completedAt = clip(opts.completedAt, 40) || new Date().toISOString();
+  const actorName = clip(opts.actorName, 120);
+  const actorEmail = clip(opts.actorEmail, 120);
+  const payload = {
+    step3CompletedAt: completedAt,
+    step3CompletedByName: actorName,
+    step3CompletedByEmail: actorEmail,
+  };
+  const markedIds: string[] = [];
+  const fileLogId = clip(opts.fileLogId, 80);
+  if (fileLogId) {
+    await adminDb.collection(KAISER_SDS_CLAIM_RUNS_COLLECTION).doc(fileLogId).set(payload, {
+      merge: true,
+    });
+    markedIds.push(fileLogId);
+    return markedIds;
+  }
+  const pkSet = new Set(
+    (opts.claimPkIds || []).map((id) => clip(id, 40)).filter(Boolean)
+  );
+  if (!pkSet.size) return markedIds;
+  // Match recent generated batches whose stored PKs are covered by this Step 3.
+  const snap = await adminDb
+    .collection(KAISER_SDS_CLAIM_RUNS_COLLECTION)
+    .orderBy('createdAtIso', 'desc')
+    .limit(40)
+    .get();
+  for (const doc of snap.docs as Array<{
+    id: string;
+    data: () => Record<string, unknown>;
+    ref: { set: (data: Record<string, unknown>, opts: { merge: boolean }) => Promise<unknown> };
+  }>) {
+    const data = doc.data() || {};
+    if (clip(data.step3CompletedAt, 40)) continue;
+    const entry = toKaiserSdsEdiFileLogEntry(doc.id, data);
+    const runPks = entry.claims
+      .map((claim) => claim.caspioClaimPkId)
+      .filter(Boolean);
+    if (!runPks.length) continue;
+    if (!runPks.every((pk) => pkSet.has(pk))) continue;
+    await doc.ref.set(payload, { merge: true });
+    markedIds.push(doc.id);
+  }
+  return markedIds;
 }
 
 export async function saveKaiserSdsEdiFileLog(

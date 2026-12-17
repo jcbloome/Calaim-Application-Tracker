@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import {
+  applyStep3CaspioEnrichment,
   parseIsaControlNumber,
   sanitizeKaiserSdsEdiClaims,
   toKaiserSdsEdiFileLogEntry,
@@ -37,6 +38,22 @@ const listed = toKaiserSdsEdiFileLogEntry('abc', {
 assert.equal(listed.hasEdi, true);
 assert.equal(listed.isaControl, '797455860');
 assert.equal(listed.edi, undefined);
+assert.equal(listed.step3CompletedAt, '');
+
+const step3Done = toKaiserSdsEdiFileLogEntry('done', {
+  ...listed,
+  step3CompletedAt: '2026-12-17T21:00:00.000Z',
+  step3CompletedByName: 'Jason Bloome',
+});
+assert.equal(step3Done.step3CompletedAt, '2026-12-17T21:00:00.000Z');
+assert.equal(step3Done.step3CompletedByName, 'Jason Bloome');
+
+const inferred = applyStep3CaspioEnrichment(listed, new Set(['24249']));
+assert.equal(inferred.step3Complete, true);
+assert.equal(inferred.step3AlreadyMarkedCount, 1);
+assert.equal(inferred.step3PkCount, 1);
+const notDone = applyStep3CaspioEnrichment(listed, new Set());
+assert.equal(notDone.step3Complete, false);
 
 const downloaded = toKaiserSdsEdiFileLogEntry(
   'abc',

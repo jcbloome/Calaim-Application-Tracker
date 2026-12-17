@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, Download, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Download, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,9 @@ const ACTION_LABEL: Record<string, string> = {
   edi: 'Preview EDI',
   sds_page: 'SDS claims page',
 };
+
+/** Actions that created an SDS upload batch which still needs Caspio Step 3. */
+const STEP3_ACTIONS = new Set(['edi_unsubmitted', 'edi_pushed', 'sds_page', 'edi']);
 
 function formatWhen(iso: string) {
   const date = new Date(iso);
@@ -40,12 +43,30 @@ function downloadTextFile(filename: string, text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function pkIdsForRun(run: KaiserSdsEdiFileLogEntry) {
+  return [
+    ...new Set(
+      (run.claims || [])
+        .map((claim) => String(claim.caspioClaimPkId || '').trim())
+        .filter(Boolean)
+    ),
+  ];
+}
+
 export function KaiserSdsEdiFileLogCard({
   getToken,
   refreshToken = 0,
+  markingSdsSubmitted = false,
+  onMarkSdsSubmitted,
 }: {
   getToken: () => Promise<string>;
   refreshToken?: number;
+  markingSdsSubmitted?: boolean;
+  /** Step 3 for a past generated batch that skipped Mark Caspio. */
+  onMarkSdsSubmitted?: (
+    pkIds: string[],
+    opts?: { fileLogId?: string; override?: boolean }
+  ) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -53,6 +74,9 @@ export function KaiserSdsEdiFileLogCard({
   const [runs, setRuns] = useState<KaiserSdsEdiFileLogEntry[]>([]);
   const [expandedId, setExpandedId] = useState('');
   const [downloadingId, setDownloadingId] = useState('');
+  const [markingRunId, setMarkingRunId] = useState('');
+  /** Run ids where staff chose Override after Step 3 was already done. */
+  const [overrideRunIds, setOverrideRunIds] = useState<Set<string>>(() => new Set());
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -101,6 +125,31 @@ export function KaiserSdsEdiFileLogCard({
     }
   };
 
+  const markRunStep3 = async (run: KaiserSdsEdiFileLogEntry, override = false) => {
+    if (!onMarkSdsSubmitted) return;
+    const pkIds = pkIdsForRun(run);
+    if (!pkIds.length) {
+      setError(
+        `No Caspio PK_IDs stored for ${run.fileName || 'this file'} — cannot run Step 3 from this older log row.`
+      );
+      return;
+    }
+    setMarkingRunId(run.id);
+    setError('');
+    try {
+      await onMarkSdsSubmitted(pkIds, { fileLogId: run.id, override });
+      setOverrideRunIds((prev) => {
+        if (!prev.has(run.id)) return prev;
+        const next = new Set(prev);
+        next.delete(run.id);
+        return next;
+      });
+      await loadRuns();
+    } finally {
+      setMarkingRunId('');
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -113,8 +162,8 @@ export function KaiserSdsEdiFileLogCard({
           <div>
             <CardTitle>Generated SDS 837P files</CardTitle>
             <CardDescription>
-              Collapsed by default. Expand to re-download Kaiser batch `.edi` files built on Claim
-              Audit or the SDS claims page after an SDS upload.
+              Collapsed by default. Re-download a past `.edi`, or use Step 3 if you uploaded to SDS
+              but skipped Mark Caspio. Step 3 greys out after it runs — use Override to re-mark.
             </CardDescription>
           </div>
           <ChevronDown
@@ -136,8 +185,7 @@ export function KaiserSdsEdiFileLogCard({
           ) : null}
           {!loading && !runs.length ? (
             <p className="text-sm text-muted-foreground">
-              No generated 837P files logged yet. Download a batch from Claim Audit or the SDS claims
-              page to start the log.
+              No generated 837P files logged yet. Download a batch from Claim Audit to start the log.
             </p>
           ) : null}
           {runs.length ? (
@@ -145,6 +193,7 @@ export function KaiserSdsEdiFileLogCard({
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
+                    <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">When</th>
                     <th className="px-3 py-2">Source</th>
                     <th className="px-3 py-2">File</th>
@@ -155,14 +204,30 @@ export function KaiserSdsEdiFileLogCard({
                   </tr>
                 </thead>
                 <tbody>
-                  {runs.map((run) => (
+                  {runs.map((run, index) => (
                     <FragmentRow
                       key={run.id}
+                      runNumber={index + 1}
                       run={run}
                       expanded={expandedId === run.id}
                       downloading={downloadingId === run.id}
+                      marking={markingRunId === run.id}
+                      canMarkStep3={Boolean(onMarkSdsSubmitted) && STEP3_ACTIONS.has(run.action)}
+                      markBusy={markingSdsSubmitted || Boolean(markingRunId)}
+                      step3Done={
+                        Boolean(run.step3Complete || run.step3CompletedAt) &&
+                        !overrideRunIds.has(run.id)
+                      }
                       onToggle={() => setExpandedId((current) => (current === run.id ? '' : run.id))}
                       onDownload={() => void downloadRun(run)}
+                      onMarkStep3={() => void markRunStep3(run, overrideRunIds.has(run.id))}
+                      onOverride={() =>
+                        setOverrideRunIds((prev) => {
+                          const next = new Set(prev);
+                          next.add(run.id);
+                          return next;
+                        })
+                      }
                     />
                   ))}
                 </tbody>
@@ -176,25 +241,54 @@ export function KaiserSdsEdiFileLogCard({
 }
 
 function FragmentRow({
+  runNumber,
   run,
   expanded,
   downloading,
+  marking,
+  canMarkStep3,
+  markBusy,
+  step3Done,
   onToggle,
   onDownload,
+  onMarkStep3,
+  onOverride,
 }: {
+  runNumber: number;
   run: KaiserSdsEdiFileLogEntry;
   expanded: boolean;
   downloading: boolean;
+  marking: boolean;
+  canMarkStep3: boolean;
+  markBusy: boolean;
+  step3Done: boolean;
   onToggle: () => void;
   onDownload: () => void;
+  onMarkStep3: () => void;
+  onOverride: () => void;
 }) {
+  const pkCount = pkIdsForRun(run).length;
+  const showStep3 = canMarkStep3 && run.action !== 'edi_resubmit';
+  const alreadyMarked = Number(run.step3AlreadyMarkedCount || 0);
+  const step3Note = run.step3CompletedAt
+    ? `Step 3 done ${formatWhen(run.step3CompletedAt)}${
+        run.step3CompletedByName ? ` · ${run.step3CompletedByName}` : ''
+      }`
+    : alreadyMarked > 0 && alreadyMarked >= pkCount && pkCount > 0
+      ? `Already Claim Submitted in Caspio (${alreadyMarked}/${pkCount})`
+      : alreadyMarked > 0
+        ? `${alreadyMarked}/${pkCount || run.claimCount} already Claim Submitted in Caspio`
+        : '';
+
   return (
     <>
       <tr className="border-t">
+        <td className="px-3 py-2 font-semibold tabular-nums text-slate-700">#{runNumber}</td>
         <td className="px-3 py-2 whitespace-nowrap">{formatWhen(run.createdAtIso)}</td>
         <td className="px-3 py-2">
           {SOURCE_LABEL[run.source] || 'Kaiser SDS'}
           <div className="text-xs text-muted-foreground">{ACTION_LABEL[run.action] || run.action || 'Download'}</div>
+          {step3Note ? <div className="text-[11px] text-emerald-800">{step3Note}</div> : null}
         </td>
         <td className="px-3 py-2">
           <button type="button" className="text-left font-mono text-xs underline-offset-2 hover:underline" onClick={onToggle}>
@@ -204,23 +298,77 @@ function FragmentRow({
         <td className="px-3 py-2">{run.claimCount}</td>
         <td className="px-3 py-2 font-mono text-xs">{run.isaControl || '—'}</td>
         <td className="px-3 py-2">{run.createdByName || run.createdByEmail || '—'}</td>
-        <td className="px-3 py-2 text-right">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!run.hasEdi || downloading}
-            onClick={onDownload}
-            title={run.hasEdi ? 'Re-download this generated 837P' : 'Older log did not store the file'}
-          >
-            {downloading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
-            Download
-          </Button>
+        <td className="px-3 py-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!run.hasEdi || downloading}
+              onClick={onDownload}
+              title={run.hasEdi ? 'Re-download this generated 837P' : 'Older log did not store the file'}
+            >
+              {downloading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
+              Download
+            </Button>
+            {showStep3 ? (
+              step3Done ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled
+                    className="opacity-60"
+                    title={
+                      step3Note ||
+                      `Run #${runNumber} · Step 3 already completed for this batch`
+                    }
+                  >
+                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                    Step 3 done
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-xs text-muted-foreground"
+                    disabled={markBusy}
+                    onClick={onOverride}
+                    title={`Unlock Step 3 for run #${runNumber} to re-mark Caspio`}
+                  >
+                    Override
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="bg-emerald-700 hover:bg-emerald-800"
+                  disabled={markBusy || pkCount === 0}
+                  onClick={onMarkStep3}
+                  title={
+                    pkCount
+                      ? `Run #${runNumber} · Step 3 · Mark ${pkCount} claim(s) Claim Submitted · Pending · today`
+                      : 'No Caspio PK_IDs stored on this log row'
+                  }
+                >
+                  {marking ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Step 3{pkCount ? ` (${pkCount})` : ''}
+                </Button>
+              )
+            ) : null}
+          </div>
         </td>
       </tr>
       {expanded ? (
         <tr className="border-t bg-muted/20">
-          <td colSpan={7} className="px-3 py-2 text-xs text-muted-foreground">
+          <td colSpan={8} className="px-3 py-2 text-xs text-muted-foreground">
+            <p className="mb-1 font-medium text-slate-700">Run #{runNumber}</p>
             {run.claims.length ? (
               <ul className="space-y-1">
                 {run.claims.map((claim, index) => (
