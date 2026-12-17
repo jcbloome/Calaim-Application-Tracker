@@ -17,7 +17,7 @@
 
 ## Changes 2026-12-17
 
-- **Commit pending — MCP Address required to finish Kaiser eligibility:** Staff cannot mark **CalAIM Eligible** until MCP Address for Member (street/city/state/ZIP) is complete; if not on MIF they enter it from the Kaiser portal in the eligibility dialog. Marking Eligible auto-saves the address. Files: `EligibilityCheckQuickAction.tsx`, `page.tsx` (saveMcpNormalHousing returns boolean), `handoff.md`.
+- **Commit `eade2988` — MCP Address required to finish Kaiser eligibility:** Staff cannot mark **CalAIM Eligible** until MCP Address for Member (street/city/state/ZIP) is complete; if not on MIF they enter it from the Kaiser portal in the eligibility dialog. Marking Eligible auto-saves the address. Files: `EligibilityCheckQuickAction.tsx`, `page.tsx` (saveMcpNormalHousing returns boolean), `handoff.md`.
 
 - **Commit `722bf644` — MCP Address for Member from MIF on admin CS Summary + Quick View:** Portal customary address stays hidden. Admin CS Summary / Quick View show a separate **MCP Address for Member** block (street/city/state/ZIP), hydrated from MIF / create-app / notes when present; eligibility prefills it for all Kaiser plans; Kaiser Push to Caspio requires a complete address (enter from Kaiser portal if MIF blank). Files: `mcp-member-address.ts`, `QuickViewMcpAddressFields.tsx`, `CsSummaryFormCore.tsx`, `Step2.tsx`, `schema.ts`, eligibility + push dialog, application detail / applications table / pathway Quick Views, printables, `push-cs-summary/route.ts`, `handoff.md`.
 
