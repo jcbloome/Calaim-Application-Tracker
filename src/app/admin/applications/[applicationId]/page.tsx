@@ -7948,8 +7948,8 @@ function ApplicationDetailPageContent() {
     normalHousingCity: string;
     normalHousingState: string;
     normalHousingZip: string;
-  }) => {
-    if (!docRef || !application) return;
+  }, options?: { silent?: boolean }): Promise<boolean> => {
+    if (!docRef || !application) return false;
     const name = String(fields.normalHousingName || '').trim();
     const street = String(fields.normalHousingStreet || '').trim();
     const city = String(fields.normalHousingCity || '').trim();
@@ -7957,12 +7957,14 @@ function ApplicationDetailPageContent() {
     const zip = String(fields.normalHousingZip || '').trim();
     // Name optional — Kaiser portal often does not show setting type.
     if (!street || !city || !state || !zip) {
-      toast({
-        variant: 'destructive',
-        title: 'MCP address incomplete',
-        description: 'Enter address, city, state, and ZIP (name is optional).',
-      });
-      return;
+      if (!options?.silent) {
+        toast({
+          variant: 'destructive',
+          title: 'MCP address incomplete',
+          description: 'Enter address, city, state, and ZIP (name is optional).',
+        });
+      }
+      return false;
     }
     setIsSavingMcpNormalHousing(true);
     try {
@@ -7994,10 +7996,13 @@ function ApplicationDetailPageContent() {
       };
       await setDoc(docRef, patch, { merge: true });
       setApplication((prev) => (prev ? ({ ...prev, ...patch } as any) : prev));
-      toast({
-        title: 'MCP Address for Member saved',
-        description: 'Address will push to Caspio Normal_Housing_* on the next Push to Caspio.',
-      });
+      if (!options?.silent) {
+        toast({
+          title: 'MCP Address for Member saved',
+          description: 'Address will push to Caspio Normal_Housing_* on the next Push to Caspio.',
+        });
+      }
+      return true;
     } catch (error: unknown) {
       console.error('Failed to save MCP Normal Housing address:', error);
       toast({
@@ -8005,6 +8010,7 @@ function ApplicationDetailPageContent() {
         title: 'Save failed',
         description: 'Could not save managed care plan address. Try again.',
       });
+      return false;
     } finally {
       setIsSavingMcpNormalHousing(false);
     }

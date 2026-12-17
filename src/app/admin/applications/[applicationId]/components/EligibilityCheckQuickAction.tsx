@@ -40,6 +40,7 @@ import {
   mcpMemberAddressToNormalHousingFields,
   resolveMcpMemberAddress,
 } from '@/lib/mcp-member-address';
+import { useToast } from '@/hooks/use-toast';
 
 export type McpNormalHousingFields = {
   normalHousingName: string;
@@ -85,9 +86,12 @@ export interface EligibilityCheckQuickActionProps {
   hasEligibilityUploadsToReset: boolean;
   formStatusMap: Map<string, FormStatus>;
   getFormAction: (req: PathwayRequirement) => JSX.Element | null;
-  /** Kaiser T2038 auth-request path: staff enter MCP mailing address before Caspio push. */
+  /** Kaiser: staff enter/confirm MCP Address for Member when finishing eligibility (if not on MIF). */
   showMcpNormalHousingFields?: boolean;
-  saveMcpNormalHousing?: (fields: McpNormalHousingFields) => Promise<void>;
+  saveMcpNormalHousing?: (
+    fields: McpNormalHousingFields,
+    options?: { silent?: boolean }
+  ) => Promise<boolean>;
   isSavingMcpNormalHousing?: boolean;
 }
 
@@ -141,6 +145,7 @@ export function EligibilityCheckQuickAction({
   saveMcpNormalHousing,
   isSavingMcpNormalHousing = false,
 }: EligibilityCheckQuickActionProps) {
+  const { toast } = useToast();
   const seededHousing = useMemo(
     () => readMcpHousingFromApplication(application),
     // Re-seed when application housing fields change (e.g. after save / reload / MIF hydrate).
@@ -160,6 +165,7 @@ export function EligibilityCheckQuickAction({
     ]
   );
   const [mcpHousing, setMcpHousing] = useState<McpNormalHousingFields>(seededHousing);
+  const [isFinishingEligibility, setIsFinishingEligibility] = useState(false);
   useEffect(() => {
     setMcpHousing(seededHousing);
   }, [seededHousing]);
@@ -170,6 +176,46 @@ export function EligibilityCheckQuickAction({
       mcpHousing.normalHousingState.trim() &&
       mcpHousing.normalHousingZip.trim()
   );
+  /** CalAIM Eligible requires MCP Address when this Kaiser eligibility panel is shown. */
+  const mcpRequiredToMarkEligible = showMcpNormalHousingFields;
+  const canMarkEligible =
+    hasEligibilityUploadEvidence &&
+    (!mcpRequiredToMarkEligible || mcpHousingComplete) &&
+    !isUpdatingTracking &&
+    !isSavingMcpNormalHousing &&
+    !isFinishingEligibility;
+
+  const handleEligibilityStatusChange = async (status: string) => {
+    const markingEligible = status === 'CalAIM Eligible';
+    if (markingEligible && mcpRequiredToMarkEligible) {
+      if (!mcpHousingComplete) {
+        toast({
+          variant: 'destructive',
+          title: 'MCP Address for Member required',
+          description:
+            'If the address is not on the MIF, enter street, city, state, and ZIP from the Kaiser portal before marking CalAIM Eligible.',
+        });
+        return;
+      }
+      if (saveMcpNormalHousing) {
+        setIsFinishingEligibility(true);
+        try {
+          const saved = await saveMcpNormalHousing(mcpHousing, { silent: true });
+          if (!saved) {
+            toast({
+              variant: 'destructive',
+              title: 'Could not save MCP address',
+              description: 'Fix the address fields, then mark CalAIM Eligible again.',
+            });
+            return;
+          }
+        } finally {
+          setIsFinishingEligibility(false);
+        }
+      }
+    }
+    await updateTrackingStatus(status);
+  };
 
   return (
     <div className="order-[1]">
@@ -205,7 +251,7 @@ export function EligibilityCheckQuickAction({
           <DialogDescription>
             Track CalAIM eligibility status and supporting uploads.
             {showMcpNormalHousingFields
-              ? ' Member address from MIF prefills below when available. If blank, enter it from the Kaiser portal during this eligibility check before CS Summary can be pushed. Name is optional.'
+              ? ' Confirm or enter MCP Address for Member below (from MIF when present, otherwise from the Kaiser portal) before marking CalAIM Eligible. Name is optional.'
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -260,10 +306,10 @@ export function EligibilityCheckQuickAction({
                     MCP Address for Member
                   </div>
                   <p className="text-xs text-sky-900/80">
-                    Shows the MIF member address when present. If missing, look it up on the Kaiser
-                    portal during eligibility, enter street / city / state / ZIP, then save — required
-                    before CS Summary push. Maps to Caspio{' '}
-                    <span className="font-mono">Normal_Housing_*</span>. Name is optional.
+                    Prefills from MIF when available. If blank, enter street / city / state / ZIP from
+                    the Kaiser portal as part of finishing this eligibility check. Required to mark
+                    CalAIM Eligible. Maps to Caspio <span className="font-mono">Normal_Housing_*</span>.
+                    Name is optional.
                   </p>
                 </div>
                 <Badge
@@ -274,13 +320,15 @@ export function EligibilityCheckQuickAction({
                       : 'border-amber-300 bg-amber-50 text-amber-900'
                   }
                 >
-                  {mcpHousingComplete ? 'Ready for push' : 'Required — enter from Kaiser portal'}
+                  {mcpHousingComplete
+                    ? 'Ready — can mark Eligible'
+                    : 'Required before CalAIM Eligible'}
                 </Badge>
               </div>
               {!mcpHousingComplete ? (
                 <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
-                  No MIF member address on this application. Staff must fill address from the Kaiser
-                  portal eligibility check before CS Summary can be pushed to Caspio.
+                  No MIF member address on this application. Enter the address from the Kaiser portal
+                  here, then mark CalAIM Eligible (it will save with the eligibility decision).
                 </p>
               ) : null}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -382,12 +430,19 @@ export function EligibilityCheckQuickAction({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-sm font-medium">CalAIM Status</label>
-              {isUpdatingTracking && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              {(isUpdatingTracking || isFinishingEligibility) && (
+                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+              )}
             </div>
             <RadioGroup
               value={(application as any)?.calaimTrackingStatus || ''}
-              onValueChange={updateTrackingStatus}
-              disabled={isUpdatingTracking || !hasEligibilityUploadEvidence}
+              onValueChange={(value) => void handleEligibilityStatusChange(value)}
+              disabled={
+                isUpdatingTracking ||
+                isFinishingEligibility ||
+                isSavingMcpNormalHousing ||
+                !hasEligibilityUploadEvidence
+              }
               className="grid grid-cols-1 gap-2 sm:grid-cols-2"
             >
               <label
@@ -395,10 +450,14 @@ export function EligibilityCheckQuickAction({
                 className={cn(
                   'flex cursor-pointer items-center gap-3 rounded-md border p-3',
                   (application as any)?.calaimTrackingStatus === 'CalAIM Eligible' && 'border-emerald-400 bg-emerald-50',
-                  (isUpdatingTracking || !hasEligibilityUploadEvidence) && 'cursor-not-allowed opacity-60'
+                  !canMarkEligible && 'cursor-not-allowed opacity-60'
                 )}
               >
-                <RadioGroupItem id="calaim-status-eligible" value="CalAIM Eligible" />
+                <RadioGroupItem
+                  id="calaim-status-eligible"
+                  value="CalAIM Eligible"
+                  disabled={!canMarkEligible}
+                />
                 <span className="text-sm font-medium">CalAIM Eligible</span>
               </label>
               <label
@@ -406,7 +465,11 @@ export function EligibilityCheckQuickAction({
                 className={cn(
                   'flex cursor-pointer items-center gap-3 rounded-md border p-3',
                   (application as any)?.calaimTrackingStatus === 'Not CalAIM Eligible' && 'border-amber-400 bg-amber-50',
-                  (isUpdatingTracking || !hasEligibilityUploadEvidence) && 'cursor-not-allowed opacity-60'
+                  (isUpdatingTracking ||
+                    isFinishingEligibility ||
+                    isSavingMcpNormalHousing ||
+                    !hasEligibilityUploadEvidence) &&
+                    'cursor-not-allowed opacity-60'
                 )}
               >
                 <RadioGroupItem id="calaim-status-not-eligible" value="Not CalAIM Eligible" />
@@ -416,6 +479,14 @@ export function EligibilityCheckQuickAction({
             {!hasEligibilityUploadEvidence ? (
               <p className="text-xs text-muted-foreground">
                 Upload eligibility evidence first, then check off Eligible or Not Eligible.
+              </p>
+            ) : null}
+            {hasEligibilityUploadEvidence &&
+            mcpRequiredToMarkEligible &&
+            !mcpHousingComplete ? (
+              <p className="text-xs text-amber-900">
+                Enter MCP Address for Member above (from the Kaiser portal if not on MIF) before
+                marking CalAIM Eligible.
               </p>
             ) : null}
 
