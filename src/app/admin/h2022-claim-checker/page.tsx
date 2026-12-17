@@ -214,43 +214,6 @@ const assignmentLabel = (row: MemberH2022Row) => {
   return raw;
 };
 
-const h2022StatusLabel = (row: MemberH2022Row) => {
-  const raw = String(row.kaiserH2022Status || '').trim();
-  return raw || '(blank)';
-};
-
-const matchesMemberSearchQuery = (row: MemberH2022Row, query: string) => {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const qDigits = q.replace(/\D/g, '');
-  const last = String(row.memberLast || '').toLowerCase();
-  const first = String(row.memberFirst || '').toLowerCase();
-  const name = String(row.memberName || '').toLowerCase();
-  const assignment = assignmentLabel(row).toLowerCase();
-  const h2022Status = h2022StatusLabel(row).toLowerCase();
-  const mrn = String(row.mrn || '').toLowerCase();
-  const cin = String(row.mcpCin || '').toLowerCase();
-  const mrnDigits = mrn.replace(/\D/g, '');
-  const cinDigits = cin.replace(/\D/g, '');
-  const textHit =
-    last.includes(q) ||
-    first.includes(q) ||
-    name.includes(q) ||
-    assignment.includes(q) ||
-    h2022Status.includes(q) ||
-    mrn.includes(q) ||
-    cin.includes(q) ||
-    String(row.clientId2 || '')
-      .toLowerCase()
-      .includes(q) ||
-    String(row.rcfeName || '')
-      .toLowerCase()
-      .includes(q);
-  const digitsHit =
-    Boolean(qDigits) && (mrnDigits.includes(qDigits) || cinDigits.includes(qDigits));
-  return textHit || digitsHit;
-};
-
 const looksLikeDateValue = (value: unknown) => {
   const raw = String(value || '').trim();
   return /^\d{4}-\d{2}-\d{2}/.test(raw) || /^\d{1,2}[/-]\d{1,2}[/-]\d{4}/.test(raw);
@@ -266,6 +229,52 @@ const h2022EstablishedLabel = (row: MemberH2022Row) => {
     return date ? formatDate(date) : formatDate(raw.slice(0, 10));
   }
   return raw;
+};
+
+/** Main-table H2022 Status: Caspio H2022_Status, with Kaiser_H2022_Status only if H2022_Status is blank. */
+const h2022StatusLabel = (row: MemberH2022Row) => {
+  const established = h2022EstablishedLabel(row);
+  if (established !== '(blank)') return established;
+  const legacy = String(row.kaiserH2022Status || '').trim();
+  return legacy || '(blank)';
+};
+
+const matchesMemberSearchQuery = (row: MemberH2022Row, query: string) => {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const qDigits = q.replace(/\D/g, '');
+  const last = String(row.memberLast || '').toLowerCase();
+  const first = String(row.memberFirst || '').toLowerCase();
+  const name = String(row.memberName || '').toLowerCase();
+  const assignment = assignmentLabel(row).toLowerCase();
+  const h2022Status = h2022StatusLabel(row).toLowerCase();
+  const kaiserStatus = String(row.kaiserStatus || '').toLowerCase();
+  const calaimStatus = String(row.calaimStatus || '').toLowerCase();
+  const county = String(row.county || '').toLowerCase();
+  const mrn = String(row.mrn || '').toLowerCase();
+  const cin = String(row.mcpCin || '').toLowerCase();
+  const mrnDigits = mrn.replace(/\D/g, '');
+  const cinDigits = cin.replace(/\D/g, '');
+  const textHit =
+    last.includes(q) ||
+    first.includes(q) ||
+    name.includes(q) ||
+    assignment.includes(q) ||
+    h2022Status.includes(q) ||
+    kaiserStatus.includes(q) ||
+    calaimStatus.includes(q) ||
+    county.includes(q) ||
+    mrn.includes(q) ||
+    cin.includes(q) ||
+    String(row.clientId2 || '')
+      .toLowerCase()
+      .includes(q) ||
+    String(row.rcfeName || '')
+      .toLowerCase()
+      .includes(q);
+  const digitsHit =
+    Boolean(qDigits) && (mrnDigits.includes(qDigits) || cinDigits.includes(qDigits));
+  return textHit || digitsHit;
 };
 
 const normalizeStatusToken = (value: unknown) =>
@@ -410,7 +419,7 @@ export default function H2022ClaimCheckerPage() {
   const [onHoldFilter, setOnHoldFilter] = useState<KaiserStatusFilter>('hide_nonactive');
   /** Column filter for Kaiser_User_Assignment (`all` | exact name | `Unassigned`). */
   const [assignmentFilter, setAssignmentFilter] = useState<string>('all');
-  /** Column filter for Kaiser_H2022_Status (`all` | exact value | `(blank)`). */
+  /** Column filter for Caspio H2022_Status (`all` | exact value | `(blank)`). */
   const [h2022StatusFilter, setH2022StatusFilter] = useState<string>('all');
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('h2022_end');
@@ -691,7 +700,9 @@ export default function H2022ClaimCheckerPage() {
       } else if (sortBy === 'assignment') {
         cmp = assignmentLabel(a).localeCompare(assignmentLabel(b));
       } else if (sortBy === 'h2022_status') {
-        cmp = h2022StatusLabel(a).localeCompare(h2022StatusLabel(b));
+        cmp =
+          dateSortMs(a.kaiserH2022EstablishedDate) - dateSortMs(b.kaiserH2022EstablishedDate) ||
+          h2022StatusLabel(a).localeCompare(h2022StatusLabel(b));
       } else if (sortBy === 'rcfe') {
         cmp = String(a.rcfeName || '').localeCompare(String(b.rcfeName || ''));
       } else if (sortBy === 'h2022_start') {
@@ -967,6 +978,8 @@ export default function H2022ClaimCheckerPage() {
           kaiserH2022Requested?: number;
         };
         rows?: MemberH2022Row[];
+        rcfeRows?: MemberH2022Row[];
+        rcfeSummary?: { total?: number; rcfeMissingH2022?: number };
       };
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || `Pull failed (HTTP ${res.status})`);
@@ -977,6 +990,18 @@ export default function H2022ClaimCheckerPage() {
       setSummary(data.summary ? { ...computeSummary(nextRows), ...data.summary } : computeSummary(nextRows));
       setPulledAt(data.pulledAt || new Date().toISOString());
       setAuthStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
+      if (Array.isArray(data.rcfeRows)) {
+        const nextRcfe = data.rcfeRows.filter((row) => isRcfeMissingH2022(row));
+        setRcfeLookupRows(nextRcfe);
+        setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
+        setRcfeStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
+        setRcfeLookupKaiserStatusFilter('default');
+        setRcfeLookupRcfeNameFilter('all');
+        setRcfeLookupAssignmentFilter('all');
+        setRcfeLookupH2022EstablishedFilter('all');
+        setRcfeLookupActiveIncompleteOnly(false);
+        setRcfeLookupMemberSearchQuery('');
+      }
       setEndFilter('all');
       setRequestedFilter('all');
       setOnHoldFilter('hide_nonactive');
@@ -985,8 +1010,8 @@ export default function H2022ClaimCheckerPage() {
       setActiveView('auth_dates');
 
       toast({
-        title: 'H2022 dates refreshed',
-        description: `Loaded ${data.summary?.total || 0} Kaiser member(s) from Caspio and saved to Firestore cache.`,
+        title: 'H2022 Status refreshed',
+        description: `Updated ${data.summary?.total || 0} Kaiser member(s) from Caspio, including H2022_Status, Kaiser Status, assignment, requested date, authorization dates, and RCFE. Saved to Firestore cache.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to pull H2022 dates.';
@@ -1033,13 +1058,18 @@ export default function H2022ClaimCheckerPage() {
         success?: boolean;
         error?: string;
         row?: MemberH2022Row;
+        eligibleForList?: boolean;
+        keepOnRcfeLookup?: boolean;
       };
       if (!res.ok || !data?.success || !data.row) {
         throw new Error(data?.error || `Member refresh failed (HTTP ${res.status})`);
       }
 
       const nextRow = data.row;
-      const keepOnLookup = isRcfeMissingH2022(nextRow);
+      const keepOnLookup =
+        typeof data.keepOnRcfeLookup === 'boolean' ? data.keepOnRcfeLookup : isRcfeMissingH2022(nextRow);
+      const keepOnAuthList = data.eligibleForList !== false;
+      const h2022Status = h2022StatusLabel(nextRow);
 
       setRcfeLookupRows((prev) => {
         if (!keepOnLookup) {
@@ -1053,16 +1083,35 @@ export default function H2022ClaimCheckerPage() {
         });
         return replaced ? mapped : [...mapped, nextRow];
       });
+      setRows((prev) => {
+        const nextRows = keepOnAuthList
+          ? (() => {
+              let replaced = false;
+              const mapped = prev.map((r) => {
+                if (String(r.clientId2 || '').trim() !== clientId2) return r;
+                replaced = true;
+                return nextRow;
+              });
+              return replaced ? mapped : prev.length ? [...mapped, nextRow] : prev;
+            })()
+          : prev.filter((r) => String(r.clientId2 || '').trim() !== clientId2);
+        setSummary(computeSummary(nextRows));
+        return nextRows;
+      });
 
       toast({
         title: keepOnLookup ? 'Updated from Caspio' : 'Cleared from this lookup',
         description: keepOnLookup
-          ? `${nextRow.memberName || clientId2}: Kaiser ${nextRow.kaiserStatus || '—'} · CalAIM ${
-              nextRow.calaimStatus || '—'
-            } · H2022 ${formatDate(nextRow.h2022StartDate)} → ${formatDate(nextRow.h2022EndDate)}.`
-          : `${nextRow.memberName || clientId2} no longer matches Authorized/H2022 with missing H2022 dates or no RCFE (Kaiser ${
-              nextRow.kaiserStatus || '—'
-            }, CalAIM ${nextRow.calaimStatus || '—'}, H2022 ${formatDate(nextRow.h2022StartDate)} → ${formatDate(nextRow.h2022EndDate)}) and was removed from this list.`,
+          ? `${nextRow.memberName || clientId2}: H2022_Status ${
+              h2022Status === '(blank)' ? '—' : h2022Status
+            } · Kaiser ${nextRow.kaiserStatus || '—'} · CalAIM ${nextRow.calaimStatus || '—'} · H2022 ${formatDate(
+              nextRow.h2022StartDate
+            )} → ${formatDate(nextRow.h2022EndDate)}.`
+          : `${nextRow.memberName || clientId2} no longer matches Authorized/H2022 with missing H2022 dates or no RCFE (H2022_Status ${
+              h2022Status === '(blank)' ? '—' : h2022Status
+            }, Kaiser ${nextRow.kaiserStatus || '—'}, CalAIM ${nextRow.calaimStatus || '—'}, H2022 ${formatDate(
+              nextRow.h2022StartDate
+            )} → ${formatDate(nextRow.h2022EndDate)}) and was removed from this list.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to refresh member from Caspio.';
@@ -1103,6 +1152,15 @@ export default function H2022ClaimCheckerPage() {
         storedAt?: string;
         summary?: { total?: number; rcfeMissingH2022?: number; kaiser?: number; healthNet?: number };
         rows?: MemberH2022Row[];
+        authRows?: MemberH2022Row[];
+        authSummary?: {
+          total: number;
+          withDates: number;
+          missingDates: number;
+          endingSoonKaiser: number;
+          ended: number;
+          kaiserH2022Requested?: number;
+        };
       };
       if (!res.ok || !data?.success) {
         throw new Error(data?.error || `Lookup failed (HTTP ${res.status})`);
@@ -1114,6 +1172,20 @@ export default function H2022ClaimCheckerPage() {
       setRcfeLookupRows(nextRows);
       setRcfeLookupPulledAt(data.pulledAt || new Date().toISOString());
       setRcfeStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
+      if (Array.isArray(data.authRows)) {
+        const nextAuth = data.authRows;
+        setRows(nextAuth);
+        setSummary(
+          data.authSummary ? { ...computeSummary(nextAuth), ...data.authSummary } : computeSummary(nextAuth)
+        );
+        setPulledAt(data.pulledAt || new Date().toISOString());
+        setAuthStoredAt(data.storedAt || data.pulledAt || new Date().toISOString());
+        setEndFilter('all');
+        setRequestedFilter('all');
+        setOnHoldFilter('hide_nonactive');
+        setAssignmentFilter('all');
+        setH2022StatusFilter('all');
+      }
       setActiveView('rcfe_lookup');
       // Always reset column filters on pull/refresh so a prior Assignment (e.g. Case Closed)
       // or H2022 Status pick cannot zero the list after exclusions change.
@@ -1131,11 +1203,11 @@ export default function H2022ClaimCheckerPage() {
       const hasRcfeCount = nextRows.length - noRcfeCount;
       toast({
         title: isRefresh ? 'Caspio list refreshed' : 'Kaiser RCFE · no H2022 / no RCFE',
-        description: `Found ${data.summary?.total ?? nextRows.length} Authorized/H2022 Kaiser member(s) missing H2022 dates and/or RCFE_Name (${hasRcfeCount} with RCFE_Name · ${noRcfeCount} with no RCFE yet)${
+        description: `Updated ${data.summary?.total ?? nextRows.length} lookup member(s) from Caspio, including H2022_Status and the other page fields (${hasRcfeCount} with RCFE_Name · ${noRcfeCount} with no RCFE yet)${
           suppressedCount
             ? ` · ${suppressedCount} Non-active / T2038 Received doc collection hidden by default`
             : ''
-        }. Saved to Firestore cache.`,
+        }. Authorization Dates list refreshed too. Saved to Firestore cache.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to look up RCFE members.';
@@ -1255,6 +1327,7 @@ export default function H2022ClaimCheckerPage() {
         error?: string;
         pulledAt?: string;
         eligibleForList?: boolean;
+        keepOnRcfeLookup?: boolean;
         row?: MemberH2022Row;
       };
       if (!res.ok || !data?.success || !data.row) {
@@ -1263,6 +1336,9 @@ export default function H2022ClaimCheckerPage() {
 
       const nextRow = data.row;
       const removed = data.eligibleForList === false;
+      const keepOnLookup =
+        typeof data.keepOnRcfeLookup === 'boolean' ? data.keepOnRcfeLookup : isRcfeMissingH2022(nextRow);
+      const h2022Status = h2022StatusLabel(nextRow);
 
       setRows((prev) => {
         const nextRows = removed
@@ -1279,18 +1355,35 @@ export default function H2022ClaimCheckerPage() {
         setSummary(computeSummary(nextRows));
         return nextRows;
       });
+      setRcfeLookupRows((prev) => {
+        if (!prev.length && !rcfeLookupPulledAt) return prev;
+        if (!keepOnLookup) {
+          return prev.filter((r) => String(r.clientId2 || '').trim() !== clientId2);
+        }
+        let replaced = false;
+        const mapped = prev.map((r) => {
+          if (String(r.clientId2 || '').trim() !== clientId2) return r;
+          replaced = true;
+          return nextRow;
+        });
+        return replaced ? mapped : [...mapped, nextRow];
+      });
       setPulledAt(data.pulledAt || new Date().toISOString());
       toast({
         title: 'Updated from Caspio',
         description: removed
-          ? `${nextRow.memberName || clientId2} no longer needs H2022 on this list (status ${
-              nextRow.calaimStatus || '—'
-            }${
+          ? `${nextRow.memberName || clientId2} no longer needs H2022 on this list (H2022_Status ${
+              h2022Status === '(blank)' ? '—' : h2022Status
+            }, status ${nextRow.calaimStatus || '—'}${
               nextRow.h2022EndDate ? `, H2022 ended ${formatDate(nextRow.h2022EndDate)}` : ''
             }${
               nextRow.t2038EndDate ? `, T2038 through ${formatDate(nextRow.t2038EndDate)}` : ''
             }) and was removed.`
-          : `${nextRow.memberName || clientId2}: H2022 ${formatDate(nextRow.h2022StartDate)} → ${formatDate(nextRow.h2022EndDate)}.`,
+          : `${nextRow.memberName || clientId2}: H2022_Status ${
+              h2022Status === '(blank)' ? '—' : h2022Status
+            } · Kaiser ${nextRow.kaiserStatus || '—'} · assignment ${assignmentLabel(nextRow)} · H2022 ${formatDate(
+              nextRow.h2022StartDate
+            )} → ${formatDate(nextRow.h2022EndDate)}.`,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unable to update member from Caspio.';
@@ -1309,16 +1402,17 @@ export default function H2022ClaimCheckerPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">H2022 Status</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Kaiser-only. Pull H2022 authorization start and end dates from Caspio, including Kaiser_User_Assignment.
+          Kaiser-only. Refresh every field on this page from Caspio, including H2022_Status, Kaiser Status,
+          Kaiser_User_Assignment, requested date, authorization dates, and RCFE.
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Pull H2022 Dates</CardTitle>
+          <CardTitle>Refresh H2022 Status</CardTitle>
           <CardDescription>
-            Results are stored in Firestore. Open this page to load the last saved list; refresh from Caspio only
-            when you need an updated pull.
+            Results are stored in Firestore. Open this page to load the last saved list. On-demand refresh
+            updates every field on both lists, including H2022_Status.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1326,15 +1420,15 @@ export default function H2022ClaimCheckerPage() {
             <Button type="button" disabled={loading || cacheLoading} onClick={() => void pullH2022Dates()}>
               {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
               {authStoredAt || pulledAt
-                ? 'Refresh H2022 Dates from Caspio'
-                : 'Pull H2022 Dates from Caspio (full Kaiser list)'}
+                ? 'Refresh H2022 Status from Caspio'
+                : 'Pull H2022 Status from Caspio (full Kaiser list)'}
             </Button>
             <Button
               type="button"
               variant="outline"
               disabled={rcfeLookupLoading || cacheLoading}
               onClick={() => void lookupRcfeMissingH2022({ refresh: true })}
-              title="Pull Kaiser RCFE · no H2022 list from Caspio and save to Firestore"
+              title="Pull both H2022 Status lists from Caspio, including H2022_Status, and save to Firestore"
             >
               {rcfeLookupLoading ? (
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1355,8 +1449,8 @@ export default function H2022ClaimCheckerPage() {
           <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground space-y-1">
             <div>
               After loading the list, use the <span className="font-medium text-foreground">Update</span> button
-              on any row to refresh that member only from Caspio (no full re-pull). Full refresh overwrites the
-              Firestore cache.
+              on any row to refresh that member’s fields from Caspio, including H2022_Status (no full re-pull).
+              Full refresh overwrites both Firestore caches.
             </div>
             <div>
               Includes members with CalAIM_Status <span className="font-mono">Authorized</span> or{' '}
@@ -1407,7 +1501,7 @@ export default function H2022ClaimCheckerPage() {
                 H2022 / T2038 Authorization Dates
               </CardTitle>
               <CardDescription>
-                Search and filter the pulled Kaiser list. Refresh individual members from Caspio.
+                Search and filter the pulled Kaiser list. Refresh every field for one member from Caspio, including H2022_Status.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -1473,7 +1567,7 @@ export default function H2022ClaimCheckerPage() {
               type="button"
               disabled={rcfeLookupLoading}
               onClick={() => void lookupRcfeMissingH2022({ refresh: true })}
-              title="Pull from Caspio and overwrite Firestore cache"
+              title="Pull both H2022 Status lists from Caspio, including H2022_Status, and overwrite Firestore cache"
             >
               {rcfeLookupLoading ? (
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1750,7 +1844,7 @@ export default function H2022ClaimCheckerPage() {
                                 Boolean(rcfeRefreshingClientId) ||
                                 rcfeLookupLoading
                               }
-                              title="Refresh this member only from Caspio"
+                              title="Refresh every field for this member from Caspio, including H2022_Status"
                               aria-label={`Refresh ${row.memberName || clientId2} from Caspio`}
                               onClick={() => void refreshRcfeLookupMemberFromCaspio(row)}
                             >
@@ -2049,9 +2143,9 @@ export default function H2022ClaimCheckerPage() {
             Kaiser-only. H2022 End turns amber within 1 month and red when already passed. The blue{' '}
             <strong>H2022 Requested</strong> column shows renewal requests — use the{' '}
             <strong>H2022 already requested</strong> filter (or the Already requested card) to show only those.
-            Filter by <strong>Kaiser_User_Assignment</strong> or <strong>Kaiser_H2022_Status</strong> in the
+            Filter by <strong>Kaiser_User_Assignment</strong> or <strong>H2022_Status</strong> in the
             column headers. Kaiser Status highlights On Hold. H2022 Requested sits after Kaiser Status — use the
-            refresh icon beside it to update that row only from Caspio.
+            refresh icon beside it to update every field on that row from Caspio, including H2022_Status.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -2127,7 +2221,7 @@ export default function H2022ClaimCheckerPage() {
           {displayedRows.length === 0 ? (
             <div className="text-sm text-muted-foreground py-8 text-center">
               {rows.length === 0
-                ? 'No members loaded yet. Pull H2022 dates from Caspio to begin.'
+                ? 'No members loaded yet. Pull H2022 Status from Caspio to begin.'
                 : 'No matching members for the selected filter.'}
             </div>
           ) : (
@@ -2201,7 +2295,7 @@ export default function H2022ClaimCheckerPage() {
                           )}
                           onClick={() => toggleSort('h2022_status')}
                         >
-                          <span>Kaiser_H2022_Status</span>
+                          <span>H2022_Status</span>
                           {sortBy === 'h2022_status' ? (
                             sortDirection === 'asc' ? (
                               <ArrowUp className="h-3.5 w-3.5 shrink-0" />
@@ -2216,7 +2310,8 @@ export default function H2022ClaimCheckerPage() {
                           value={h2022StatusFilter}
                           onChange={(e) => setH2022StatusFilter(e.target.value)}
                           className="mt-1 block h-8 w-full max-w-[200px] rounded-md border bg-background px-2 text-xs"
-                          aria-label="Filter by Kaiser_H2022_Status"
+                          aria-label="Filter by H2022_Status"
+                          title="Caspio H2022_Status"
                         >
                           <option value="all">All H2022 statuses</option>
                           {h2022StatusOptions.map((opt) => (
@@ -2301,7 +2396,7 @@ export default function H2022ClaimCheckerPage() {
                             size="icon"
                             className="h-8 w-8 text-slate-600 hover:text-sky-700"
                             disabled={loading || isRefreshing || !row.clientId2}
-                            title="Refresh this member only from Caspio"
+                            title="Refresh every field for this member from Caspio, including H2022_Status"
                             aria-label="Update from Caspio"
                             onClick={() => void refreshMemberFromCaspio(row)}
                           >
@@ -2313,14 +2408,27 @@ export default function H2022ClaimCheckerPage() {
                           </Button>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
-                          <span
-                            className={cn(
-                              'text-sm',
-                              h2022Status === '(blank)' && 'text-muted-foreground'
-                            )}
-                          >
-                            {h2022Status === '(blank)' ? '—' : h2022Status}
-                          </span>
+                          {h2022Status === '(blank)' ? (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'max-w-[220px] truncate font-semibold',
+                                /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(h2022Status) && 'font-mono tabular-nums',
+                                activeIncomplete
+                                  ? 'border-orange-400 bg-orange-100 text-orange-950'
+                                  : h2022EstablishedBadgeClass(h2022Status)
+                              )}
+                              title={
+                                activeIncomplete
+                                  ? `Caspio H2022_Status · missing ${activeIncompleteGaps.join(', ')}`
+                                  : `Caspio H2022_Status: ${h2022Status}`
+                              }
+                            >
+                              {h2022Status}
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell className="align-top text-sm whitespace-nowrap font-mono tabular-nums">
                           {formatDate(row.h2022StartDate)}

@@ -606,41 +606,42 @@ function summarizeRows(
   };
 }
 
+function sortAuthDateRows(rows: Array<ReturnType<typeof buildMemberRow>>) {
+  return [...rows].sort((a, b) => {
+    const aMs = a.h2022EndDate ? Date.parse(`${a.h2022EndDate}T00:00:00`) : Number.POSITIVE_INFINITY;
+    const bMs = b.h2022EndDate ? Date.parse(`${b.h2022EndDate}T00:00:00`) : Number.POSITIVE_INFINITY;
+    if (aMs !== bMs) return aMs - bMs;
+    return a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst);
+  });
+}
+
+function sortRcfeLookupRows(rows: Array<ReturnType<typeof buildMemberRow>>) {
+  return [...rows].sort(
+    (a, b) => a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst)
+  );
+}
+
+function rcfeLookupSummary(rows: unknown[]) {
+  return {
+    total: rows.length,
+    rcfeMissingH2022: rows.length,
+    kaiser: rows.length,
+    healthNet: 0,
+  };
+}
+
 /**
- * Kaiser-only: Authorized / H2022 who are missing H2022 dates and/or have no real RCFE_Name.
- * One MCO+status query (same as auth-dates pull) so blank-RCFE members like Burma Taylor are included.
+ * One Caspio pull for the H2022 Status page. Builds both on-screen lists so a
+ * global refresh updates every displayed field, including H2022_Status.
  */
-async function pullRcfeMissingH2022FromCaspio() {
-  const credentials = getCaspioCredentialsFromEnv();
-  const token = await getCaspioToken(credentials);
-  const table = 'CalAIM_tbl_Members';
-  const where = "CalAIM_MCO='Kaiser' AND (CalAIM_Status='Authorized' OR CalAIM_Status='H2022')";
-  const allRows: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
-
-  try {
-    const rows = await fetchCaspioRecords(credentials, token, table, where, 1000);
-    for (const row of rows || []) {
-      const key =
-        normalizeText((row as any)?.Client_ID2) ||
-        normalizeText((row as any)?.MCP_CIN) ||
-        normalizeText((row as any)?.MRN) ||
-        JSON.stringify(row);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      allRows.push(row as Record<string, unknown>);
-    }
-  } catch (error) {
-    console.warn(`[h2022-status] RCFE missing-H2022 pull failed for where=${where}:`, error);
-  }
-
-  return allRows
+async function pullKaiserH2022PageFromCaspio() {
+  const rawMembers = await pullMembersFromCaspio('kaiser');
+  const mapped = rawMembers
     .map((row) => buildMemberRow(row))
-    .filter((row) => row.plan === 'kaiser' && isRcfeMissingH2022Row(row))
-    .sort(
-      (a, b) =>
-        a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst)
-    );
+    .filter((row) => row.plan === 'kaiser' && isKaiserH2022EligibleStatus(row.calaimStatus));
+  const authRows = sortAuthDateRows(mapped.filter((row) => rowMatchesPlanScope(row, 'kaiser')));
+  const rcfeRows = sortRcfeLookupRows(mapped.filter((row) => isRcfeMissingH2022Row(row)));
+  return { authRows, rcfeRows };
 }
 
 function hasActiveT2038Auth(row: ReturnType<typeof buildMemberRow>, todayMs = startOfLocalDayMs()) {
@@ -1056,19 +1057,23 @@ export async function POST(request: NextRequest) {
       action === 'lookup_rcfe_missing_h2022' ||
       action === 'rcfe_missing_h2022'
     ) {
-      const rows = await pullRcfeMissingH2022FromCaspio();
+      const { authRows, rcfeRows } = await pullKaiserH2022PageFromCaspio();
+      const rows = rcfeRows;
       const pulledAt = new Date().toISOString();
-      const summary = {
-        total: rows.length,
-        rcfeMissingH2022: rows.length,
-        kaiser: rows.length,
-        healthNet: 0,
-      };
+      const summary = rcfeLookupSummary(rows);
+      const authSummary = summarizeRows(authRows);
       let storedAt: string | null = null;
       if (persist) {
         const written = await writeStatusCache(adminDb, CACHE_ID_RCFE_MISSING, {
           rows,
           summary,
+          pulledAt,
+          storedByUid: authCheck.context.uid,
+          storedByEmail: authCheck.context.email,
+        });
+        await writeStatusCache(adminDb, CACHE_ID_AUTH_DATES, {
+          rows: authRows,
+          summary: authSummary,
           pulledAt,
           storedByUid: authCheck.context.uid,
           storedByEmail: authCheck.context.email,
@@ -1084,27 +1089,28 @@ export async function POST(request: NextRequest) {
         storedAt,
         summary,
         rows,
+        authRows,
+        authSummary,
       });
     }
 
-    const rawMembers = await pullMembersFromCaspio(planScope);
-    const rows = rawMembers
-      .map((row) => buildMemberRow(row))
-      .filter((row) => rowMatchesPlanScope(row, planScope))
-      .sort((a, b) => {
-        const aMs = a.h2022EndDate ? Date.parse(`${a.h2022EndDate}T00:00:00`) : Number.POSITIVE_INFINITY;
-        const bMs = b.h2022EndDate ? Date.parse(`${b.h2022EndDate}T00:00:00`) : Number.POSITIVE_INFINITY;
-        if (aMs !== bMs) return aMs - bMs;
-        return a.memberLast.localeCompare(b.memberLast) || a.memberFirst.localeCompare(b.memberFirst);
-      });
-
+    const { authRows, rcfeRows } = await pullKaiserH2022PageFromCaspio();
+    const rows = authRows;
     const pulledAt = new Date().toISOString();
     const summary = summarizeRows(rows);
+    const rcfeSummary = rcfeLookupSummary(rcfeRows);
     let storedAt: string | null = null;
     if (persist) {
       const written = await writeStatusCache(adminDb, CACHE_ID_AUTH_DATES, {
         rows,
         summary,
+        pulledAt,
+        storedByUid: authCheck.context.uid,
+        storedByEmail: authCheck.context.email,
+      });
+      await writeStatusCache(adminDb, CACHE_ID_RCFE_MISSING, {
+        rows: rcfeRows,
+        summary: rcfeSummary,
         pulledAt,
         storedByUid: authCheck.context.uid,
         storedByEmail: authCheck.context.email,
@@ -1121,6 +1127,8 @@ export async function POST(request: NextRequest) {
       storedAt,
       summary,
       rows,
+      rcfeRows,
+      rcfeSummary,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to pull H2022 dates.';
