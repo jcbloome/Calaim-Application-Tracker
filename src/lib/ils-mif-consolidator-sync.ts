@@ -138,6 +138,58 @@ export async function markIlsMifMemberPushedToCaspio(
 }
 
 /**
+ * Saved run/master Caspio flags can stay "in Caspio" after a live recheck no longer
+ * finds the member. Clear that stale flag so Create App and the consolidator agree.
+ */
+export async function clearIlsMifMemberStaleCaspioFlag(
+  firestore: Firestore,
+  params: IlsMifMemberIdentityInput & {
+    consolidatorRunId?: string;
+    ilsMifDedupeKey?: string;
+  }
+): Promise<{ dedupeKey: string }> {
+  const identity = {
+    memberFirstName: String(params.memberFirstName || '').trim(),
+    memberLastName: String(params.memberLastName || '').trim(),
+    memberMrn: String(params.memberMrn || '').trim(),
+    memberMediCalNum: String(params.memberMediCalNum || '').trim(),
+    memberDob: String(params.memberDob || '').trim(),
+    clientId2: String(params.clientId2 || '').trim(),
+  };
+  const dedupeKey = resolveIlsMifDedupeKey(identity, params.ilsMifDedupeKey);
+  if (!dedupeKey) return { dedupeKey: '' };
+
+  const patch: Record<string, unknown> = {
+    caspioExists: false,
+    mergeStatus: 'unique',
+    caspioMatchedClientId2: '',
+    caspioMatchedBy: '',
+    caspioMatchLabel: '',
+    statusNote: 'Live Caspio check found no Kaiser match',
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+
+  const runId = String(params.consolidatorRunId || '').trim();
+  if (runId) {
+    await setDoc(
+      doc(
+        firestore,
+        ILS_MIF_CONSOLIDATION_RUNS_COLLECTION,
+        runId,
+        ILS_MIF_RUN_MEMBERS_SUBCOLLECTION,
+        dedupeKey
+      ),
+      patch,
+      { merge: true }
+    );
+  }
+
+  return { dedupeKey };
+}
+
+/**
  * After a successful MIF Pending → Authorized Caspio push, mark the member as
  * Authorized on the consolidator master list and clear status-update flags.
  */

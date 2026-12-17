@@ -157,6 +157,17 @@ export function MasterRowsTable({
                   <td className="px-3 py-2 whitespace-nowrap">
                     <div className="space-y-1.5">
                       {statusBadge(row)}
+                      {String(row.skeletonApplicationId || '').trim() &&
+                      !row.caspioExists &&
+                      row.mergeStatus !== 'already_in_caspio' ? (
+                        <Link
+                          href={`/admin/applications/${encodeURIComponent(String(row.skeletonApplicationId).trim())}`}
+                          className="inline-flex text-[11px] font-medium text-sky-800 underline underline-offset-2 hover:text-sky-950"
+                          title="Open application pathway to push this member to Caspio"
+                        >
+                          Open application pathway
+                        </Link>
+                      ) : null}
                       <div className="flex flex-col items-stretch gap-1 max-w-[12rem]">
                         <Button
                           type="button"
@@ -574,10 +585,10 @@ export function MasterRowsTable({
                       >
                         <Link
                           href={`/admin/applications/${encodeURIComponent(String(row.skeletonApplicationId).trim())}`}
-                          title={`Open skeleton application ${String(row.skeletonApplicationId).trim()}`}
+                          title="Open application pathway to push this member to Caspio"
                         >
                           <ExternalLink className="mr-1 h-3.5 w-3.5" />
-                          Open skeleton
+                          Open application pathway
                         </Link>
                       </Button>
                     ) : (

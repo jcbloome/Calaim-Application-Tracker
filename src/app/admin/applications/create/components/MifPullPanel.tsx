@@ -38,7 +38,7 @@ export interface MifPullPanelProps {
   isSearchingMifMaster: boolean;
   searchMifMasterList: () => Promise<void>;
   memberData: { memberFirstName: string; memberLastName: string; memberMrn: string; memberMediCalNum: string; confirmMemberMediCalNum: string; memberSex: string; parsedSourceType: string; createServiceDeliveryFormPdf: boolean; memberDob: string; memberPhone: string; memberEmail: string; memberCustomaryLocation: string; memberCustomaryAddress: string; memberCustomaryCity: string; memberCustomaryState: string; memberCustomaryZip: string; memberCustomaryCounty: string; Authorization_Number_T038: string; Authorization_Start_T2038: string; Authorization_End_T2038: string; Diagnostic_Code: string; kaiserStatus: string; contactFirstName: string; contactLastName: string; contactPhone: string; contactEmail: string; careManagerName: string; careManagerPhone: string; careManagerEmail: string; contactRelationship: string; eligibilityCheckStatus: string; notes: string; };
-  mifMasterSearchResult: { exists: boolean; matchLabel: string; matchedBy: string; queriedAs: string; runLabel?: string | undefined; createAppEligible?: boolean | undefined; createAppExcludeReason?: string | undefined; } | null;
+  mifMasterSearchResult: { exists: boolean; matchLabel: string; matchedBy: string; queriedAs: string; runLabel?: string | undefined; createAppEligible?: boolean | undefined; createAppExcludeReason?: string | undefined; skeletonApplicationId?: string | undefined; } | null;
   refreshCaspioBeforeSpreadsheetParse: () => Promise<void>;
   isCheckingCaspioExisting: boolean;
   isParsingIlsSpreadsheet: boolean;
@@ -274,6 +274,17 @@ export function MifPullPanel({
                   ) : mifMasterSearchResult.createAppExcludeReason ? (
                     <div className="font-medium">
                       Not in Create App picker: {mifMasterSearchResult.createAppExcludeReason}
+                      {mifMasterSearchResult.skeletonApplicationId ? (
+                        <>
+                          {' '}
+                          <Link
+                            href={`/admin/applications/${encodeURIComponent(mifMasterSearchResult.skeletonApplicationId)}`}
+                            className="underline underline-offset-2"
+                          >
+                            Open application pathway
+                          </Link>
+                        </>
+                      ) : null}
                     </div>
                   ) : null}
                 </>

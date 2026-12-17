@@ -10,6 +10,7 @@ export type SkeletonNeedsCaspioPushRow = {
   memberCounty: string;
   memberDob?: string;
   clientId2?: string;
+  snapshotSaidInCaspio?: boolean;
 };
 
 export type IlsDecisionLogState = {
