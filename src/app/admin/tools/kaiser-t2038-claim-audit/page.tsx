@@ -171,6 +171,7 @@ const lastClaimDateFor = (row: KaiserT2038ClaimAuditRow) => {
   if (row.lastClaimDate) return row.lastClaimDate;
   let best: { iso: string; display: string } | null = null;
   for (const claim of row.submittedClaims || []) {
+    if (claim.submitted === false) continue;
     if (!claim.dateOfServiceIso) continue;
     if (!best || claim.dateOfServiceIso > best.iso) {
       best = { iso: claim.dateOfServiceIso, display: claim.dateOfService };
@@ -289,6 +290,7 @@ export default function KaiserT2038ClaimAuditPage() {
   const [summaryNextClaimOpen, setSummaryNextClaimOpen] = useState(false);
   const [summaryH2022UnsentOpen, setSummaryH2022UnsentOpen] = useState(false);
   const [summaryUnsubmittedOpen, setSummaryUnsubmittedOpen] = useState(false);
+  const [summaryDuplicateMonthsOpen, setSummaryDuplicateMonthsOpen] = useState(false);
   const [summaryExAuthOpen, setSummaryExAuthOpen] = useState(false);
   const [savingKey, setSavingKey] = useState('');
   const [memberNotesModal, setMemberNotesModal] = useState(EMPTY_NOTES_MODAL);
@@ -343,6 +345,7 @@ export default function KaiserT2038ClaimAuditPage() {
   const [cms1500SampleId, setCms1500SampleId] = useState('');
   const [cms1500SampleLoading, setCms1500SampleLoading] = useState(false);
   const [cms1500SampleError, setCms1500SampleError] = useState('');
+  const [cms1500SampleOpen, setCms1500SampleOpen] = useState(false);
   const [ediFileLogRefresh, setEdiFileLogRefresh] = useState(0);
   const getAdminToken = useCallback(async () => {
     const user = auth.currentUser;
@@ -945,11 +948,17 @@ export default function KaiserT2038ClaimAuditPage() {
       }));
     const gapMembers = scoped.filter((row) => !row.noClaimsYet && row.openMissingMonthCount > 0).map(toGapMember);
     const monthPushReadyNow = (row: KaiserT2038ClaimAuditRow, monthKey: string) => {
+      const occupied = new Set(
+        (row.submittedClaims || [])
+          .map((claim) => String(claim.monthKey || '').trim())
+          .filter(Boolean)
+      );
       const dos = dateOfServiceForClaimMonth(
         monthKey,
         row.authorizationStart,
         row.authorizationEnd,
-        row.lastClaimDate || null
+        row.lastClaimDate || null,
+        occupied
       );
       return Boolean(dos.date) && dos.blockers.length === 0;
     };
@@ -1007,6 +1016,25 @@ export default function KaiserT2038ClaimAuditPage() {
       .filter((row) => Number(row.unsubmittedClaimCount || 0) > 0)
       .map(toUnsubmittedMember)
       .sort((a, b) => b.unsubmittedClaimCount - a.unsubmittedClaimCount || a.name.localeCompare(b.name));
+    const duplicateMonthMembers = scoped
+      .filter((row) => (row.duplicateClaimMonths || []).length > 0)
+      .map((row) => ({
+        id: row.id,
+        name: row.memberName || row.clientId2 || 'Member',
+        clientId2: row.clientId2,
+        calaimStatus: row.calaimStatus,
+        kaiserStatus: row.kaiserStatus,
+        duplicates: row.duplicateClaimMonths || [],
+        duplicateMonthCount: (row.duplicateClaimMonths || []).length,
+        duplicateClaimCount: (row.duplicateClaimMonths || []).reduce(
+          (sum, month) => sum + Number(month.count || 0),
+          0
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          b.duplicateClaimCount - a.duplicateClaimCount || a.name.localeCompare(b.name)
+      );
     const h2022UnsentMembers = rows
       .filter(
         (row) =>
@@ -1014,7 +1042,7 @@ export default function KaiserT2038ClaimAuditPage() {
       )
       .map(toUnsubmittedMember)
       .sort((a, b) => b.unsubmittedClaimCount - a.unsubmittedClaimCount || a.name.localeCompare(b.name));
-    // Ongoing claims after past claimables are done — last DOS + ≥30 days.
+    // Ongoing claims after past claimables are done — next open calendar month.
     const nextClaimDueMembers = scoped
       .filter((row) => Boolean(row.futureClaimDue))
       .map((row) => ({
@@ -1078,6 +1106,7 @@ export default function KaiserT2038ClaimAuditPage() {
       readyToPushMembers,
       noWorkMembers,
       unsubmittedMembers,
+      duplicateMonthMembers,
       h2022UnsentMembers,
       nextClaimDueMembers,
       claimableMonthTotal: claimableMembers.reduce((sum, member) => sum + member.monthCount, 0),
@@ -1095,14 +1124,20 @@ export default function KaiserT2038ClaimAuditPage() {
     };
   }, [rows, matchesStatusAndAuth, matchesSubmitQueueStatusAndAuth]);
 
-  /** True when DOS is today-or-earlier and ≥30d after last claimed DOS (ready for Caspio / SDS). */
+  /** True when DOS is today-or-earlier and the calendar month has no existing Caspio claim. */
   const isMonthPushReadyNow = useCallback((row: KaiserT2038ClaimAuditRow | undefined, monthKey: string) => {
     if (!row || !monthKey) return false;
+    const occupied = new Set(
+      (row.submittedClaims || [])
+        .map((claim) => String(claim.monthKey || '').trim())
+        .filter(Boolean)
+    );
     const dos = dateOfServiceForClaimMonth(
       monthKey,
       row.authorizationStart,
       row.authorizationEnd,
-      row.lastClaimDate || null
+      row.lastClaimDate || null,
+      occupied
     );
     return Boolean(dos.date) && dos.blockers.length === 0;
   }, []);
@@ -1154,7 +1189,7 @@ export default function KaiserT2038ClaimAuditPage() {
             title: 'Not ready to push yet',
             description:
               dos?.blockers?.join(' · ') ||
-              `${opts.single.memberName || opts.single.clientId2} · ${opts.single.monthKey} is waiting on the 30-day / DOS date rule.`,
+              `${opts.single.memberName || opts.single.clientId2} · ${opts.single.monthKey} is waiting on the one-claim-per-month / DOS date rule.`,
           });
           return;
         }
@@ -1229,7 +1264,7 @@ export default function KaiserT2038ClaimAuditPage() {
           title: skippedNotReady > 0 ? 'No claims ready to push yet' : onlyUnpushed ? 'Nothing left to push' : 'No claimable months',
           description:
             skippedNotReady > 0
-              ? `${skippedNotReady} claimable month${skippedNotReady === 1 ? '' : 's'} still waiting (≥30 days after last claim and DOS on/before today).`
+              ? `${skippedNotReady} claimable month${skippedNotReady === 1 ? '' : 's'} still waiting (month already claimed, or DOS after today).`
               : onlyUnpushed
                 ? 'All claimable months for this selection are already pushed to Caspio.'
                 : 'Mark or auto-detect claimable months (notes on file) first.',
@@ -1240,7 +1275,7 @@ export default function KaiserT2038ClaimAuditPage() {
       if (skippedNotReady > 0) {
         toast({
           title: 'Skipped not-ready months',
-          description: `${skippedNotReady} month${skippedNotReady === 1 ? '' : 's'} excluded (future DOS or under 30 days since last claim). Opening ${targets.length} ready claim${targets.length === 1 ? '' : 's'}.`,
+          description: `${skippedNotReady} month${skippedNotReady === 1 ? '' : 's'} excluded (future DOS or month already has a claim). Opening ${targets.length} ready claim${targets.length === 1 ? '' : 's'}.`,
         });
       }
       setClaimSubmitTargets(targets);
@@ -1684,7 +1719,7 @@ export default function KaiserT2038ClaimAuditPage() {
             toast({
               title: 'No SDS rows for this selection',
               description:
-                'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS). Members with no Caspio rows need Preview & push first.',
+                'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, one claim per calendar month). Members with no Caspio rows need Preview & push first.',
             });
           } else if (!matched.length && resubmitMatched.length) {
             toast({
@@ -2475,100 +2510,117 @@ export default function KaiserT2038ClaimAuditPage() {
       {hasSavedRun ? (
         <Card>
           <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <CardTitle>Sample CMS-1500 claim</CardTitle>
-              <CardDescription>
-                First inputted claim is shown by default. Step through blank Claim_Status claims to
-                confirm the filled CMS-1500 matches the SDS 837P file before upload.
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={cms1500SampleLoading}
-                onClick={() => void loadCms1500Samples()}
-              >
-                {cms1500SampleLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                Refresh sample
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={cms1500Samples.findIndex((row) => row.id === cms1500SampleId) <= 0}
-                onClick={() => {
-                  const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
-                  const prev = cms1500Samples[index - 1];
-                  if (prev) setCms1500SampleId(prev.id);
-                }}
-              >
-                <ChevronLeft className="mr-1 h-4 w-4" />
-                Previous
-              </Button>
-              <label className="min-w-[16rem] space-y-1 text-sm">
-                <span className="text-xs text-muted-foreground">Claim to preview</span>
-                <select
-                  className="block h-9 w-full rounded-md border bg-white px-2 text-sm"
-                  value={cms1500SampleId}
-                  disabled={!cms1500Samples.length}
-                  onChange={(event) => setCms1500SampleId(event.target.value)}
+            <button
+              type="button"
+              className="flex flex-1 items-start justify-between gap-3 text-left"
+              onClick={() => setCms1500SampleOpen((open) => !open)}
+              aria-expanded={cms1500SampleOpen}
+            >
+              <div>
+                <CardTitle>Sample CMS-1500 claim</CardTitle>
+                <CardDescription>
+                  Collapsed by default. Expand to preview blank Claim_Status claims and confirm the
+                  filled CMS-1500 matches the SDS 837P file before upload.
+                </CardDescription>
+              </div>
+              {cms1500SampleOpen ? (
+                <ChevronDown className="mt-1 h-5 w-5 shrink-0 text-muted-foreground" />
+              ) : (
+                <ChevronRight className="mt-1 h-5 w-5 shrink-0 text-muted-foreground" />
+              )}
+            </button>
+            {cms1500SampleOpen ? (
+              <div className="flex flex-wrap items-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={cms1500SampleLoading}
+                  onClick={() => void loadCms1500Samples()}
                 >
-                  {cms1500Samples.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.memberName || row.clientId2} · DOS {row.dateOfService || '—'} · PK{' '}
-                      {row.caspioClaimPkId}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={
-                  cms1500Samples.findIndex((row) => row.id === cms1500SampleId) < 0 ||
-                  cms1500Samples.findIndex((row) => row.id === cms1500SampleId) >= cms1500Samples.length - 1
-                }
-                onClick={() => {
-                  const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
-                  const next = cms1500Samples[index + 1];
-                  if (next) setCms1500SampleId(next.id);
-                }}
-              >
-                Next
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </Button>
-            </div>
+                  {cms1500SampleLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                  Refresh sample
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={cms1500Samples.findIndex((row) => row.id === cms1500SampleId) <= 0}
+                  onClick={() => {
+                    const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
+                    const prev = cms1500Samples[index - 1];
+                    if (prev) setCms1500SampleId(prev.id);
+                  }}
+                >
+                  <ChevronLeft className="mr-1 h-4 w-4" />
+                  Previous
+                </Button>
+                <label className="min-w-[16rem] space-y-1 text-sm">
+                  <span className="text-xs text-muted-foreground">Claim to preview</span>
+                  <select
+                    className="block h-9 w-full rounded-md border bg-white px-2 text-sm"
+                    value={cms1500SampleId}
+                    disabled={!cms1500Samples.length}
+                    onChange={(event) => setCms1500SampleId(event.target.value)}
+                  >
+                    {cms1500Samples.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.memberName || row.clientId2} · DOS {row.dateOfService || '—'} · PK{' '}
+                        {row.caspioClaimPkId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    cms1500Samples.findIndex((row) => row.id === cms1500SampleId) < 0 ||
+                    cms1500Samples.findIndex((row) => row.id === cms1500SampleId) >=
+                      cms1500Samples.length - 1
+                  }
+                  onClick={() => {
+                    const index = cms1500Samples.findIndex((row) => row.id === cms1500SampleId);
+                    const next = cms1500Samples[index + 1];
+                    if (next) setCms1500SampleId(next.id);
+                  }}
+                >
+                  Next
+                  <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
+            ) : null}
           </CardHeader>
-          <CardContent className="space-y-3">
-            {cms1500SampleLoading ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading sample claim…
-              </p>
-            ) : cms1500SampleError ? (
-              <p className="text-sm text-rose-700">{cms1500SampleError}</p>
-            ) : cms1500Samples.length ? (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  Showing{' '}
-                  {Math.max(1, cms1500Samples.findIndex((row) => row.id === cms1500SampleId) + 1)} of{' '}
-                  {cms1500Samples.length} inputted claim{cms1500Samples.length === 1 ? '' : 's'}.
+          {cms1500SampleOpen ? (
+            <CardContent className="space-y-3">
+              {cms1500SampleLoading ? (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading sample claim…
                 </p>
-                {cms1500Samples.find((row) => row.id === cms1500SampleId)?.sample ? (
-                  <KaiserSdsCms1500Sample
-                    sample={cms1500Samples.find((row) => row.id === cms1500SampleId)!.sample}
-                  />
-                ) : null}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No blank Claim_Status claims ready for SDS right now. Push a claimable month or open
-                Already inputted → SDS batch, then refresh this sample.
-              </p>
-            )}
-          </CardContent>
+              ) : cms1500SampleError ? (
+                <p className="text-sm text-rose-700">{cms1500SampleError}</p>
+              ) : cms1500Samples.length ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Showing{' '}
+                    {Math.max(1, cms1500Samples.findIndex((row) => row.id === cms1500SampleId) + 1)} of{' '}
+                    {cms1500Samples.length} inputted claim{cms1500Samples.length === 1 ? '' : 's'}.
+                  </p>
+                  {cms1500Samples.find((row) => row.id === cms1500SampleId)?.sample ? (
+                    <KaiserSdsCms1500Sample
+                      sample={cms1500Samples.find((row) => row.id === cms1500SampleId)!.sample}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No blank Claim_Status claims ready for SDS right now. Push a claimable month or open
+                  Already inputted → SDS batch, then refresh this sample.
+                </p>
+              )}
+            </CardContent>
+          ) : null}
         </Card>
       ) : null}
 
@@ -2857,7 +2909,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   ) : (
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className="font-medium text-sky-950">Next claim due · ≥30d since last DOS</span>
+                  <span className="font-medium text-sky-950">Next claim due · next open month</span>
                   <Badge variant="outline" className="bg-sky-50 text-sky-950 border-sky-300">
                     {queueSummary.nextClaimDueMembers.length}
                   </Badge>
@@ -2870,8 +2922,8 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-sky-50/40 px-2 py-1.5 text-xs">
                   {queueSummary.nextClaimDueMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No members ready for a future claim yet (need past gaps/claimables cleared and ≥30 days
-                      since last Date_of_Service).
+                      No members ready for a future claim yet (need past gaps/claimables cleared and an open
+                      next calendar month).
                     </p>
                   ) : (
                     queueSummary.nextClaimDueMembers.map((member) => (
@@ -2985,6 +3037,60 @@ export default function KaiserT2038ClaimAuditPage() {
               ) : null}
             </div>
 
+            <div className="rounded border border-rose-200">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm hover:bg-rose-50/70"
+                  onClick={() => setSummaryDuplicateMonthsOpen((open) => !open)}
+                >
+                  {summaryDuplicateMonthsOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="font-medium text-rose-950">Duplicate month claims</span>
+                  <Badge variant="outline" className="bg-rose-50 text-rose-950 border-rose-300">
+                    {queueSummary.duplicateMonthMembers.length} members
+                  </Badge>
+                  <span className="truncate text-xs text-muted-foreground">
+                    2+ Caspio rows in the same calendar month · blocked from SDS / new push for that month
+                  </span>
+                </button>
+              </div>
+              {summaryDuplicateMonthsOpen ? (
+                <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-rose-50/30 px-2 py-1.5 text-xs">
+                  {queueSummary.duplicateMonthMembers.length === 0 ? (
+                    <p className="px-1 py-2 text-muted-foreground">
+                      No members currently have more than one claim in the same calendar month.
+                    </p>
+                  ) : (
+                    queueSummary.duplicateMonthMembers.map((member) => (
+                      <div
+                        key={`dup-month-${member.id}`}
+                        className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1.5 py-1 text-left"
+                      >
+                        <span className="min-w-0 truncate font-medium">{member.name}</span>
+                        <span className="hidden shrink-0 lg:inline">
+                          {statusLine(member.calaimStatus, member.kaiserStatus)}
+                        </span>
+                        <span className="ml-auto min-w-0 truncate text-rose-950">
+                          {member.duplicates
+                            .map(
+                              (dup) =>
+                                `${dup.monthKey} ×${dup.count}${
+                                  dup.statuses.length ? ` (${dup.statuses.join(', ')})` : ''
+                                }`
+                            )
+                            .join(' · ')}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+
             <div className="rounded border border-amber-200">
               <div className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <button
@@ -3004,7 +3110,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   <span className="truncate text-xs text-muted-foreground">
                     {queueSummary.unsubmittedClaimTotal} Caspio row
                     {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status · last 3
-                    mo · DOS ≤ today · ≥30 days after last claimed DOS · SDS only
+                    mo · DOS ≤ today · one claim per calendar month · SDS only
                   </span>
                 </button>
                 <Button
@@ -3047,8 +3153,8 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-amber-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.unsubmittedMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No blank Claim_Status rows claimable now (last 3 months, DOS ≤ today, ≥30 days
-                      after last claimed DOS).
+                      No blank Claim_Status rows claimable now (last 3 months, DOS ≤ today, one claim per
+                      calendar month).
                     </p>
                   ) : (
                     queueSummary.unsubmittedMembers.map((member) => (
@@ -3705,7 +3811,7 @@ export default function KaiserT2038ClaimAuditPage() {
               <option value="unsubmitted">Inputted in Caspio · no Claim_Status</option>
               <option value="no_work">Not claimable (no notes / no work)</option>
               <option value="no_claims_yet">No claims only</option>
-              <option value="next_claim_due">Next claim due (≥30d since last DOS)</option>
+              <option value="next_claim_due">Next claim due (next open month)</option>
               <option value="complete">Complete / justified</option>
               <option value="all">All members</option>
             </select>
@@ -3932,7 +4038,7 @@ export default function KaiserT2038ClaimAuditPage() {
                         {row.futureClaimDue && row.nextClaimMonthKey ? (
                           <div className="pt-0.5 text-[11px] font-medium text-sky-950">
                             Future claim ready · {row.nextClaimMonthKey} (last DOS{' '}
-                            {lastClaimDateFor(row) || '—'}, ≥30 days)
+                            {lastClaimDateFor(row) || '—'}, next open month)
                           </div>
                         ) : null}
                         {!row.noClaimsYet &&
@@ -4227,8 +4333,14 @@ export default function KaiserT2038ClaimAuditPage() {
                                               month.monthKey,
                                               row.authorizationStart,
                                               row.authorizationEnd,
-                                              row.lastClaimDate || null
-                                            ).blockers.join(' · ') || 'Waiting on 30-day / DOS date'
+                                              row.lastClaimDate || null,
+                                              new Set(
+                                                (row.submittedClaims || [])
+                                                  .map((claim) => String(claim.monthKey || '').trim())
+                                                  .filter(Boolean)
+                                              )
+                                            ).blockers.join(' · ') ||
+                                            'Waiting on one-claim-per-month / DOS date'
                                           }
                                         >
                                           Not yet

@@ -293,16 +293,27 @@ function rememberLastDos(map: Map<string, Date>, clientId2: string, date: Date) 
   }
 }
 
+function rememberOccupiedMonth(map: Map<string, Set<string>>, clientId2: string, monthKey: string) {
+  const key = String(monthKey || '').trim();
+  if (!key) return;
+  const keys = [clientId2, normalizeClientId2(clientId2), normalizeClientId2Key(clientId2)].filter(
+    Boolean
+  );
+  for (const clientKey of keys) {
+    const set = map.get(clientKey) || new Set<string>();
+    set.add(key);
+    map.set(clientKey, set);
+  }
+}
+
 /**
- * Latest Date_of_Service from the member's last *claimed* claim:
- * - inventory rows with non-blank Claim_Status (submitted / paid — audit "claimed")
- * - plus claimable months already pushed from this tool (caspioDateOfService)
- * Unsubmitted Caspio-only rows (blank Claim_Status) do not count.
+ * Latest Date_of_Service + occupied calendar months from inventory / tool pushes.
+ * Any Caspio claim row (blank or submitted) occupies its service month.
  */
 async function loadLastDosByClientId2(
   adminDb: any,
   clientId2s: string[]
-): Promise<Map<string, Date>> {
+): Promise<{ lastByClient: Map<string, Date>; occupiedByClient: Map<string, Set<string>> }> {
   const wanted = new Set(
     clientId2s
       .map((id) => String(id || '').trim())
@@ -310,7 +321,8 @@ async function loadLastDosByClientId2(
       .flatMap((id) => [id, normalizeClientId2(id), normalizeClientId2Key(id)].filter(Boolean))
   );
   const lastByClient = new Map<string, Date>();
-  if (!adminDb || !wanted.size) return lastByClient;
+  const occupiedByClient = new Map<string, Set<string>>();
+  if (!adminDb || !wanted.size) return { lastByClient, occupiedByClient };
   try {
     const [claimsSnap, justSnap] = await Promise.all([
       adminDb.collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION).limit(20000).get(),
@@ -319,12 +331,20 @@ async function loadLastDosByClientId2(
     claimsSnap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
       const data = doc.data() || {};
       if (data.deleted === true) return;
-      // Only claimed/submitted rows — same gate as audit month status "claimed".
-      if (!isClaimRowSubmitted(data)) return;
-      const clientId2 = String(data.Client_ID2 || data.client_ID2 || data.clientId2 || '').trim();
+      const record =
+        data.record && typeof data.record === 'object'
+          ? (data.record as Record<string, unknown>)
+          : data;
+      const clientId2 = String(
+        record.Client_ID2 || record.client_ID2 || data.Client_ID2 || data.client_ID2 || data.clientId2 || ''
+      ).trim();
       if (!clientId2 || !wanted.has(clientId2)) return;
-      for (const date of collectServiceDatesFromClaimRow(data)) {
-        rememberLastDos(lastByClient, clientId2, date);
+      const dates = collectServiceDatesFromClaimRow(record);
+      const fallback = parseClaimServiceDate(record.Date_of_Service || data.Date_of_Service);
+      const allDates = dates.length ? dates : fallback ? [fallback] : [];
+      for (const date of allDates) {
+        rememberOccupiedMonth(occupiedByClient, clientId2, monthKeyFromDate(date));
+        if (isClaimRowSubmitted(record)) rememberLastDos(lastByClient, clientId2, date);
       }
     });
     justSnap.docs.forEach((doc: { data: () => Record<string, unknown> }) => {
@@ -335,15 +355,20 @@ async function loadLastDosByClientId2(
       const dos =
         parseClaimServiceDate(data.caspioDateOfService) ||
         parseClaimServiceDate(data.dateOfService);
-      if (dos) rememberLastDos(lastByClient, clientId2, dos);
+      if (dos) {
+        rememberLastDos(lastByClient, clientId2, dos);
+        rememberOccupiedMonth(occupiedByClient, clientId2, monthKeyFromDate(dos));
+      }
+      const monthKey = String(data.monthKey || '').trim();
+      if (monthKey) rememberOccupiedMonth(occupiedByClient, clientId2, monthKey);
     });
   } catch (err) {
     console.warn(
-      '[kaiser-t2038-claim-submit] last claimed DOS load failed:',
+      '[kaiser-t2038-claim-submit] last claimed DOS / occupied months load failed:',
       String((err as { message?: string })?.message || err)
     );
   }
-  return lastByClient;
+  return { lastByClient, occupiedByClient };
 }
 
 function buildPreviewsForTargets(
@@ -351,17 +376,44 @@ function buildPreviewsForTargets(
   byId: Map<string, Record<string, unknown>>,
   submitter: ClaimSubmitSubmitter,
   settings: ReturnType<typeof sanitizeT2038ClaimSettings>,
-  lastDosByClient: Map<string, Date> = new Map()
+  lastDosByClient: Map<string, Date> = new Map(),
+  occupiedMonthsByClient: Map<string, Set<string>> = new Map()
 ) {
   const previews: ConnectionsT2038ClaimPreview[] = [];
   const missing: ClaimTarget[] = [];
-  // Process earliest months first so multi-month batches chain the 30-day DOS rule.
+  // Process earliest months first; chain occupied months within the same request.
   const ordered = [...targets].sort((a, b) => {
     const byClient = a.clientId2.localeCompare(b.clientId2);
     if (byClient) return byClient;
     return a.monthKey.localeCompare(b.monthKey);
   });
   const runningLastDos = new Map<string, Date>(lastDosByClient);
+  const runningOccupied = new Map<string, Set<string>>();
+  for (const [clientId, months] of occupiedMonthsByClient.entries()) {
+    runningOccupied.set(clientId, new Set(months));
+  }
+
+  const occupiedForClient = (clientId2: string) => {
+    const keys = [clientId2, normalizeClientId2(clientId2), normalizeClientId2Key(clientId2)].filter(
+      Boolean
+    ) as string[];
+    const merged = new Set<string>();
+    for (const key of keys) {
+      const set = runningOccupied.get(key);
+      if (set) set.forEach((month) => merged.add(month));
+    }
+    return merged;
+  };
+  const rememberOccupied = (clientId2: string, monthKey: string) => {
+    const keys = [clientId2, normalizeClientId2(clientId2), normalizeClientId2Key(clientId2)].filter(
+      Boolean
+    ) as string[];
+    for (const key of keys) {
+      const set = runningOccupied.get(key) || new Set<string>();
+      set.add(monthKey);
+      runningOccupied.set(key, set);
+    }
+  };
 
   for (const target of ordered) {
     const raw =
@@ -397,10 +449,11 @@ function buildPreviewsForTargets(
       submitter,
       settings,
       lastDateOfService: lastDos,
+      occupiedMonthKeys: occupiedForClient(target.clientId2),
     });
     previews.push(preview);
-    if (preview.dateOfService) {
-      // Chain: next month for this member must be ≥30 days after this claim's DOS.
+    if (preview.dateOfService && !preview.blockers.length) {
+      rememberOccupied(target.clientId2, target.monthKey);
       const parsed = preview.dateOfServiceIso
         ? new Date(
             Number(preview.dateOfServiceIso.slice(0, 4)),
@@ -526,7 +579,7 @@ async function loadMemberCacheLiteByClientId2(
 /**
  * Blank Claim_Status inventory for SDS. Re-reads those PK rows from Caspio first so statuses
  * updated outside the tracker (Payment Received / Claim Submitted) drop out of the queue.
- * Only DOS on/before today, last 3 months, and ≥30 days after that member's last claimed DOS.
+ * Only DOS on/before today, last 3 months, and sole claim in that calendar month.
  * Kaiser T2038 only — Health Net (claim MCP or member CalAIM_MCO) is excluded.
  */
 async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedClaimRow[]> {
@@ -537,8 +590,16 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     record: Record<string, unknown>;
     data: Record<string, unknown>;
   }> = [];
-  const lastClaimedByClient = new Map<string, Date>();
+  /** clientKey::monthKey → claim PK ids (any Claim_Status). */
+  const monthClaimPks = new Map<string, Set<string>>();
   const seenPk = new Set<string>();
+  const rememberMonthPk = (clientKey: string, monthKey: string, pkId: string) => {
+    if (!clientKey || !monthKey || !pkId) return;
+    const key = `${clientKey}::${monthKey}`;
+    const set = monthClaimPks.get(key) || new Set<string>();
+    set.add(pkId);
+    monthClaimPks.set(key, set);
+  };
   snap.docs.forEach(
     (doc: {
       ref: { set: (data: Record<string, unknown>, opts: { merge: boolean }) => Promise<unknown> };
@@ -553,21 +614,16 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
       const clientId2 = normalizeClientId2Key(
         record.Client_ID2 || record.client_ID2 || data.clientId2 || ''
       );
-      if (isClaimRowSubmitted(record) && clientId2) {
-        const dates = collectServiceDatesFromClaimRow(record);
-        const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
-        if (dosDate) {
-          const prev = lastClaimedByClient.get(clientId2);
-          if (!prev || dosDate.getTime() > prev.getTime()) lastClaimedByClient.set(clientId2, dosDate);
-        }
-        return;
-      }
+      const dates = collectServiceDatesFromClaimRow(record);
+      const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
+      const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
+      const pkId = String(record.PK_ID || data.pkId || '').trim();
+      if (clientId2 && monthKey && pkId) rememberMonthPk(clientId2, monthKey, pkId);
       if (isClaimRowSubmitted(record)) return;
       // Junk duplicates with no Client_ID2 / MCP (e.g. Ganguet 6058–6060) — not SDS targets.
       if (isUnlinkedBlankClaimOrphan(record)) return;
       // Explicit non-Kaiser MCP on the claim row — never SDS for this Kaiser tool.
       if (!isKaiserT2038ClaimRecord(record, { allowUnknown: true })) return;
-      const pkId = String(record.PK_ID || data.pkId || '').trim();
       if (!pkId || seenPk.has(pkId)) return;
       seenPk.add(pkId);
       blankDocs.push({ ref: doc.ref, pkId, record, data });
@@ -657,11 +713,13 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
     const caspioDateOfService = dosDate ? formatUsDate(dosDate) : '';
     const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
-    const lastClaimed = clientKey ? lastClaimedByClient.get(clientKey) || null : null;
-    // SDS / blank-status: last 3 months, DOS on/before today, ≥30 days after last claimed DOS.
-    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service, undefined, lastClaimed)) {
+    // SDS / blank-status: last 3 months, DOS on/before today, sole claim in that month.
+    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service)) {
       continue;
     }
+    if (!clientKey || !monthKey) continue;
+    const peers = monthClaimPks.get(`${clientKey}::${monthKey}`) || new Set<string>();
+    if (peers.size !== 1 || !peers.has(blank.pkId)) continue;
     out.push({
       id: blank.pkId,
       caspioClaimPkId: blank.pkId,
@@ -1286,16 +1344,25 @@ export async function POST(request: NextRequest) {
         uid: authz.uid,
       }),
     ]);
-    const lastDosByClient =
+    const timingMaps =
       targets.length > 0
         ? await loadLastDosByClientId2(
             adminDb,
             targets.map((target) => target.clientId2)
           )
-        : new Map<string, Date>();
+        : { lastByClient: new Map<string, Date>(), occupiedByClient: new Map<string, Set<string>>() };
+    const lastDosByClient = timingMaps.lastByClient;
+    const occupiedMonthsByClient = timingMaps.occupiedByClient;
     const { previews, missing } =
       targets.length > 0
-        ? buildPreviewsForTargets(targets, byId, submitter, settings, lastDosByClient)
+        ? buildPreviewsForTargets(
+            targets,
+            byId,
+            submitter,
+            settings,
+            lastDosByClient,
+            occupiedMonthsByClient
+          )
         : { previews: [] as ConnectionsT2038ClaimPreview[], missing: [] as ClaimTarget[] };
 
     if (action === 'cms1500_samples') {
@@ -1444,17 +1511,26 @@ export async function POST(request: NextRequest) {
             lastDosByClient.get(normalizeClientId2(preview.clientId2)) ||
             lastDosByClient.get(normalizeClientId2Key(preview.clientId2)) ||
             null;
+          const occupied =
+            occupiedMonthsByClient.get(preview.clientId2) ||
+            occupiedMonthsByClient.get(normalizeClientId2(preview.clientId2)) ||
+            occupiedMonthsByClient.get(normalizeClientId2Key(preview.clientId2)) ||
+            new Set<string>();
           const authEnd = String(preview.caspioBody?.Auth_End || '').trim();
-          // Re-push override of the same month skips the 30-day gap vs its own prior push;
-          // future DOS and Auth_End still apply.
+          // Re-push override of the same month is allowed; other occupied months still block.
+          const occupiedForPush = new Set(occupied);
+          if (alreadyAt && allowRepushOverride) occupiedForPush.delete(preview.monthKey);
           const timingBlockers = validateConnectionsClaimDateOfService({
             dateOfService: finalDos,
-            lastDateOfService: alreadyAt && allowRepushOverride ? null : lastDos,
+            lastDateOfService: lastDos,
+            occupiedMonthKeys: occupiedForPush,
             authEnd,
           });
           const fieldBlockers = (preview.blockers || []).filter(
             (msg) =>
-              !/Date_of_Service|after today|days since last|≥\d+\s*days after last/i.test(msg)
+              !/Date_of_Service|after today|one claim per calendar month|already has a Caspio claim/i.test(
+                msg
+              )
           );
           const allBlockers = [...timingBlockers, ...fieldBlockers];
           if (allBlockers.length) {
@@ -1546,11 +1622,17 @@ export async function POST(request: NextRequest) {
             wasRepushOverride: wasRepush,
             repushOverrideReason: wasRepush ? repushOverrideReason : '',
           });
-          // Chain 30-day spacing for multi-month batches in the same request.
+          // Chain month occupancy for multi-month batches in the same request.
           const parsedFinal = parseDateOnly(finalDos);
           if (parsedFinal) {
             rememberLastDos(lastDosByClient, preview.clientId2, parsedFinal);
+            rememberOccupiedMonth(
+              occupiedMonthsByClient,
+              preview.clientId2,
+              monthKeyFromDate(parsedFinal)
+            );
           }
+          rememberOccupiedMonth(occupiedMonthsByClient, preview.clientId2, preview.monthKey);
           results.push({
             id: preview.id,
             clientId2: preview.clientId2,
@@ -1661,11 +1743,18 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        const lastDos = await loadLastDosByClientId2(
+        const timing = await loadLastDosByClientId2(
           adminDb,
           pushedTargets.map((target) => target.clientId2)
         );
-        const rebuilt = buildPreviewsForTargets(pushedTargets, byId, submitter, settings, lastDos);
+        const rebuilt = buildPreviewsForTargets(
+          pushedTargets,
+          byId,
+          submitter,
+          settings,
+          timing.lastByClient,
+          timing.occupiedByClient
+        );
         // Already-pushed claims use the stored DOS; skip re-applying "future DOS" / spacing
         // blockers that would block a brand-new push — these rows already went to Caspio.
         const ready: ConnectionsT2038ClaimPreview[] = [];

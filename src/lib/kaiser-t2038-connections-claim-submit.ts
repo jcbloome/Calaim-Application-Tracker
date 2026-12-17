@@ -4,7 +4,6 @@
  */
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
-  daysBetween,
   formatCompactDate,
   formatUsDate,
   parseDateOnly,
@@ -27,6 +26,7 @@ import type { Edi270Settings } from '@/lib/x12-270';
 import {
   CLAIM_AUDIT_GAP_MAX_AGE_MONTHS,
   isActionableClaimAuditMonth,
+  monthKeyFromDate,
 } from '@/lib/kaiser-t2038-claim-audit';
 
 export const CONNECTIONS_CLAIM_SUBMIT_TABLE = T2038_CLAIM_SUBMIT_TABLE;
@@ -69,9 +69,9 @@ export type ConnectionsT2038ClaimPreview = {
   monthLabel: string;
   dateOfService: string;
   dateOfServiceIso: string;
-  /** Prior claimed claim DOS used for the 30-day spacing rule. */
+  /** Prior claimed claim DOS (informational). */
   lastDateOfService: string;
-  /** True when DOS was moved later to satisfy ≥30 days after last claimed claim. */
+  /** Deprecated: DOS is no longer shifted for a day-gap rule (one claim per calendar month). */
   dosAdjustedForLastClaim: boolean;
   memberName: string;
   blockers: string[];
@@ -122,30 +122,28 @@ function normalizeSnfPathway(value: unknown): string {
   return raw;
 }
 
-/** New claimable Date_of_Service must be at least this many days after the last claimed claim. */
-export const T2038_MIN_DAYS_AFTER_LAST_DOS = T2038_CLAIM_DUE_DAYS; // 30
-
-function addDays(date: Date, days: number): Date {
-  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  next.setDate(next.getDate() + days);
-  return next;
-}
+/**
+ * @deprecated Day-gap spacing removed — one claim per calendar month.
+ * Kept so older imports keep compiling.
+ */
+export const T2038_MIN_DAYS_AFTER_LAST_DOS = T2038_CLAIM_DUE_DAYS;
 
 /**
  * Validate a final Date_of_Service for Caspio / SDS push:
  * - must parse
- * - ≥ last claimed DOS + 30 days (when a prior claim exists)
+ * - calendar month must not already have a claim (when occupiedMonthKeys provided)
  * - on/before Auth_End (when present)
- * - on/before today (no future DOS — e.g. wait until 12/30 before pushing that DOS)
+ * - on/before today (no future DOS)
  */
 export function validateConnectionsClaimDateOfService(opts: {
   dateOfService: string | Date | null | undefined;
   lastDateOfService?: string | Date | null;
+  occupiedMonthKeys?: string[] | Set<string> | null;
   authEnd?: string | Date | null;
+  /** @deprecated Ignored — spacing is one claim per month. */
   minGapDays?: number;
   today?: Date;
 }): string[] {
-  const minGapDays = Math.max(1, opts.minGapDays ?? T2038_MIN_DAYS_AFTER_LAST_DOS);
   const today = startOfToday(opts.today || new Date());
   const dos =
     opts.dateOfService instanceof Date
@@ -154,24 +152,20 @@ export function validateConnectionsClaimDateOfService(opts: {
   if (!dos) return ['Missing or invalid Date_of_Service'];
 
   const blockers: string[] = [];
-  const last =
-    opts.lastDateOfService instanceof Date
-      ? startOfToday(opts.lastDateOfService)
-      : parseDateOnly(opts.lastDateOfService);
-  const lastDosLabel = last ? formatUsDate(last) : '';
-  if (last) {
-    const daysSinceLast = daysBetween(last, today);
-    if (daysSinceLast < minGapDays) {
-      blockers.push(
-        `Only ${daysSinceLast} day${daysSinceLast === 1 ? '' : 's'} since last claimed claim ${lastDosLabel} — need ≥${minGapDays} days before Caspio / SDS push`
-      );
-    }
-    const minDos = addDays(last, minGapDays);
-    if (dos.getTime() < minDos.getTime()) {
-      blockers.push(
-        `Date_of_Service must be ≥${minGapDays} days after last claimed claim ${lastDosLabel} (earliest ${formatUsDate(minDos)})`
-      );
-    }
+  const monthKey = monthKeyFromDate(dos);
+  const occupied = opts.occupiedMonthKeys
+    ? opts.occupiedMonthKeys instanceof Set
+      ? opts.occupiedMonthKeys
+      : new Set(
+          Array.from(opts.occupiedMonthKeys)
+            .map((value) => String(value || '').trim())
+            .filter(Boolean)
+        )
+    : null;
+  if (occupied && occupied.has(monthKey)) {
+    blockers.push(
+      `Month ${monthKey} already has a Caspio claim — only one claim per calendar month is allowed`
+    );
   }
 
   const end =
@@ -192,7 +186,7 @@ export function validateConnectionsClaimDateOfService(opts: {
 /**
  * PMPM DOS for a claimable month:
  * - prefer the 1st of the month (clamped into auth start)
- * - never earlier than last *claimed* claim Date_of_Service + 30 days
+ * - month must not already have a claim
  * - must still be on/before Auth_End when Auth_End exists
  * - must be on/before today (future DOS blocks Caspio / SDS push)
  */
@@ -201,7 +195,7 @@ export function dateOfServiceForClaimMonth(
   authStart?: string | Date | null,
   authEnd?: string | Date | null,
   lastDateOfService?: string | Date | null,
-  minGapDays = T2038_MIN_DAYS_AFTER_LAST_DOS
+  occupiedMonthKeys?: string[] | Set<string> | null
 ): { date: Date | null; blockers: string[]; adjustedForLastDos: boolean; lastDosLabel: string } {
   const match = String(monthKey || '').trim().match(/^(\d{4})-(\d{2})$/);
   if (!match) {
@@ -217,27 +211,18 @@ export function dateOfServiceForClaimMonth(
     dos = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   }
 
-  let adjustedForLastDos = false;
-  if (last) {
-    const minDos = addDays(last, Math.max(1, minGapDays));
-    if (dos.getTime() < minDos.getTime()) {
-      dos = minDos;
-      adjustedForLastDos = true;
-    }
-  }
-
   const timingBlockers = validateConnectionsClaimDateOfService({
     dateOfService: dos,
     lastDateOfService: last,
+    occupiedMonthKeys: occupiedMonthKeys ?? null,
     authEnd: end,
-    minGapDays,
   });
 
   // Keep suggested DOS visible even when blocked (e.g. future 12/30) so staff know when it opens.
   return {
     date: dos,
     blockers: timingBlockers,
-    adjustedForLastDos,
+    adjustedForLastDos: false,
     lastDosLabel,
   };
 }
@@ -282,8 +267,10 @@ export function buildConnectionsT2038ClaimPreview(opts: {
   monthKey: string;
   submitter: ClaimSubmitSubmitter;
   settings?: T2038ClaimSettings;
-  /** Last claimed claim Date_of_Service — new claimable DOS must be ≥ 30 days after this. */
+  /** Last claimed claim Date_of_Service (informational). */
   lastDateOfService?: string | Date | null;
+  /** Calendar months that already have a Caspio claim for this member. */
+  occupiedMonthKeys?: string[] | Set<string> | null;
 }): ConnectionsT2038ClaimPreview {
   const raw = opts.rawMember || {};
   const settings = opts.settings || DEFAULT_T2038_CLAIM_SETTINGS;
@@ -365,7 +352,8 @@ export function buildConnectionsT2038ClaimPreview(opts: {
     opts.monthKey,
     authStart,
     authEnd,
-    opts.lastDateOfService
+    opts.lastDateOfService,
+    opts.occupiedMonthKeys
   );
   const dos = dosResult.date;
   const dateOfService = formatUsDate(dos);
@@ -534,14 +522,7 @@ export function buildConnectionsT2038ClaimPreview(opts: {
   const displayFields: ConnectionsT2038ClaimPreview['displayFields'] = fieldOrder.map((label) => {
     const rawValue = caspioBody[label];
     let value = rawValue === undefined || rawValue === null ? '' : String(rawValue);
-    if (
-      label === 'Date_of_Service' &&
-      value &&
-      dosResult.adjustedForLastDos &&
-      dosResult.lastDosLabel
-    ) {
-      value = `${value} (≥${T2038_MIN_DAYS_AFTER_LAST_DOS}d after last claimed ${dosResult.lastDosLabel})`;
-    } else if (label === 'Date_of_Service' && value && dosResult.lastDosLabel) {
+    if (label === 'Date_of_Service' && value && dosResult.lastDosLabel) {
       value = `${value} (last claimed ${dosResult.lastDosLabel})`;
     }
     return { label, value, source: 'claim' };

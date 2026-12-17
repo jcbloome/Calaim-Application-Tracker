@@ -415,16 +415,27 @@ export function indexLastT2038Claims(records: Array<Record<string, unknown>> | n
   return byClient;
 }
 
-/** Mark members whose last T2038 claim service date is missing or more than 30 days ago. */
+/**
+ * Mark members due for a Kaiser T2038 claim for the selected service month:
+ * due when there is no claim yet in that calendar month (one claim per month).
+ * `serviceMonthKey` defaults to today's YYYY-MM.
+ */
 export function attachLastT2038Claims(
   rows: T2038ClaimMemberRow[],
   byClient: Map<string, Date>,
-  today = startOfToday()
+  today = startOfToday(),
+  serviceMonthKey?: string
 ): T2038ClaimMemberRow[] {
+  const targetMonth =
+    String(serviceMonthKey || '').trim() ||
+    `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   return rows.map((row) => {
     const last = row.clientId2 ? byClient.get(row.clientId2) : undefined;
     const daysSinceLastClaim = last ? daysBetween(last, today) : null;
-    const claimDue = !last || (daysSinceLastClaim != null && daysSinceLastClaim > T2038_CLAIM_DUE_DAYS);
+    const lastMonth = last
+      ? `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`
+      : '';
+    const claimDue = !last || lastMonth !== targetMonth;
     return {
       ...row,
       lastClaimDate: formatUsDate(last || null),

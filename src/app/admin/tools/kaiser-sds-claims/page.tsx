@@ -111,10 +111,15 @@ export default function KaiserSdsClaimsPage() {
         const token = await getToken();
         const headers = { Authorization: `Bearer ${token}` };
         const [membersRes, settingsRes] = await Promise.all([
-          fetch(`/api/admin/kaiser-sds-claims/members${refresh ? '?refresh=true' : ''}`, {
-            headers,
-            cache: 'no-store',
-          }),
+          fetch(
+            `/api/admin/kaiser-sds-claims/members?serviceDate=${encodeURIComponent(serviceDate)}${
+              refresh ? '&refresh=true' : ''
+            }`,
+            {
+              headers,
+              cache: 'no-store',
+            }
+          ),
           fetch('/api/admin/kaiser-sds-claims/settings', { headers, cache: 'no-store' }),
         ]);
         const members = (await membersRes.json().catch(() => ({}))) as any;
@@ -135,7 +140,7 @@ export default function KaiserSdsClaimsPage() {
         setIsLoading(false);
       }
     },
-    [getToken, isAdmin]
+    [getToken, isAdmin, serviceDate]
   );
 
   useEffect(() => {
@@ -396,7 +401,7 @@ export default function KaiserSdsClaimsPage() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Claim due (30+ days)</CardDescription>
+            <CardDescription>Claim due (no claim this month)</CardDescription>
             <CardTitle>{summary.claimDue}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">Based on last T2038 submit in Caspio</CardContent>
@@ -690,7 +695,7 @@ export default function KaiserSdsClaimsPage() {
             {(
               [
                 ['billable', `In date (${summary.inWindow})`],
-                ['claim_due', `Claim due 30+ days (${summary.claimDue})`],
+                ['claim_due', `Claim due · no claim this month (${summary.claimDue})`],
                 ['ending_soon', `Ending soon (${summary.endingSoon})`],
                 ['expired', `Ended (${summary.expired})`],
                 ['missing_dates', `Missing dates (${summary.missingDates})`],
@@ -813,11 +818,13 @@ export default function KaiserSdsClaimsPage() {
                           <div className="text-xs font-medium text-amber-800">
                             {row.daysSinceLastClaim == null
                               ? 'Due — no T2038 claim yet'
-                              : `Due — ${row.daysSinceLastClaim} days since last claim`}
+                              : 'Due — no claim in selected service month'}
                           </div>
                         ) : (
                           <div className="text-xs text-muted-foreground">
-                            {row.daysSinceLastClaim} days ago
+                            {row.daysSinceLastClaim == null
+                              ? 'Claim already on file for selected month'
+                              : `${row.daysSinceLastClaim}d since last claim · month covered`}
                           </div>
                         )}
                       </TableCell>

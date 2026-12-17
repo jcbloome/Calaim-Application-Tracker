@@ -328,19 +328,21 @@ export type KaiserT2038ClaimAuditRow = {
   /** First submitted claim DOS (US format), when any claims exist. */
   firstClaimDate: string;
   firstClaimMonthKey: string;
-  /** Latest claimed Date_of_Service (US format) — used for future monthly claim spacing. */
+  /** Latest claimed Date_of_Service (US format) — used for next-month claim spacing. */
   lastClaimDate?: string;
   lastClaimDateIso?: string;
   /** Days since lastClaimDate (null when no last claim). */
   daysSinceLastClaim?: number | null;
-  /** Earliest date a new claim may be pushed (last DOS + 30 days / 1 month). */
+  /** Earliest date a new claim may be pushed (1st of next open calendar month). */
   nextClaimEligibleDate?: string;
   nextClaimMonthKey?: string;
   /**
-   * Past gaps/claimables cleared, auth open, and ≥30 days since last DOS —
+   * Past gaps/claimables cleared, auth open, and next calendar month is open —
    * ready for the next ongoing Connections claim push.
    */
   futureClaimDue?: boolean;
+  /** Months with 2+ Caspio claim rows (any Claim_Status) — error queue. */
+  duplicateClaimMonths?: DuplicateClaimMonth[];
   /** Month where gap audit begins (first claim month), when claims exist. */
   gapStartMonthKey: string;
   expectedMonthCount: number;
@@ -360,8 +362,95 @@ export type KaiserT2038ClaimAuditRow = {
   unsubmittedClaimDates?: string[];
 };
 
-/** Minimum gap before the next future T2038 claim (1 month ≈ 30 days). */
+/**
+ * @deprecated Kept for older imports/tests. Kaiser T2038 spacing is one claim per calendar month
+ * (not a fixed day count). Prefer `isMonthOpenForNewClaim` / `findDuplicateClaimMonths`.
+ */
 export const T2038_FUTURE_CLAIM_MIN_DAYS = T2038_CLAIM_DUE_DAYS;
+
+export type DuplicateClaimMonth = {
+  monthKey: string;
+  count: number;
+  dates: string[];
+  statuses: string[];
+};
+
+/** Group dated claims by YYYY-MM (skips rows with no monthKey). */
+export function groupClaimsByMonth(
+  claims: Array<Pick<SubmittedClaimRow, 'monthKey'> & Partial<SubmittedClaimRow>>
+): Map<string, SubmittedClaimRow[]> {
+  const byMonth = new Map<string, SubmittedClaimRow[]>();
+  for (const claim of claims || []) {
+    const monthKey = clean(claim?.monthKey);
+    if (!monthKey) continue;
+    const list = byMonth.get(monthKey) || [];
+    list.push(claim as SubmittedClaimRow);
+    byMonth.set(monthKey, list);
+  }
+  return byMonth;
+}
+
+export function claimStatusLabelFromRaw(raw: Record<string, unknown> | undefined): string {
+  if (!raw) return '';
+  return clean(raw.Claim_Status) || clean((raw as any).claim_Status) || clean((raw as any).ClaimStatus);
+}
+
+/** Months with more than one Caspio claim row for the member. */
+export function findDuplicateClaimMonths(
+  claims: SubmittedClaimRow[] | null | undefined
+): DuplicateClaimMonth[] {
+  const byMonth = groupClaimsByMonth(claims || []);
+  const duplicates: DuplicateClaimMonth[] = [];
+  for (const [monthKey, rows] of byMonth.entries()) {
+    if (rows.length < 2) continue;
+    const dates = rows
+      .map((row) => clean(row.dateOfService) || clean(row.dateOfServiceIso))
+      .filter(Boolean);
+    const statuses = rows.map((row) => {
+      if (row.submitted === false) return claimStatusLabelFromRaw(row.raw) || '(blank)';
+      return claimStatusLabelFromRaw(row.raw) || 'Submitted';
+    });
+    duplicates.push({
+      monthKey,
+      count: rows.length,
+      dates: Array.from(new Set(dates)),
+      statuses: Array.from(new Set(statuses)),
+    });
+  }
+  return duplicates.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+}
+
+/** True when the target month has no existing claim rows. */
+export function isMonthOpenForNewClaim(
+  monthKey: string,
+  existingClaims: SubmittedClaimRow[] | null | undefined
+): boolean {
+  const key = clean(monthKey);
+  if (!key) return false;
+  const peers = groupClaimsByMonth(existingClaims || []).get(key) || [];
+  return peers.length === 0;
+}
+
+/**
+ * Blank SDS row is eligible only when it is the sole claim in that calendar month
+ * (no second blank and no submitted row sharing the month).
+ */
+export function isSoleBlankClaimInMonth(
+  claim: SubmittedClaimRow,
+  claimsInMonth: SubmittedClaimRow[] | null | undefined
+): boolean {
+  const peers = Array.isArray(claimsInMonth) ? claimsInMonth : [];
+  if (peers.length !== 1) return false;
+  const only = peers[0];
+  if (only.submitted !== false) return false;
+  const onlyPk = clean(only.raw?.PK_ID);
+  const claimPk = clean(claim.raw?.PK_ID);
+  if (onlyPk && claimPk) return onlyPk === claimPk;
+  return (
+    clean(only.dateOfServiceIso) === clean(claim.dateOfServiceIso) &&
+    clean(only.dateOfService) === clean(claim.dateOfService)
+  );
+}
 
 /** T2038 room & board rate used for claim-audit dollar summaries. */
 export const T2038_CLAIM_AUDIT_RATE_USD = 432;
@@ -559,29 +648,21 @@ export function isBlankStatusQueueMonth(monthKey: string, today = startOfToday()
  * Blank-status / SDS claimable DOS rules:
  * - in the last 3 months
  * - on/before today (no future DOS)
- * - when a prior submitted claim exists, blank DOS must be ≥30 days after that
- *   last *claimed* Date_of_Service (not “since today” / not blank-status rows)
+ * Month uniqueness (one claim per calendar month) is enforced separately via
+ * `isSoleBlankClaimInMonth` / `findDuplicateClaimMonths`.
+ *
+ * `lastClaimedDos` is ignored (kept for call-site compatibility).
  */
 export function isBlankStatusQueueDos(
   value: unknown,
   today = startOfToday(),
-  lastClaimedDos?: Date | string | null
+  _lastClaimedDos?: Date | string | null
 ): boolean {
   const date = parseClaimServiceDate(value);
   if (!date) return false;
   if (!isBlankStatusQueueMonth(monthKeyFromDate(date), today)) return false;
   // Claimable dates cannot be after today.
   if (date.getTime() > today.getTime()) return false;
-  const last = lastClaimedDos
-    ? lastClaimedDos instanceof Date
-      ? lastClaimedDos
-      : parseClaimServiceDate(lastClaimedDos)
-    : null;
-  if (last) {
-    const daysAfterLastClaimedDos = daysBetween(last, date);
-    // ≥30 days after last claimed DOS (same spacing as Caspio / SDS push).
-    if (daysAfterLastClaimedDos < T2038_FUTURE_CLAIM_MIN_DAYS) return false;
-  }
   return true;
 }
 
@@ -1032,22 +1113,20 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
     const lastSubmittedDosObj =
       parseClaimServiceDate(lastSubmitted?.dateOfServiceIso || lastSubmitted?.dateOfService) || null;
     // If a linked row already has status for that DOS, ignore blank duplicates.
-    // Blank-status queue: last 3 months, DOS on/before today, ≥30 days after last claimed DOS.
+    // Blank-status queue: last 3 months, DOS on/before today, sole claim in that calendar month.
+    const claimsByMonthAll = groupClaimsByMonth(matchedClaims);
+    const duplicateClaimMonths = findDuplicateClaimMonths(matchedClaims);
     const unsubmittedClaims = matchedClaims.filter((claim) => {
       if (claim.submitted !== false) return false;
       if (isUnlinkedBlankClaimOrphan(claim.raw || {})) return false;
       const dosKey = submittedDosKey(claim);
       if (dosKey && submittedDosKeys.has(dosKey)) return false;
-      if (
-        !isBlankStatusQueueDos(
-          claim.dateOfServiceIso || claim.dateOfService,
-          today,
-          lastSubmittedDosObj
-        )
-      ) {
+      if (!isBlankStatusQueueDos(claim.dateOfServiceIso || claim.dateOfService, today)) {
         return false;
       }
-      return true;
+      const monthKey = clean(claim.monthKey);
+      if (!monthKey) return false;
+      return isSoleBlankClaimInMonth(claim, claimsByMonthAll.get(monthKey) || []);
     });
     const unsubmittedByMonth = new Map<string, string[]>();
     for (const claim of unsubmittedClaims) {
@@ -1201,25 +1280,18 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
         ).padStart(2, '0')}`
       : '';
     const daysSinceLastClaim = lastClaimDateObj ? daysBetween(lastClaimDateObj, today) : null;
-    const nextEligibleObj = lastClaimDateObj
-      ? new Date(
-          lastClaimDateObj.getFullYear(),
-          lastClaimDateObj.getMonth(),
-          lastClaimDateObj.getDate() + T2038_FUTURE_CLAIM_MIN_DAYS
-        )
-      : null;
-    const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
-
     const counts = monthCountsFromCells(months, noClaimsYet);
-    // Next service month: ≥ last DOS + 30 days; skip claimed, pushed, or >3-month-old months.
+    // Next service month: first open calendar month after the latest claim month.
     let nextClaimMonthKey = '';
-    if (nextEligibleObj) {
-      const anchor = nextEligibleObj.getTime() > today.getTime() ? nextEligibleObj : today;
-      let candidate = monthKeyFromDate(anchor);
+    if (lastClaimDateObj) {
+      let candidate = monthKeyFromDate(
+        new Date(lastClaimDateObj.getFullYear(), lastClaimDateObj.getMonth() + 1, 1)
+      );
       for (let i = 0; i < 24; i += 1) {
         if (
           isActionableClaimAuditMonth(candidate, today) &&
           !claimsByMonth.has(candidate) &&
+          !claimsByMonthAll.has(candidate) &&
           !pushedMonthKeys.has(candidate)
         ) {
           nextClaimMonthKey = candidate;
@@ -1229,6 +1301,14 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
         candidate = monthKeyFromDate(new Date(y, m, 1)); // next calendar month
       }
     }
+    const nextEligibleObj = nextClaimMonthKey
+      ? (() => {
+          const match = nextClaimMonthKey.match(/^(\d{4})-(\d{2})$/);
+          if (!match) return null;
+          return new Date(Number(match[1]), Number(match[2]) - 1, 1);
+        })()
+      : null;
+    const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
     const pastBacklogClear =
       !noClaimsYet &&
       counts.openMissingMonthCount === 0 &&
@@ -1239,8 +1319,6 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       pastBacklogClear &&
         authStillOpen &&
         lastClaimDateObj &&
-        daysSinceLastClaim != null &&
-        daysSinceLastClaim >= T2038_FUTURE_CLAIM_MIN_DAYS &&
         nextClaimMonthKey &&
         !pushedMonthKeys.has(nextClaimMonthKey)
     );
@@ -1256,11 +1334,13 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       nextClaimEligibleDate,
       nextClaimMonthKey,
       futureClaimDue,
+      duplicateClaimMonths,
       gapStartMonthKey,
       expectedMonthCount: months.length,
       ...counts,
       months,
-      submittedClaims,
+      // Includes blank Claim_Status rows (submitted: false) for month occupancy / duplicates.
+      submittedClaims: matchedClaims,
       unsubmittedClaimCount: (() => {
         const uniqueDates = unsubmittedClaims
           .map((claim) => claim.dateOfService)
@@ -1719,7 +1799,9 @@ export function compactAuditRowForStorage(row: KaiserT2038ClaimAuditRow) {
       dateOfService: claim.dateOfService,
       dateOfServiceIso: claim.dateOfServiceIso,
       monthKey: claim.monthKey,
+      submitted: claim.submitted === false ? false : true,
     })),
+    duplicateClaimMonths: row.duplicateClaimMonths || [],
   };
 }
 
@@ -1731,29 +1813,43 @@ export function normalizeUnsubmittedClaimCounts(
   row: KaiserT2038ClaimAuditRow,
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
-  // Only submitted Claim_Status rows count as "last claimed DOS" (row.lastClaimDate can
-  // include blank-status DOS used for next-claim spacing — do not use it here).
-  let lastClaimed: Date | null = null;
-  for (const claim of row.submittedClaims || []) {
-    if (claim.submitted === false) continue;
-    const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
-    if (d && (!lastClaimed || d.getTime() > lastClaimed.getTime())) lastClaimed = d;
-  }
+  const allClaims = row.submittedClaims || [];
+  const byMonth = groupClaimsByMonth(allClaims);
+  const duplicateClaimMonths = findDuplicateClaimMonths(allClaims);
   const dates = new Set<string>();
-  for (const dos of row.unsubmittedClaimDates || []) {
+  const considerDos = (dos: string, monthKeyHint?: string) => {
     const value = clean(dos);
-    if (value && isBlankStatusQueueDos(value, today, lastClaimed)) dates.add(value);
+    if (!value || !isBlankStatusQueueDos(value, today)) return;
+    const parsed = parseClaimServiceDate(value);
+    const monthKey = clean(monthKeyHint) || (parsed ? monthKeyFromDate(parsed) : '');
+    if (!monthKey) return;
+    const peers = byMonth.get(monthKey) || [];
+    // Saved rows may lack raw/submitted flags — treat listed unsubmitted dates as blank peers.
+    if (peers.length > 1) return;
+    if (peers.length === 1 && peers[0].submitted !== false && peers[0].submitted !== undefined) return;
+    dates.add(value);
+  };
+  for (const dos of row.unsubmittedClaimDates || []) {
+    considerDos(String(dos || ''));
   }
   for (const month of row.months || []) {
     if (!isBlankStatusQueueMonth(month.monthKey, today)) continue;
     for (const dos of month.unsubmittedDates || []) {
-      const value = clean(dos);
-      if (value && isBlankStatusQueueDos(value, today, lastClaimed)) dates.add(value);
+      considerDos(String(dos || ''), month.monthKey);
     }
+  }
+  // Prefer sole blank claims from submittedClaims when flags are present.
+  for (const claim of allClaims) {
+    if (claim.submitted !== false) continue;
+    if (!isBlankStatusQueueDos(claim.dateOfServiceIso || claim.dateOfService, today)) continue;
+    if (!isSoleBlankClaimInMonth(claim, byMonth.get(clean(claim.monthKey)) || [])) continue;
+    const value = clean(claim.dateOfService);
+    if (value) dates.add(value);
   }
   const uniqueDates = Array.from(dates);
   return {
     ...row,
+    duplicateClaimMonths,
     unsubmittedClaimCount: uniqueDates.length,
     unsubmittedClaimDates: uniqueDates,
   };
@@ -1770,6 +1866,7 @@ export function recomputeKaiserT2038FutureClaimFields(
   row = normalizeUnsubmittedClaimCounts(row);
   let lastClaimDateObj: Date | null = null;
   for (const claim of row.submittedClaims || []) {
+    if (claim.submitted === false) continue;
     const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
     if (d && (!lastClaimDateObj || d.getTime() > lastClaimDateObj.getTime())) lastClaimDateObj = d;
   }
@@ -1782,6 +1879,7 @@ export function recomputeKaiserT2038FutureClaimFields(
     (row.months || []).filter((m) => m.status === 'claimed').map((m) => m.monthKey)
   );
   for (const claim of row.submittedClaims || []) {
+    if (claim.submitted === false) continue;
     if (claim.monthKey) claimedMonths.add(claim.monthKey);
   }
   const pushedMonthKeys = new Set<string>();
@@ -1798,23 +1896,17 @@ export function recomputeKaiserT2038FutureClaimFields(
       ).padStart(2, '0')}`
     : '';
   const daysSinceLastClaim = lastClaimDateObj ? daysBetween(lastClaimDateObj, today) : null;
-  const nextEligibleObj = lastClaimDateObj
-    ? new Date(
-        lastClaimDateObj.getFullYear(),
-        lastClaimDateObj.getMonth(),
-        lastClaimDateObj.getDate() + T2038_FUTURE_CLAIM_MIN_DAYS
-      )
-    : null;
-  const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
-
+  const claimsByMonthAll = groupClaimsByMonth(row.submittedClaims || []);
   let nextClaimMonthKey = '';
-  if (nextEligibleObj) {
-    const anchor = nextEligibleObj.getTime() > today.getTime() ? nextEligibleObj : today;
-    let candidate = monthKeyFromDate(anchor);
+  if (lastClaimDateObj) {
+    let candidate = monthKeyFromDate(
+      new Date(lastClaimDateObj.getFullYear(), lastClaimDateObj.getMonth() + 1, 1)
+    );
     for (let i = 0; i < 24; i += 1) {
       if (
         isActionableClaimAuditMonth(candidate, today) &&
         !claimedMonths.has(candidate) &&
+        !claimsByMonthAll.has(candidate) &&
         !pushedMonthKeys.has(candidate)
       ) {
         nextClaimMonthKey = candidate;
@@ -1824,6 +1916,14 @@ export function recomputeKaiserT2038FutureClaimFields(
       candidate = monthKeyFromDate(new Date(y, m, 1));
     }
   }
+  const nextEligibleObj = nextClaimMonthKey
+    ? (() => {
+        const match = nextClaimMonthKey.match(/^(\d{4})-(\d{2})$/);
+        if (!match) return null;
+        return new Date(Number(match[1]), Number(match[2]) - 1, 1);
+      })()
+    : null;
+  const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
 
   const unpushedClaimable = (row.months || []).filter((m) => isUnpushedClaimableMonth(m)).length;
   const pastBacklogClear =
@@ -1836,8 +1936,6 @@ export function recomputeKaiserT2038FutureClaimFields(
     pastBacklogClear &&
       authStillOpen &&
       lastClaimDateObj &&
-      daysSinceLastClaim != null &&
-      daysSinceLastClaim >= T2038_FUTURE_CLAIM_MIN_DAYS &&
       nextClaimMonthKey &&
       !pushedMonthKeys.has(nextClaimMonthKey)
   );
@@ -1850,6 +1948,7 @@ export function recomputeKaiserT2038FutureClaimFields(
     nextClaimEligibleDate,
     nextClaimMonthKey,
     futureClaimDue,
+    duplicateClaimMonths: findDuplicateClaimMonths(row.submittedClaims || []),
     claimableMonthCount: unpushedClaimable,
   };
 }

@@ -207,7 +207,7 @@ export function ClaimableClaimSubmitModal({
           title: 'No claims ready to preview',
           description:
             skipped > 0
-              ? `${skipped} claim${skipped === 1 ? '' : 's'} still waiting on the 30-day / DOS date rule.`
+              ? `${skipped} claim${skipped === 1 ? '' : 's'} still waiting on the one-claim-per-month / DOS date rule.`
               : 'Nothing to preview.',
         });
         setPreviews([]);
@@ -217,7 +217,7 @@ export function ClaimableClaimSubmitModal({
       if (skipped > 0) {
         toast({
           title: 'Skipped not-ready claims',
-          description: `${skipped} claim${skipped === 1 ? '' : 's'} excluded until DOS is on/before today and ≥30 days after last claim.`,
+          description: `${skipped} claim${skipped === 1 ? '' : 's'} excluded until DOS is on/before today and the calendar month has no existing claim.`,
         });
       }
       setPreviews(list);
@@ -440,7 +440,7 @@ export function ClaimableClaimSubmitModal({
         <DialogHeader className="sticky top-0 z-20 border-b bg-background px-4 py-3 pr-10">
           <DialogTitle className="text-base">Claim preview → Caspio</DialogTitle>
           <DialogDescription className="text-xs">
-            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · ≥30d after last claim
+            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · one claim per calendar month
           </DialogDescription>
         </DialogHeader>
 
