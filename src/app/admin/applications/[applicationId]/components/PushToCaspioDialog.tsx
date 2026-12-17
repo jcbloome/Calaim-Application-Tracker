@@ -157,6 +157,7 @@ import {
 } from './shared';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
+import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 
 export function PushToCaspioDialog({
     application,
@@ -510,30 +511,10 @@ export function PushToCaspioDialog({
       },
       {
         key: 'mcpNormalHousing',
-        label: 'MCP Address, City, State, Zip (Eligibility check — name optional)',
-        // Auth-request Kaiser pushes need these for claims; auth-received intake usually already has them from Kaiser.
-        required:
-          isKaiserHealthPlan &&
-          !isKaiserAuthReceivedIntake &&
-          !skeletonPushEnabled,
-        ready: (() => {
-          // Only dedicated MCP fields staff entered after eligibility (not customary/facility prefill).
-          const pick = (...keys: string[]) => {
-            for (const key of keys) {
-              if (toClean((application as any)?.[key])) return true;
-            }
-            return false;
-          };
-          const hasStreet = pick(
-            'normalHousingStreet',
-            'Normal_Housing_Street',
-            'Normal_Housing_Address'
-          );
-          const hasCity = pick('normalHousingCity', 'Normal_Housing_City');
-          const hasState = pick('normalHousingState', 'Normal_Housing_State');
-          const hasZip = pick('normalHousingZip', 'Normal_Housing_Zip');
-          return hasStreet && hasCity && hasState && hasZip;
-        })(),
+        label: 'MCP Address for Member (MIF or eligibility — name optional)',
+        // Required for Kaiser CS Summary push: MIF residential when present, else staff enter at eligibility.
+        required: isKaiserHealthPlan && !skeletonPushEnabled,
+        ready: resolveMcpMemberAddress(application as any).isComplete,
       },
       {
         key: 'csSummaryComplete',

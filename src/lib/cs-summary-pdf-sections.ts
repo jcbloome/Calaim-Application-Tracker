@@ -150,16 +150,6 @@ export function buildCsSummaryPdfSectionsFromApplication(
             [s(app.currentState), s(app.currentZip)].filter(Boolean).join(' '),
           ]),
         ],
-        ['Customary Location Type', s(app.customaryLocationType)],
-        ['Customary Location Name', s(app.customaryLocationName)],
-        [
-          'Customary Address',
-          joinAddress([
-            app.customaryAddress,
-            app.customaryCity,
-            [s(app.customaryState), s(app.customaryZip)].filter(Boolean).join(' '),
-          ]),
-        ],
       ],
     },
     {

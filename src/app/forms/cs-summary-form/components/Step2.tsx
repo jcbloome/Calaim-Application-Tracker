@@ -15,6 +15,7 @@ import { californiaCounties } from '@/lib/california-counties';
 import { US_STATE_OPTIONS, normalizeUsStateCode } from '@/lib/us-states';
 import { findCountyByCity } from '@/lib/california-cities';
 import { useToast } from '@/hooks/use-toast';
+import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 
 const locationOptions = ["Home", "Hospital", "Skilled Nursing", "Unhoused", "Sub-Acute", "Assisted Living", "Other"];
 const UNKNOWN_VALUE = 'Unknown';
@@ -46,7 +47,7 @@ const matchLocationOption = (raw: string) => {
   return '';
 };
 
-export default function Step2() {
+export default function Step2({ isAdminView = false }: { isAdminView?: boolean }) {
   const { control, watch, setValue, getValues, clearErrors } = useFormContext<FormValues>();
   const { toast } = useToast();
   
@@ -63,11 +64,38 @@ export default function Step2() {
   const currentLocation = watch('currentLocation');
   const customaryLocationType = watch('customaryLocationType');
   const customaryAddress = watch('customaryAddress');
-  const currentCity = watch('currentCity');
   const customaryCity = watch('customaryCity');
+  const customaryState = watch('customaryState');
+  const customaryZip = watch('customaryZip');
+  const customaryCounty = watch('customaryCounty');
+  const customaryLocationName = watch('customaryLocationName');
+  const currentCity = watch('currentCity');
   const currentSubacuteSelected = String(currentLocation || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'subacute';
   const customarySubacuteSelected = String(customaryLocationType || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'subacute';
-  const hasCustomaryMailingAddress = Boolean(String(customaryAddress || '').trim());
+  // Admin-only MCP Address for Member (portal users do not see Section 6A).
+  const hasCustomaryMailingAddress = isAdminView && Boolean(String(customaryAddress || '').trim());
+
+  // MIF / member snapshot fields stored on the application (source for Caspio Normal_Housing_*).
+  const allFormValues = watch() as FormValues & Record<string, unknown>;
+  const mifPushLocation = (() => {
+    const resolved = resolveMcpMemberAddress(allFormValues);
+    const locationType = pickFirstNonEmpty(
+      allFormValues.memberCustomaryLocation,
+      allFormValues.customaryLocationType,
+      resolved.name
+    );
+    return {
+      locationType,
+      name: resolved.name || locationType,
+      street: resolved.street,
+      city: resolved.city,
+      state: resolved.state,
+      zip: resolved.zip,
+      county: resolved.county,
+      line: resolved.line,
+      hasAny: resolved.hasAny || Boolean(locationType),
+    };
+  })();
 
   useEffect(() => {
     if (copyAddress) {
@@ -215,28 +243,41 @@ export default function Step2() {
     ]);
   };
 
-  const fillCustomaryFromMcpOrMifAddress = () => {
+  const fillCustomaryFromMcpOrMifAddress = (opts?: { silent?: boolean }) => {
     const allValues = getValues() as FormValues & Record<string, unknown>;
     const nextLocation = matchLocationOption(pickFirstNonEmpty(allValues.memberCustomaryLocation));
     const nextAddress = pickFirstNonEmpty(
       allValues.memberCustomaryAddress,
       allValues.memberResidentialAddress,
-      allValues.memberAddress
+      allValues.memberAddress,
+      allValues.mifResidentialAddress,
+      allValues.MIF_Residential_Address,
+      allValues['Member Residential Address']
     );
     const nextCity = pickFirstNonEmpty(
       allValues.memberCustomaryCity,
       allValues.memberResidentialCity,
       allValues.memberCity,
-      allValues.memberMailingCity
+      allValues.memberMailingCity,
+      allValues.mifResidentialCity,
+      allValues.MIF_Residential_City
     );
     const nextState = normalizeUsStateCode(
-      pickFirstNonEmpty(allValues.memberCustomaryState, allValues.memberState)
+      pickFirstNonEmpty(
+        allValues.memberCustomaryState,
+        allValues.memberState,
+        allValues.mifResidentialState,
+        allValues.MIF_Residential_State,
+        'CA'
+      )
     );
     const nextZip = pickFirstNonEmpty(
       allValues.memberCustomaryZip,
       allValues.memberResidentialZip,
       allValues.memberZip,
-      allValues.memberMailingZip
+      allValues.memberMailingZip,
+      allValues.mifResidentialZip,
+      allValues.MIF_Residential_Zip
     );
     const inferredCounty = findCountyByCity(nextCity) || '';
     const nextCounty = pickFirstNonEmpty(
@@ -246,13 +287,15 @@ export default function Step2() {
     );
 
     if (!nextAddress && !nextCity && !nextZip && !nextCounty && !nextState) {
-      toast({
-        variant: 'destructive',
-        title: 'No MCP / MIF address found',
-        description:
-          'This application does not have MCP single-auth or MIF address fields to copy into Section 6A.',
-      });
-      return;
+      if (!opts?.silent) {
+        toast({
+          variant: 'destructive',
+          title: 'No MIF address found',
+          description:
+            'This application does not have MIF residential address fields to copy into MCP Address for Member.',
+        });
+      }
+      return false;
     }
 
     if (copyAddress) {
@@ -260,6 +303,8 @@ export default function Step2() {
     }
     if (nextLocation) {
       setValue('customaryLocationType', nextLocation as FormValues['customaryLocationType']);
+    } else if (!String(getValues('customaryLocationType') || '').trim()) {
+      setValue('customaryLocationType', 'Home' as FormValues['customaryLocationType']);
     }
     setValue('customaryAddress', nextAddress);
     setValue('customaryCity', nextCity);
@@ -274,11 +319,29 @@ export default function Step2() {
       'customaryZip',
       'customaryCounty',
     ]);
-    toast({
-      title: 'Filled from MCP / MIF address',
-      description: 'Section 6A was updated from the MCP single-auth or MIF address on this application.',
-    });
+    if (!opts?.silent) {
+      toast({
+        title: 'Filled from MIF address',
+        description: 'MCP Address for Member was updated from the MIF residential address on this application.',
+      });
+    }
+    return true;
   };
+
+  // Admin: prefill MCP Address for Member once MIF snapshot lands (hydrate may finish after Step 2 mounts).
+  const watchedMemberCustomaryAddress = watch('memberCustomaryAddress');
+  const watchedMemberResidentialAddress = watch('memberResidentialAddress');
+  useEffect(() => {
+    if (!isAdminView) return;
+    if (String(getValues('customaryAddress') || '').trim()) return;
+    const hasMifStreet = Boolean(
+      String(watchedMemberCustomaryAddress || '').trim() ||
+        String(watchedMemberResidentialAddress || '').trim()
+    );
+    if (!hasMifStreet) return;
+    fillCustomaryFromMcpOrMifAddress({ silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run when MIF street fields hydrate
+  }, [isAdminView, watchedMemberCustomaryAddress, watchedMemberResidentialAddress]);
   
   const formatName = (value: string) => {
     if (!value) return '';
@@ -323,7 +386,11 @@ export default function Step2() {
       <Card className="border-l-4 border-accent">
         <CardHeader>
           <CardTitle>Section 6: Current Location Information</CardTitle>
-          <CardDescription>Details about the member&apos;s current and customary residence.</CardDescription>
+          <CardDescription>
+            {isAdminView
+              ? 'Current location plus MCP Address for Member (from MIF) for Caspio.'
+              : 'Details about the member’s current residence.'}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-4 p-4 border rounded-md">
@@ -338,7 +405,7 @@ export default function Step2() {
                     className="w-full sm:w-auto"
                     onClick={copyCustomaryIntoCurrentAddress}
                   >
-                    Copy Section 6A into Current Address
+                    Copy MCP Address into Current Address
                   </Button>
                 ) : null}
                 <Button
@@ -355,7 +422,7 @@ export default function Step2() {
             </div>
             {hasCustomaryMailingAddress ? (
               <p className="text-xs text-muted-foreground">
-                Section 6A has a normal long-term mailing street address. Use the button above to copy those fields here.
+                MCP Address for Member has a street address. Use the button above to copy those fields here.
               </p>
             ) : null}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -458,22 +525,27 @@ export default function Step2() {
             </div>
           </div>
 
+          {isAdminView ? (
           <div>
             <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="font-medium">
-                Section 6A: Normal Long Term Mailing Address (e.g., where member normally resides if not at the
-                current location)
-              </h3>
+              <div>
+                <h3 className="font-medium">MCP Address for Member</h3>
+                <p className="text-xs text-muted-foreground">
+                  Admin only. Shows the MIF location that Push to Caspio writes to{' '}
+                  <span className="font-mono">Normal_Housing_*</span>. Portal members do not see this
+                  section.
+                </p>
+              </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   className="w-full shrink-0 sm:w-auto"
-                  onClick={fillCustomaryFromMcpOrMifAddress}
-                  title="Fill Section 6A from MCP single-auth or MIF address fields stored on this application"
+                  onClick={() => fillCustomaryFromMcpOrMifAddress()}
+                  title="Copy MIF residential address into the editable fields below"
                 >
-                  Fill from MCP / MIF Address
+                  Use MIF location in form
                 </Button>
                 <Button
                   type="button"
@@ -481,13 +553,97 @@ export default function Step2() {
                   size="sm"
                   className="w-full shrink-0 sm:w-auto"
                   onClick={resetCustomaryAddressFields}
-                  title="Clear all Normal Long Term Mailing Address fields so you can re-enter them"
+                  title="Clear all MCP Address for Member fields so you can re-enter them"
                 >
-                  Reset Long Term Mailing Address
+                  Reset MCP Address
                 </Button>
               </div>
             </div>
-            <div className="p-4 border rounded-md space-y-4">
+
+            <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-emerald-950">MIF location → Caspio push</p>
+                <p className="text-[11px] font-mono text-emerald-900/80">
+                  Normal_Housing_Name / Street / City / State / Zip
+                </p>
+              </div>
+              {mifPushLocation.hasAny ? (
+                <div className="grid gap-2 text-sm text-emerald-950 sm:grid-cols-2">
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Normal_Housing_Name
+                    </span>
+                    <p className="font-medium">
+                      {mifPushLocation.name || mifPushLocation.locationType || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Location type
+                    </span>
+                    <p className="font-medium">{mifPushLocation.locationType || '—'}</p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Normal_Housing_Street
+                    </span>
+                    <p className="font-medium">{mifPushLocation.street || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Normal_Housing_City
+                    </span>
+                    <p className="font-medium">{mifPushLocation.city || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Normal_Housing_State
+                    </span>
+                    <p className="font-medium">{mifPushLocation.state || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      Normal_Housing_Zip
+                    </span>
+                    <p className="font-medium">{mifPushLocation.zip || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wide text-emerald-800/80">
+                      County (Member_County when used)
+                    </span>
+                    <p className="font-medium">{mifPushLocation.county || '—'}</p>
+                  </div>
+                  {mifPushLocation.line ? (
+                    <p className="sm:col-span-2 text-xs text-emerald-900/90">{mifPushLocation.line}</p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-sm text-amber-900">
+                  No MIF member address on this application. Staff must enter it during the Kaiser portal
+                  eligibility check (or in the fields below) before CS Summary can be pushed to Caspio.
+                </p>
+              )}
+              {mifPushLocation.hasAny &&
+              (String(customaryAddress || '').trim() !== String(mifPushLocation.street || '').trim() ||
+                String(customaryCity || '').trim() !== String(mifPushLocation.city || '').trim() ||
+                String(customaryZip || '').trim() !== String(mifPushLocation.zip || '').trim()) ? (
+                <p className="text-xs text-amber-900">
+                  Form fields below differ from the MIF location shown above. Push prefers staff /
+                  form values when present; click <span className="font-medium">Use MIF location in form</span>{' '}
+                  to align them.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="p-4 border rounded-md space-y-4 border-sky-200 bg-sky-50/40">
+              <p className="text-xs text-sky-950">
+                Editable copy used on this CS Summary. Push to Caspio maps these to{' '}
+                <span className="font-mono">Normal_Housing_Street / City / State / Zip</span>
+                {customaryLocationName || customaryLocationType
+                  ? ' and Normal_Housing_Name'
+                  : ''}
+                .
+              </p>
                  <FormField
                     control={control}
                     name="copyAddress"
@@ -509,7 +665,7 @@ export default function Step2() {
                           name="customaryLocationType"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Normal Long Term Mailing Address Location Type <span className="text-destructive">*</span></FormLabel>
+                              <FormLabel>Location Type <span className="text-destructive">*</span></FormLabel>
                               <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={copyAddress}>
                                     <FormControl>
                                         <SelectTrigger>
@@ -533,7 +689,7 @@ export default function Step2() {
                           render={({ field }) => (
                             <FormItem>
                               <FormLabel>
-                                Normal Long Term Mailing Address Location Name {customarySubacuteSelected ? <span className="text-destructive">*</span> : '(if applicable)'}
+                                Location Name {customarySubacuteSelected ? <span className="text-destructive">*</span> : '(if applicable)'}
                               </FormLabel>
                               <FormControl>
                                 <Input
@@ -553,16 +709,16 @@ export default function Step2() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <FormField control={control} name="customaryAddress" render={({ field }) => (
-                          <FormItem><FormLabel>Normal Long Term Mailing Street Address <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} onChange={e => field.onChange(formatAddress(e.target.value))} /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Street Address <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} onChange={e => field.onChange(formatAddress(e.target.value))} /></FormControl><FormMessage /></FormItem>
                       )} />
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <FormField control={control} name="customaryCity" render={({ field }) => (
-                            <FormItem><FormLabel>Normal Long Term Mailing City <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} onChange={e => field.onChange(formatName(e.target.value))} /></FormControl><FormMessage /></FormItem>
+                            <FormItem><FormLabel>City <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} onChange={e => field.onChange(formatName(e.target.value))} /></FormControl><FormMessage /></FormItem>
                         )} />
                         <FormField control={control} name="customaryState" render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Normal Long Term Mailing State <span className="text-destructive">*</span></FormLabel>
+                              <FormLabel>State <span className="text-destructive">*</span></FormLabel>
                               <Select
                                 onValueChange={field.onChange}
                                 value={normalizeUsStateCode(field.value ?? '')}
@@ -587,11 +743,11 @@ export default function Step2() {
                     </div>
                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <FormField control={control} name="customaryZip" render={({ field }) => (
-                            <FormItem><FormLabel>Normal Long Term Mailing ZIP Code <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} /></FormControl><FormMessage /></FormItem>
+                            <FormItem><FormLabel>ZIP Code <span className="text-destructive">*</span></FormLabel><FormControl><Input {...field} value={field.value ?? ''} disabled={copyAddress} /></FormControl><FormMessage /></FormItem>
                         )} />
                          <FormField control={control} name="customaryCounty" render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Normal Long Term Mailing County <span className="text-destructive">*</span></FormLabel>
+                              <FormLabel>County <span className="text-destructive">*</span></FormLabel>
                               <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={copyAddress}>
                                 <FormControl>
                                   <SelectTrigger>
@@ -613,6 +769,7 @@ export default function Step2() {
                 </div>
             </div>
           </div>
+          ) : null}
         </CardContent>
       </Card>
     </div>

@@ -152,41 +152,6 @@ export function PrintableCsSummaryFormVietnamese({
         buildField({ label: 'Quan hạt', value: data.currentCounty, required: true, width: 'half' }),
       ]),
     ]),
-    buildSection('Phan 6A: Noi o thuong tru (dia chi lau dai thong thuong)', [
-      buildField({
-        label: 'Loai noi o thuong tru',
-        value: data.customaryLocationType,
-        type: 'select',
-        options: ['Nha', 'Benh vien', 'Co so dieu duong chuyen sau (SNF)', 'Song ho tro', 'Khac'],
-        required: true,
-        width: 'full'
-      }),
-      React.createElement('div', {
-        key: 'customary-location-type-examples',
-        className: 'col-span-full text-xs text-gray-500 print:text-black'
-      }, 'Vi du: RCFE, SNF, Nha, Khong nha o, Benh vien, Song ho tro, Khac.'),
-      buildField({
-        label: 'Ten noi o thuong tru (neu co)',
-        value: data.customaryLocationName,
-        width: 'full'
-      }),
-      React.createElement('div', {
-        key: 'customary-same-as-current',
-        className: 'col-span-full text-sm'
-      }, React.createElement('span', { className: 'inline-flex items-center gap-2' }, [
-        React.createElement('span', { key: 'box', className: 'w-4 h-4 border border-gray-400 print:border-black rounded-sm' }),
-        React.createElement('span', { key: 'label' }, 'Giong noi o hien tai')
-      ])),
-      buildField({ label: 'Dia chi thuong tru', value: data.customaryAddress, required: true, width: 'full' }),
-      buildRow([
-        buildField({ label: 'Thanh pho', value: data.customaryCity, required: true, width: 'half' }),
-        buildField({ label: 'Tieu bang', value: data.customaryState, required: true, width: 'half' }),
-      ]),
-      buildRow([
-        buildField({ label: 'Ma buu dien', value: data.customaryZip, required: true, width: 'half' }),
-        buildField({ label: 'Quan hạt', value: data.customaryCounty, required: true, width: 'half' }),
-      ]),
-    ]),
     buildSection('Phan 7: Thong tin bao hiem va lo trinh', [
       React.createElement('div', {
         key: 'health-plan-important',

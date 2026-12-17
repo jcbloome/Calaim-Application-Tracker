@@ -152,41 +152,6 @@ export function PrintableCsSummaryFormSpanish({
         buildField({ label: 'Condado', value: data.currentCounty, required: true, width: 'half' }),
       ]),
     ]),
-    buildSection('Sección 6A: Residencia Habitual (Dirección Normal a Largo Plazo)', [
-      buildField({
-        label: 'Tipo de Residencia Habitual',
-        value: data.customaryLocationType,
-        type: 'select',
-        options: ['Hogar', 'Hospital', 'Centro de Enfermería Especializada (SNF)', 'Vida Asistida', 'Otro'],
-        required: true,
-        width: 'full'
-      }),
-      React.createElement('div', {
-        key: 'customary-location-type-examples',
-        className: 'col-span-full text-xs text-gray-500 print:text-black'
-      }, 'Ejemplos: RCFE, SNF, Hogar, Sin vivienda, Hospital, Vida Asistida, Otro.'),
-      buildField({
-        label: 'Nombre de la ubicación habitual (si aplica)',
-        value: data.customaryLocationName,
-        width: 'full'
-      }),
-      React.createElement('div', {
-        key: 'customary-same-as-current',
-        className: 'col-span-full text-sm'
-      }, React.createElement('span', { className: 'inline-flex items-center gap-2' }, [
-        React.createElement('span', { key: 'box', className: 'w-4 h-4 border border-gray-400 print:border-black rounded-sm' }),
-        React.createElement('span', { key: 'label' }, 'Igual que la ubicación actual')
-      ])),
-      buildField({ label: 'Dirección Habitual', value: data.customaryAddress, required: true, width: 'full' }),
-      buildRow([
-        buildField({ label: 'Ciudad', value: data.customaryCity, required: true, width: 'half' }),
-        buildField({ label: 'Estado', value: data.customaryState, required: true, width: 'half' }),
-      ]),
-      buildRow([
-        buildField({ label: 'Código Postal', value: data.customaryZip, required: true, width: 'half' }),
-        buildField({ label: 'Condado', value: data.customaryCounty, required: true, width: 'half' }),
-      ]),
-    ]),
     buildSection('Sección 7: Información del Plan de Salud y Vía', [
       React.createElement('div', {
         key: 'health-plan-important',

@@ -535,24 +535,33 @@ const canonicalizeApplicationData = (raw: Record<string, any>) => {
     'Normal_Housing_Address',
     'memberCustomaryAddress',
     'customaryAddress',
+    'memberResidentialAddress',
+    'memberAddress',
   ]) || fromNormalized('customary address') || fromNormalized('normal housing street');
   const normalHousingCityValue = pickFirstNonEmpty(app, [
     'normalHousingCity',
     'Normal_Housing_City',
     'memberCustomaryCity',
     'customaryCity',
+    'memberResidentialCity',
+    'memberCity',
+    'memberMailingCity',
   ]) || fromNormalized('customary city') || fromNormalized('normal housing city');
   const normalHousingStateValue = pickFirstNonEmpty(app, [
     'normalHousingState',
     'Normal_Housing_State',
     'memberCustomaryState',
     'customaryState',
+    'memberState',
   ]) || fromNormalized('customary state') || fromNormalized('normal housing state');
   const normalHousingZipValue = pickFirstNonEmpty(app, [
     'normalHousingZip',
     'Normal_Housing_Zip',
     'memberCustomaryZip',
     'customaryZip',
+    'memberResidentialZip',
+    'memberZip',
+    'memberMailingZip',
   ]) || fromNormalized('customary zip') || fromNormalized('normal housing zip');
   setIfMissing('normalHousingName', normalHousingNameValue);
   setIfMissing('Normal_Housing_Name', normalHousingNameValue);

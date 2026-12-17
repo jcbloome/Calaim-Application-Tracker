@@ -36,6 +36,10 @@ import {
   type CommunicationNoteLogEntry,
   type EligibilityScreenshotUpload,
 } from './application-detail-types';
+import {
+  mcpMemberAddressToNormalHousingFields,
+  resolveMcpMemberAddress,
+} from '@/lib/mcp-member-address';
 
 export type McpNormalHousingFields = {
   normalHousingName: string;
@@ -88,29 +92,13 @@ export interface EligibilityCheckQuickActionProps {
 }
 
 /**
- * Only dedicated MCP fields staff entered after eligibility — never seed from customary /
- * facility / SNF address (those are often filled earlier and are not the Kaiser portal MCP address).
+ * Prefill MCP Address for Member from saved Normal_Housing_* or MIF / create-app
+ * residential snapshot. Staff confirm or correct during Kaiser portal eligibility.
  */
 function readMcpHousingFromApplication(application: Application | null | undefined): McpNormalHousingFields {
-  const app = (application || {}) as Record<string, unknown>;
-  const pick = (...keys: string[]) => {
-    for (const key of keys) {
-      const value = String(app[key] ?? '').trim();
-      if (value) return value;
-    }
-    return '';
-  };
-  return {
-    normalHousingName: pick('normalHousingName', 'Normal_Housing_Name', 'mcpHousingName'),
-    normalHousingStreet: pick(
-      'normalHousingStreet',
-      'Normal_Housing_Street',
-      'Normal_Housing_Address'
-    ),
-    normalHousingCity: pick('normalHousingCity', 'Normal_Housing_City'),
-    normalHousingState: pick('normalHousingState', 'Normal_Housing_State'),
-    normalHousingZip: pick('normalHousingZip', 'Normal_Housing_Zip'),
-  };
+  return mcpMemberAddressToNormalHousingFields(
+    resolveMcpMemberAddress((application || {}) as Record<string, unknown>)
+  );
 }
 
 export function EligibilityCheckQuickAction({
@@ -155,7 +143,7 @@ export function EligibilityCheckQuickAction({
 }: EligibilityCheckQuickActionProps) {
   const seededHousing = useMemo(
     () => readMcpHousingFromApplication(application),
-    // Re-seed when application housing fields change (e.g. after save / reload).
+    // Re-seed when application housing fields change (e.g. after save / reload / MIF hydrate).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       application?.id,
@@ -165,6 +153,10 @@ export function EligibilityCheckQuickAction({
       (application as any)?.normalHousingState,
       (application as any)?.normalHousingZip,
       (application as any)?.mcpNormalHousingSavedAt,
+      (application as any)?.customaryAddress,
+      (application as any)?.memberCustomaryAddress,
+      (application as any)?.memberResidentialAddress,
+      (application as any)?.memberAddress,
     ]
   );
   const [mcpHousing, setMcpHousing] = useState<McpNormalHousingFields>(seededHousing);
@@ -213,7 +205,7 @@ export function EligibilityCheckQuickAction({
           <DialogDescription>
             Track CalAIM eligibility status and supporting uploads.
             {showMcpNormalHousingFields
-              ? ' After eligibility, enter MCP address (street, city, state, ZIP) before Push to Caspio. Name is optional.'
+              ? ' Member address from MIF prefills below when available. If blank, enter it from the Kaiser portal during this eligibility check before CS Summary can be pushed. Name is optional.'
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -265,13 +257,13 @@ export function EligibilityCheckQuickAction({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-medium text-sky-950">
-                    MCP Address, City, State, Zip
+                    MCP Address for Member
                   </div>
                   <p className="text-xs text-sky-900/80">
-                    Leave blank until after eligibility. Enter the address from the Kaiser portal,
-                    then save before Push to Caspio. Maps to Caspio{' '}
-                    <span className="font-mono">Normal_Housing_*</span> for claims. Name is optional
-                    (setting type is often unknown from the portal).
+                    Shows the MIF member address when present. If missing, look it up on the Kaiser
+                    portal during eligibility, enter street / city / state / ZIP, then save — required
+                    before CS Summary push. Maps to Caspio{' '}
+                    <span className="font-mono">Normal_Housing_*</span>. Name is optional.
                   </p>
                 </div>
                 <Badge
@@ -282,9 +274,15 @@ export function EligibilityCheckQuickAction({
                       : 'border-amber-300 bg-amber-50 text-amber-900'
                   }
                 >
-                  {mcpHousingComplete ? 'Ready for push' : 'Enter after eligibility'}
+                  {mcpHousingComplete ? 'Ready for push' : 'Required — enter from Kaiser portal'}
                 </Badge>
               </div>
+              {!mcpHousingComplete ? (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
+                  No MIF member address on this application. Staff must fill address from the Kaiser
+                  portal eligibility check before CS Summary can be pushed to Caspio.
+                </p>
+              ) : null}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="mcp-normal-housing-name">

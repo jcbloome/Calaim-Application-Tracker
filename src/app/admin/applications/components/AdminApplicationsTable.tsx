@@ -45,6 +45,7 @@ import {
   buildMemberLabeledPdfFileName,
   buildWaiversPdfSectionsFromApplication,
 } from '@/lib/waivers-pdf-sections';
+import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
 import {
   getFormerlyHealthNetLabel,
   getHealthNetTransitionBadgeText,
@@ -511,6 +512,8 @@ const QuickViewDialog = ({ application }: { application: WithId<Application & Fo
                         <QuickViewField label="County" value={application.currentCounty} />
                     </Section>
 
+                    <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
+
                     <Section title="Referrer Information">
                         <QuickViewField label="Name" value={`${application.referrerFirstName} ${application.referrerLastName}`} />
                         <QuickViewField label="Email" value={application.referrerEmail} />
@@ -540,7 +543,7 @@ const QuickViewDialog = ({ application }: { application: WithId<Application & Fo
                         <QuickViewField label="Rep Email" value={application.repEmail} />
                     </Section>
                     
-                    <Section title="Location Information">
+                    <Section title="Current Location">
                         <QuickViewField label="Current Location Type" value={application.currentLocation} />
                         <QuickViewField label="Current Location Name" value={application.currentLocationName} />
                         <QuickViewField
@@ -552,24 +555,6 @@ const QuickViewDialog = ({ application }: { application: WithId<Application & Fo
                               .filter(Boolean)
                               .join(' '),
                             String(application.currentCounty || '').trim(),
-                          ]
-                            .filter(Boolean)
-                            .join(', ')
-                            .replace(/,\s*,/g, ', ')
-                            .trim()}
-                          fullWidth
-                        />
-                        <QuickViewField label="Customary Residence Type" value={application.customaryLocationType} />
-                        <QuickViewField label="Customary Location Name" value={application.customaryLocationName} />
-                        <QuickViewField
-                          label="Customary Address"
-                          value={[
-                            String(application.customaryAddress || '').trim(),
-                            String(application.customaryCity || '').trim(),
-                            [String(application.customaryState || '').trim(), String(application.customaryZip || '').trim()]
-                              .filter(Boolean)
-                              .join(' '),
-                            String(application.customaryCounty || '').trim(),
                           ]
                             .filter(Boolean)
                             .join(', ')

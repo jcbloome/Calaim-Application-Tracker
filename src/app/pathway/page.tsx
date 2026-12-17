@@ -68,6 +68,7 @@ import {
 } from '@/lib/snf-residency';
 import { applicationInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
 
 const SNF_FACESHEET_REQUIREMENT = {
   id: 'snf-facesheet',
@@ -1975,6 +1976,8 @@ function PathwayPageContent() {
                      <QuickViewField label="Preferred Language" value={application.memberLanguage} />
                    </Section>
 
+                   <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
+
                   <Section title="Submitting User Information">
                     <QuickViewField label="Submitting User Name" value={`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`} />
                     <QuickViewField label="Agency" value={application.agency} />
@@ -1990,11 +1993,10 @@ function PathwayPageContent() {
                     <QuickViewField label="Health Plan" value={healthPlanWithRegion} />
                     {kaiserRegion ? <QuickViewField label="Kaiser Region" value={kaiserRegion} /> : null}
                      <QuickViewField label="Pathway" value={application.pathway} />
-                     <QuickViewField label="Current Location Type" value={application.currentLocation} />
-                    <QuickViewField label="Normal Long Term Mailing Address Location Type" value={application.customaryLocationType} />
                    </Section>
 
-                   <Section title="Location Information">
+                   <Section title="Current Location">
+                     <QuickViewField label="Current Location Type" value={application.currentLocation} />
                      <QuickViewField label="Current Location Name" value={application.currentLocationName} />
                      <QuickViewField
                        label="Current Address"
@@ -2005,21 +2007,6 @@ function PathwayPageContent() {
                            .filter(Boolean)
                            .join(' '),
                          String(application.currentCounty || '').trim(),
-                       ]
-                         .filter(Boolean)
-                         .join(', ')}
-                       fullWidth
-                     />
-                     <QuickViewField label="Customary Location Name" value={application.customaryLocationName} />
-                     <QuickViewField
-                      label="Normal Long Term Mailing Address"
-                       value={[
-                         String(application.customaryAddress || '').trim(),
-                         String(application.customaryCity || '').trim(),
-                         [String(application.customaryState || '').trim(), String(application.customaryZip || '').trim()]
-                           .filter(Boolean)
-                           .join(' '),
-                         String(application.customaryCounty || '').trim(),
                        ]
                          .filter(Boolean)
                          .join(', ')}
@@ -2199,6 +2186,8 @@ function PathwayPageContent() {
                                 <QuickViewField label="Preferred Language" value={application.memberLanguage} />
                               </Section>
 
+                              <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
+
                               <Section title="Submitting User Information">
                                 <QuickViewField label="Submitting User Name" value={`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`} />
                                 <QuickViewField label="Agency" value={application.agency} />
@@ -2214,11 +2203,10 @@ function PathwayPageContent() {
                                 <QuickViewField label="Health Plan" value={healthPlanWithRegion} />
                                 {kaiserRegion ? <QuickViewField label="Kaiser Region" value={kaiserRegion} /> : null}
                                 <QuickViewField label="Pathway" value={application.pathway} />
-                                <QuickViewField label="Current Location Type" value={application.currentLocation} />
-                                <QuickViewField label="Normal Long Term Mailing Address Location Type" value={application.customaryLocationType} />
                               </Section>
 
-                              <Section title="Location Information">
+                              <Section title="Current Location">
+                                <QuickViewField label="Current Location Type" value={application.currentLocation} />
                                 <QuickViewField label="Current Location Name" value={application.currentLocationName} />
                                 <QuickViewField
                                   label="Current Address"
@@ -2229,21 +2217,6 @@ function PathwayPageContent() {
                                       .filter(Boolean)
                                       .join(' '),
                                     String(application.currentCounty || '').trim(),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(', ')}
-                                  fullWidth
-                                />
-                                <QuickViewField label="Customary Location Name" value={application.customaryLocationName} />
-                                <QuickViewField
-                                  label="Normal Long Term Mailing Address"
-                                  value={[
-                                    String(application.customaryAddress || '').trim(),
-                                    String(application.customaryCity || '').trim(),
-                                    [String(application.customaryState || '').trim(), String(application.customaryZip || '').trim()]
-                                      .filter(Boolean)
-                                      .join(' '),
-                                    String(application.customaryCounty || '').trim(),
                                   ]
                                     .filter(Boolean)
                                     .join(', ')}

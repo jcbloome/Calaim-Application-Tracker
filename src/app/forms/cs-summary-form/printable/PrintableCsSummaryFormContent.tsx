@@ -156,29 +156,15 @@ export function PrintableCsSummaryFormContent() {
                 </div>
                 <h3 className="text-sm font-medium text-gray-800 mt-4">Current Address</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mt-1">
-                    <Field label="Normal Long Term Mailing Address Location Type" />
+                    <Field label="Location Type" />
                     <p className="text-xs text-gray-500 pt-1">Examples: RCFE, SNF, Home, Unhoused, Hospital, Assisted Living, Other.</p>
                     <Field label="Current Location Name (if applicable; required for Sub-Acute)" />
                     <p className="text-xs text-gray-500 pt-1">If location type is Sub-Acute, location name must be entered.</p>
                     <Field label="Street Address" />
-                    <p className="text-xs text-gray-500 pt-1">Examples: RCFE, SNF, Home, Unhoused, Hospital, Assisted Living, Other.</p>
                     <Field label="City" />
                     <Field label="State" />
                     <Field label="ZIP Code" />
                     <Field label="County" />
-                    </div>
-                <h3 className="text-sm font-medium text-gray-800 mt-4">Normal Long Term Mailing Address (e.g., where member normally resides if not at the current location)</h3>
-                    <CheckboxField label="Same as current location" />
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mt-1">
-                    <Field label="Location Type" />
-                    <p className="text-xs text-gray-500 pt-1">Examples: RCFE, SNF, Home, Unhoused, Hospital, Assisted Living, Other.</p>
-                    <Field label="Normal Long Term Mailing Address Location Name (if applicable; required for Sub-Acute)" />
-                    <p className="text-xs text-gray-500 pt-1">If location type is Sub-Acute, location name must be entered.</p>
-                    <Field label="Normal Long Term Mailing Street Address" />
-                    <Field label="Normal Long Term Mailing City" />
-                    <Field label="Normal Long Term Mailing State" />
-                    <Field label="Normal Long Term Mailing ZIP Code" />
-                    <Field label="Normal Long Term Mailing County" />
                     </div>
                 </div>
 

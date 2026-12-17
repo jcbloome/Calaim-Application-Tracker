@@ -16,6 +16,7 @@ import { Separator } from '@/components/ui/separator';
 import type { FormValues } from '../schema';
 import type { FormStatus as FormStatusType, Application } from '@/lib/definitions';
 import { LIC_602A_FORM_URL } from '@/lib/form-links';
+import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 
 
 const Field = ({ label, value, fullWidth = false }: { label: string; value?: string | number | null; fullWidth?: boolean }) => (
@@ -329,8 +330,26 @@ function ReviewPageComponent({ isAdminView = false }: { isAdminView?: boolean })
                         <Section title="Location Information" editLink={getEditLink(2)} isReadOnly={isReadOnly}>
                             <Field label="Current Location Type" value={application.currentLocation} />
                             <Field label="Current Address" value={`${application.currentAddress || ''}, ${application.currentCity || ''}, ${application.currentState || ''} ${application.currentZip || ''}`.replace(/, , /g, ', ').replace(/^, |, $/g, '')} fullWidth />
-                            <Field label="Normal Long Term Mailing Address Location Type" value={application.customaryLocationType} />
-                            <Field label="Normal Long Term Mailing Address" value={`${application.customaryAddress || ''}, ${application.customaryCity || ''}, ${application.customaryState || ''} ${application.customaryZip || ''}`.replace(/, , /g, ', ').replace(/^, |, $/g, '')} fullWidth />
+                            {isAdminView ? (
+                              <>
+                                <Field
+                                  label="MCP Address for Member · Location Type"
+                                  value={
+                                    application.customaryLocationType ||
+                                    (application as any).memberCustomaryLocation ||
+                                    (application as any).normalHousingName
+                                  }
+                                />
+                                <Field
+                                  label="MCP Address for Member (from MIF)"
+                                  value={
+                                    resolveMcpMemberAddress(application as any).line ||
+                                    'Not on MIF — enter during eligibility before CS Summary push'
+                                  }
+                                  fullWidth
+                                />
+                              </>
+                            ) : null}
                         </Section>
 
                         <Separator />

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, errorEmitter, FirestorePermissionError, useMemoFirebase } from '@/firebase';
-import { doc, setDoc, getDoc, deleteDoc, serverTimestamp, collection, collectionGroup, query, where, getDocs, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
+import { doc, setDoc, getDoc, deleteDoc, serverTimestamp, collection, collectionGroup, query, where, getDocs, limit, type QueryDocumentSnapshot, type DocumentData, type Firestore } from 'firebase/firestore';
 import Link from 'next/link';
 
 import Step1 from './Step1';
@@ -24,6 +24,15 @@ import { FormProgressIndicator } from '@/components/FormProgressIndicator';
 import { AdminCaspioIntakeFieldsPanel } from '@/app/admin/forms/components/AdminCaspioIntakeFieldsPanel';
 import { stripCaspioIntakeFields } from '@/lib/caspio-intake-fields';
 import { mergeApplicationRecords } from '@/lib/merge-application-forms';
+import {
+  ILS_MIF_MASTER_COLLECTION,
+  findIlsMifMasterMemberMatch,
+  hydrateIlsMifRowFromOriginalColumns,
+  isIlsMifPersistedMasterRow,
+  type IlsMifMasterRow,
+} from '@/lib/ils-mif-parse';
+import { findCountyByCityAndZip } from '@/lib/california-cities';
+import { normalizeUsStateCode } from '@/lib/us-states';
 
 const steps = [
   { id: 1, name: 'Member & Contact Info', fields: [
@@ -37,7 +46,27 @@ const steps = [
       'secondaryContactFirstName', 'secondaryContactLastName', 'secondaryContactRelationship', 'secondaryContactPhone', 'secondaryContactEmail', 'secondaryContactLanguage',
       'hasLegalRep', 'repFirstName', 'repLastName', 'repRelationship', 'repPhone', 'repEmail'
   ]},
-  { id: 2, name: 'Location Information', fields: ['currentLocation', 'currentLocationName', 'currentAddress', 'currentCity', 'currentState', 'currentZip', 'currentCounty', 'customaryLocationType', 'customaryLocationName', 'customaryAddress', 'customaryCity', 'customaryState', 'customaryZip', 'customaryCounty'] },
+  {
+    id: 2,
+    name: 'Location Information',
+    // Portal: current location only. MCP Address for Member (customary*) is admin-create only.
+    fields: [
+      'currentLocation',
+      'currentLocationName',
+      'currentAddress',
+      'currentCity',
+      'currentState',
+      'currentZip',
+      'currentCounty',
+      'customaryLocationType',
+      'customaryLocationName',
+      'customaryAddress',
+      'customaryCity',
+      'customaryState',
+      'customaryZip',
+      'customaryCounty',
+    ],
+  },
   { id: 3, name: 'Health Plan & Pathway', fields: ['healthPlan', 'pathway', 'switchingHealthPlan', 'existingHealthPlan'] },
   { id: 4, name: 'Financial & Cost Information', fields: [] },
   { id: 5, name: 'ISP, ALW, RCFE Selection', fields: [
@@ -98,6 +127,112 @@ function resolveLoadedMediCalNumber(source: Record<string, unknown>) {
   ];
   const resolved = candidates.map(pick).find((value) => Boolean(value)) || '';
   return resolved.toUpperCase();
+}
+
+function pickFirstNonEmptyText(...values: unknown[]) {
+  for (const value of values) {
+    const text = String(value ?? '').trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+/** Residential / customary address fields pulled from a shared MIF master row. */
+function mifMasterResidentialSnapshot(master: Partial<IlsMifMasterRow>) {
+  const street = pickFirstNonEmptyText(
+    master.memberResidentialAddress,
+    master.memberAddress
+  );
+  const city = pickFirstNonEmptyText(
+    master.memberResidentialCity,
+    master.memberCity,
+    master.memberMailingCity
+  );
+  const zip = pickFirstNonEmptyText(
+    master.memberResidentialZip,
+    master.memberZip,
+    master.memberMailingZip
+  );
+  const state = normalizeUsStateCode(pickFirstNonEmptyText(master.memberState, 'CA')) || 'CA';
+  const county = pickFirstNonEmptyText(
+    master.memberCounty,
+    findCountyByCityAndZip(city, zip) || ''
+  );
+  return {
+    street,
+    city,
+    state,
+    zip,
+    county,
+    hasAny: Boolean(street || city || zip || county),
+  };
+}
+
+async function lookupIlsMifMasterForCsSummary(
+  firestore: Firestore,
+  identity: {
+    memberMrn?: string;
+    memberMediCalNum?: string;
+    memberFirstName?: string;
+    memberLastName?: string;
+  }
+): Promise<Partial<IlsMifMasterRow> | null> {
+  const mrn = String(identity.memberMrn || '').trim();
+  const mediCal = String(identity.memberMediCalNum || '').trim().toUpperCase();
+  const firstName = String(identity.memberFirstName || '').trim();
+  const lastName = String(identity.memberLastName || '').trim();
+
+  const collectMatches = async (
+    field: 'memberMrn' | 'memberMediCalNum' | 'memberLastName',
+    value: string
+  ) => {
+    if (!value) return [] as Partial<IlsMifMasterRow>[];
+    try {
+      const snap = await getDocs(
+        query(collection(firestore, ILS_MIF_MASTER_COLLECTION), where(field, '==', value), limit(25))
+      );
+      const rows: Partial<IlsMifMasterRow>[] = [];
+      snap.forEach((docSnap) => {
+        if (docSnap.id === '_meta') return;
+        const data = docSnap.data() as IlsMifMasterRow;
+        if (!isIlsMifPersistedMasterRow(data)) return;
+        rows.push({ ...data, rowId: String(data.rowId || docSnap.id) });
+      });
+      return rows;
+    } catch {
+      return [];
+    }
+  };
+
+  let candidates = await collectMatches('memberMrn', mrn);
+  if (!candidates.length && mediCal) {
+    candidates = await collectMatches('memberMediCalNum', mediCal);
+  }
+  if (!candidates.length && lastName) {
+    const byLast = await collectMatches('memberLastName', lastName);
+    candidates = firstName
+      ? byLast.filter(
+          (row) =>
+            String(row.memberFirstName || '')
+              .trim()
+              .toLowerCase() === firstName.toLowerCase()
+        )
+      : byLast;
+  }
+  if (!candidates.length) return null;
+
+  const matched = findIlsMifMasterMemberMatch(
+    {
+      memberFirstName: firstName,
+      memberLastName: lastName,
+      memberMrn: mrn,
+      memberMediCalNum: mediCal,
+    },
+    candidates
+  );
+  const raw = matched?.member || candidates[0] || null;
+  if (!raw) return null;
+  return hydrateIlsMifRowFromOriginalColumns(raw as IlsMifMasterRow);
 }
 
 function getStaffIdentity(options: {
@@ -647,6 +782,65 @@ function CsSummaryFormComponent() {
               isIlsGeneratedDraft ? nextData.customaryLocationType : ''
             );
           }
+          // Admin: if create-app never stored MIF residential fields, pull from shared MIF master
+          // so the “MIF location → Caspio” panel shows for members like Yong Kim.
+          if (isAdminView && !String(nextData.memberCustomaryAddress || '').trim()) {
+            const masterRow = await lookupIlsMifMasterForCsSummary(firestore, {
+              memberMrn: String(nextData.memberMrn || '').trim(),
+              memberMediCalNum: String(nextData.memberMediCalNum || '').trim(),
+              memberFirstName: String(nextData.memberFirstName || '').trim(),
+              memberLastName: String(nextData.memberLastName || '').trim(),
+            });
+            if (masterRow) {
+              const snapshot = mifMasterResidentialSnapshot(masterRow);
+              if (snapshot.hasAny) {
+                if (!String(nextData.memberResidentialAddress || '').trim() && snapshot.street) {
+                  nextData.memberResidentialAddress = snapshot.street;
+                }
+                if (!String(nextData.memberResidentialCity || '').trim() && snapshot.city) {
+                  nextData.memberResidentialCity = snapshot.city;
+                }
+                if (!String(nextData.memberResidentialZip || '').trim() && snapshot.zip) {
+                  nextData.memberResidentialZip = snapshot.zip;
+                }
+                if (!String(nextData.memberAddress || '').trim() && snapshot.street) {
+                  nextData.memberAddress = snapshot.street;
+                }
+                if (!String(nextData.memberCity || '').trim() && snapshot.city) {
+                  nextData.memberCity = snapshot.city;
+                }
+                if (!String(nextData.memberZip || '').trim() && snapshot.zip) {
+                  nextData.memberZip = snapshot.zip;
+                }
+                if (!String(nextData.memberState || '').trim() && snapshot.state) {
+                  nextData.memberState = snapshot.state;
+                }
+                if (!String(nextData.memberCounty || '').trim() && snapshot.county) {
+                  nextData.memberCounty = snapshot.county;
+                }
+                nextData.memberCustomaryAddress = pickFirst(
+                  nextData.memberCustomaryAddress,
+                  snapshot.street
+                );
+                nextData.memberCustomaryCity = pickFirst(
+                  nextData.memberCustomaryCity,
+                  snapshot.city
+                );
+                nextData.memberCustomaryState = pickFirst(
+                  nextData.memberCustomaryState,
+                  snapshot.state
+                );
+                nextData.memberCustomaryZip = pickFirst(
+                  nextData.memberCustomaryZip,
+                  snapshot.zip
+                );
+                nextData.memberCustomaryCounty = pickFirst(
+                  nextData.memberCustomaryCounty,
+                  snapshot.county
+                );
+              }
+            }
+          }
           // After seeding the MCP snapshot, map into empty Section 6A form fields.
           (['Address', 'City', 'State', 'Zip', 'County'] as const).forEach((suffix) => {
             const formKey = `customary${suffix}`;
@@ -660,6 +854,13 @@ function CsSummaryFormComponent() {
             String(nextData.memberCustomaryLocation || '').trim()
           ) {
             nextData.customaryLocationType = String(nextData.memberCustomaryLocation || '').trim();
+          }
+          if (
+            isAdminView &&
+            !String(nextData.customaryLocationType || '').trim() &&
+            String(nextData.memberCustomaryAddress || '').trim()
+          ) {
+            nextData.customaryLocationType = 'Home';
           }
           if (isStaffDraftFlowDetected) {
             const staffIdentity = getStaffIdentity({
@@ -1071,8 +1272,41 @@ function CsSummaryFormComponent() {
   const nextStep = async () => {
     const allowDraftNavigationWithoutStepValidation = isStaffDraftFlow;
     if (!allowDraftNavigationWithoutStepValidation) {
-      const fields = steps[currentStep - 1].fields as FieldPath<FormValues>[];
+      const mcpAddressFields = [
+        'customaryLocationType',
+        'customaryAddress',
+        'customaryCity',
+        'customaryState',
+        'customaryZip',
+        'customaryCounty',
+      ] as const;
+      // Portal users do not fill MCP Address for Member — Caspio push uses MIF.
+      const fields = (
+        isAdminView
+          ? steps[currentStep - 1].fields
+          : steps[currentStep - 1].fields.filter(
+              (field) => !(mcpAddressFields as readonly string[]).includes(String(field))
+            )
+      ) as FieldPath<FormValues>[];
       const isValid = await trigger(fields, { shouldFocus: true });
+
+      // Admin create-app: MCP Address for Member is required (optional in schema for portal).
+      if (isValid && isAdminView && currentStep === 2) {
+        let mcpOk = true;
+        for (const field of mcpAddressFields) {
+          if (!String(getValues(field) || '').trim()) {
+            setError(field, { type: 'manual', message: ' ' });
+            mcpOk = false;
+          }
+        }
+        if (!mcpOk) {
+          setValidationError(
+            'Please enter MCP Address for Member (from MIF). Required fields are marked with a red asterisk (*).'
+          );
+          setTimeout(() => setFocus('customaryAddress'), 0);
+          return;
+        }
+      }
       
       if (!isValid) {
         setValidationError("Please correct the errors on this page. Required fields are marked with a red asterisk (*).");
@@ -1574,7 +1808,7 @@ function CsSummaryFormComponent() {
                   appUserIdForDraftUploads={appUserId || ''}
                 />
               )}
-              {currentStep === 2 && <Step2 />}
+              {currentStep === 2 && <Step2 isAdminView={isAdminView} />}
               {currentStep === 3 && <Step3 />}
               {currentStep === 4 && <Step4 />}
               {currentStep === 5 && <Step5 relaxIspRequiredForDraft={isStaffDraftFlow} />}

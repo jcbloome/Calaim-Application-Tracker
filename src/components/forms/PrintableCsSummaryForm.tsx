@@ -16,8 +16,6 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
   const normalizeLocation = (value?: string | null) =>
     String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const currentSubacuteSelected = normalizeLocation(data.currentLocation) === 'subacute';
-  const customarySubacuteSelected = normalizeLocation(data.customaryLocationType) === 'subacute';
-
   return (
     <PrintableFormLayout
       title="CalAIM Community Support Member Summary Form"
@@ -388,77 +386,7 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
         </PrintableFormRow>
       </PrintableFormSection>
 
-      {/* Customary Residence */}
-      <PrintableFormSection title="Section 6A: Customary Residence (Normal Long-Term Address)">
-        <PrintableField
-          label="Customary Location Type"
-          value={data.customaryLocationType}
-          type="select"
-          options={[
-            'Home',
-            'Hospital',
-            'Skilled Nursing',
-            'Unhoused',
-            'Sub-Acute',
-            'Assisted Living',
-            'Other'
-          ]}
-          required
-          width="full"
-        />
-        <div className="col-span-full text-xs text-gray-500 print:text-black">
-          Examples: RCFE, SNF, Home, Unhoused, Hospital, Assisted Living, Other.
-        </div>
-        <PrintableField
-          label={customarySubacuteSelected ? 'Customary Location Name (required for Sub-Acute)' : 'Customary Location Name (if applicable)'}
-          value={data.customaryLocationName}
-          required={customarySubacuteSelected}
-          width="full"
-        />
-        <div className="col-span-full text-xs text-gray-500 print:text-black">
-          If location type is Sub-Acute, location name must be entered.
-        </div>
-        <div className="col-span-full text-sm">
-          <span className="inline-flex items-center gap-2">
-            <span className="w-4 h-4 border border-gray-400 print:border-black rounded-sm" />
-            Same as current location
-          </span>
-        </div>
-        <PrintableField
-          label="Customary Address"
-          value={data.customaryAddress}
-          required
-          width="full"
-        />
-        <PrintableFormRow>
-          <PrintableField
-            label="City"
-            value={data.customaryCity}
-            required
-            width="half"
-          />
-          <PrintableField
-            label="State"
-            value={data.customaryState}
-            required
-            width="half"
-          />
-        </PrintableFormRow>
-        <PrintableFormRow>
-          <PrintableField
-            label="ZIP Code"
-            value={data.customaryZip}
-            required
-            width="half"
-          />
-          <PrintableField
-            label="County"
-            value={data.customaryCounty}
-            required
-            width="half"
-          />
-        </PrintableFormRow>
-      </PrintableFormSection>
+      {/* MCP Address for Member / customary residence is admin-only online; Caspio uses MIF. */}
 
       {/* Health Plan & Pathway */}
       <PrintableFormSection title="Section 7: Health Plan & Pathway Information">

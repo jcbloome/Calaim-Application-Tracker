@@ -51,6 +51,8 @@ import {
   resolveKaiserReferralCurrentLocation,
   resolveKaiserReferralMailingAddress,
 } from '@/lib/kaiser-referral-addresses';
+import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
 import { classifyProofIncomeDocumentDate } from '@/lib/proof-income-age';
 import {
@@ -2647,6 +2649,7 @@ function ApplicationDetailPageContent() {
                 String(sourceFromNotes || '').replace(/^source file:\s*/i, '') ||
                 ''
             ).trim();
+        const mcpAddress = resolveMcpMemberAddress(application as any);
         const uploaded = await uploadMifServiceDeliveryForm({
           storage,
           applicationId,
@@ -2659,21 +2662,11 @@ function ApplicationDetailPageContent() {
             memberDob: String((application as any)?.memberDob || '').trim(),
             memberPhone: String((application as any)?.memberPhone || '').trim(),
             memberEmail: String((application as any)?.memberEmail || '').trim(),
-            memberAddress: String(
-              (application as any)?.customaryAddress || (application as any)?.memberCustomaryAddress || ''
-            ).trim(),
-            memberCity: String(
-              (application as any)?.customaryCity || (application as any)?.memberCustomaryCity || ''
-            ).trim(),
-            memberState: String(
-              (application as any)?.customaryState || (application as any)?.memberCustomaryState || ''
-            ).trim(),
-            memberZip: String(
-              (application as any)?.customaryZip || (application as any)?.memberCustomaryZip || ''
-            ).trim(),
-            memberCounty: String(
-              (application as any)?.customaryCounty || (application as any)?.memberCustomaryCounty || ''
-            ).trim(),
+            memberAddress: mcpAddress.street,
+            memberCity: mcpAddress.city,
+            memberState: mcpAddress.state,
+            memberZip: mcpAddress.zip,
+            memberCounty: mcpAddress.county,
             contactPhone: String(
               (application as any)?.contactPhone || (application as any)?.bestContactPhone || ''
             ).trim(),
@@ -3090,6 +3083,7 @@ function ApplicationDetailPageContent() {
         String(sourceFromNotes || '').replace(/^source file:\s*/i, '') ||
         (sourceKind === 'single_auth' ? 'Single Auth PDF' : 'MIF Spreadsheet')
     ).trim();
+    const mcpAddress = resolveMcpMemberAddress(application as any);
     return {
       memberFirstName: String((application as any)?.memberFirstName || '').trim(),
       memberLastName: String((application as any)?.memberLastName || '').trim(),
@@ -3099,37 +3093,11 @@ function ApplicationDetailPageContent() {
       memberDob: String((application as any)?.memberDob || '').trim(),
       memberPhone: String((application as any)?.memberPhone || '').trim(),
       memberEmail: String((application as any)?.memberEmail || '').trim(),
-      memberAddress: String(
-        (application as any)?.customaryAddress ||
-          (application as any)?.memberCustomaryAddress ||
-          (application as any)?.currentAddress ||
-          ''
-      ).trim(),
-      memberCity: String(
-        (application as any)?.customaryCity ||
-          (application as any)?.memberCustomaryCity ||
-          (application as any)?.currentCity ||
-          ''
-      ).trim(),
-      memberState: String(
-        (application as any)?.customaryState ||
-          (application as any)?.memberCustomaryState ||
-          (application as any)?.currentState ||
-          ''
-      ).trim(),
-      memberZip: String(
-        (application as any)?.customaryZip ||
-          (application as any)?.memberCustomaryZip ||
-          (application as any)?.currentZip ||
-          ''
-      ).trim(),
-      memberCounty: String(
-        (application as any)?.customaryCounty ||
-          (application as any)?.memberCustomaryCounty ||
-          (application as any)?.memberCounty ||
-          (application as any)?.currentCounty ||
-          ''
-      ).trim(),
+      memberAddress: mcpAddress.street,
+      memberCity: mcpAddress.city,
+      memberState: mcpAddress.state,
+      memberZip: mcpAddress.zip,
+      memberCounty: mcpAddress.county,
       contactPhone: String(
         (application as any)?.contactPhone || (application as any)?.bestContactPhone || ''
       ).trim(),
@@ -8027,7 +7995,7 @@ function ApplicationDetailPageContent() {
       await setDoc(docRef, patch, { merge: true });
       setApplication((prev) => (prev ? ({ ...prev, ...patch } as any) : prev));
       toast({
-        title: 'MCP / Normal Housing saved',
+        title: 'MCP Address for Member saved',
         description: 'Address will push to Caspio Normal_Housing_* on the next Push to Caspio.',
       });
     } catch (error: unknown) {
@@ -10318,6 +10286,11 @@ function ApplicationDetailPageContent() {
                             </div>
 
                             <div>
+                              <QuickViewMcpAddressSection application={application as any} />
+                              <Separator className="my-6" />
+                            </div>
+
+                            <div>
                               <h3 className="text-lg font-semibold mb-2 text-primary">Referrer Information</h3>
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
                                 <div><p className="text-sm text-muted-foreground">Name</p><p className="font-semibold">{`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
@@ -10359,7 +10332,10 @@ function ApplicationDetailPageContent() {
                             </div>
 
                             <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Location Information</h3>
+                              <h3 className="text-lg font-semibold mb-2 text-primary">Current Location</h3>
+                              <p className="mb-2 text-xs text-muted-foreground">
+                                Where the member is living now (facility / SNF / home) — separate from MCP Address for Member above.
+                              </p>
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
                                 <div><p className="text-sm text-muted-foreground">Current Location Type</p><p className="font-semibold">{application.currentLocation || <span className="font-normal text-gray-400">N/A</span>}</p></div>
                                 <div><p className="text-sm text-muted-foreground">Current Location Name</p><p className="font-semibold">{application.currentLocationName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
@@ -10368,14 +10344,6 @@ function ApplicationDetailPageContent() {
                                   String(application.currentCity || '').trim(),
                                   [String(application.currentState || '').trim(), String(application.currentZip || '').trim()].filter(Boolean).join(' '),
                                   String(application.currentCounty || '').trim(),
-                                ].filter(Boolean).join(', ').replace(/,\s*,/g, ', ').trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Customary Residence Type</p><p className="font-semibold">{application.customaryLocationType || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Customary Location Name</p><p className="font-semibold">{application.customaryLocationName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Customary Address</p><p className="font-semibold">{[
-                                  String(application.customaryAddress || '').trim(),
-                                  String(application.customaryCity || '').trim(),
-                                  [String(application.customaryState || '').trim(), String(application.customaryZip || '').trim()].filter(Boolean).join(' '),
-                                  String(application.customaryCounty || '').trim(),
                                 ].filter(Boolean).join(', ').replace(/,\s*,/g, ', ').trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
                               </div>
                               <Separator className="my-6" />
@@ -11534,7 +11502,7 @@ function ApplicationDetailPageContent() {
               hasEligibilityUploadsToReset={hasEligibilityUploadsToReset}
               formStatusMap={formStatusMap}
               getFormAction={getFormAction}
-              showMcpNormalHousingFields={isKaiserAuthRequestPathway}
+              showMcpNormalHousingFields={isKaiserPlan}
               saveMcpNormalHousing={saveMcpNormalHousing}
               isSavingMcpNormalHousing={isSavingMcpNormalHousing}
             />
