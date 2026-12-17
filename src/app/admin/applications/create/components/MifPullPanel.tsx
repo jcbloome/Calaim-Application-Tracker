@@ -48,6 +48,7 @@ export interface MifPullPanelProps {
   loadNewMembersFromMifMasterList: (runId?: string | undefined, options?: { silent?: boolean | undefined; preferLatest?: boolean | undefined; } | undefined) => Promise<KaiserIlsImportRow[]>;
   selectedConsolidatorRunId: string;
   isLoadingConsolidatorRuns: boolean;
+  isLoadingCreateAppMifList: boolean;
   notInCaspioCardCount: number | null;
   skeletonNeedsCaspioPushRows: SkeletonNeedsCaspioPushRow[];
   ilsImportRows: KaiserIlsImportRow[];
@@ -120,6 +121,7 @@ export function MifPullPanel({
   loadNewMembersFromMifMasterList,
   selectedConsolidatorRunId,
   isLoadingConsolidatorRuns,
+  isLoadingCreateAppMifList,
   notInCaspioCardCount,
   skeletonNeedsCaspioPushRows,
   ilsImportRows,
@@ -341,10 +343,15 @@ export function MifPullPanel({
                   preferLatest: !selectedConsolidatorRunId,
                 })
               }
-              disabled={isParsingIlsSpreadsheet || isCheckingCaspioExisting || isLoadingConsolidatorRuns}
+              disabled={
+                isParsingIlsSpreadsheet ||
+                isCheckingCaspioExisting ||
+                isLoadingConsolidatorRuns ||
+                isLoadingCreateAppMifList
+              }
             >
-              <Users className="mr-2 h-4 w-4" />
-              Refresh Consolidated Run
+              {isLoadingCreateAppMifList ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Users className="mr-2 h-4 w-4" />}
+              {isLoadingCreateAppMifList ? 'Checking Caspio…' : 'Refresh Consolidated Run'}
             </Button>
             <div className="w-full grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <button
@@ -424,11 +431,12 @@ export function MifPullPanel({
               <div className="text-sm font-medium">Create App filtered list</div>
               <div className="text-xs text-muted-foreground">
                 The <span className="font-medium">Not in Caspio</span> card total matches the consolidator
-                (need skeleton + already have skeleton, still not in Caspio). This picker loads only members
-                who still need a skeleton (including incomplete / missing CIN). Live Caspio check removes
-                matches. Rows with skeletons already appear in the list above — open those skeletons to
-                finish Caspio push. Northern declines, removals, and Create App hides stay out of the picker.
-                Refresh after new MIF uploads or skeleton creates.
+                shared master list after the live Caspio check (need skeleton + already have skeleton, still
+                not in Caspio). Saved run totals are not used. This picker loads only members who still need
+                a skeleton (including incomplete / missing CIN). Live Caspio check removes matches. Rows with
+                skeletons already appear in the list above — open those skeletons to finish Caspio push.
+                Northern declines, removals, and Create App hides stay out of the picker. Refresh after new
+                MIF uploads or skeleton creates.
               </div>
               <Select
                 value={selectedConsolidatorRunId || undefined}
@@ -491,7 +499,9 @@ export function MifPullPanel({
                 <span className="text-[11px] text-slate-600">
                   {ilsImportRows.length
                     ? `${ilsPickerRows.length} of ${ilsImportRows.length} members`
-                    : 'Load a run first'}
+                    : isLoadingCreateAppMifList
+                      ? 'Checking shared master list…'
+                      : 'Load a run first'}
                 </span>
                 {ilsPickerSearch.trim() ? (
                   <Button
@@ -591,9 +601,9 @@ export function MifPullPanel({
               ) : null}
             </div>
             <p className="text-xs text-muted-foreground md:col-span-2">
-              Refresh loads the latest consolidator run (or the run you picked) into this filtered list.
-              Members already in Caspio or with a skeleton application stay on the comprehensive MIF list
-              but are removed here.
+              Refresh loads the shared master list (same source as consolidator Load Latest) and live-checks
+              Caspio. An older run you pick still loads that dated snapshot. Members already in Caspio or
+              with a skeleton application stay on the comprehensive MIF list but are removed here.
             </p>
             <Link
               href="/admin/tools/ils-mif-consolidator"
@@ -675,6 +685,7 @@ export function MifPullPanel({
         selectedConsolidatorRunId={selectedConsolidatorRunId}
         isParsingIlsSpreadsheet={isParsingIlsSpreadsheet}
         isLoadingConsolidatorRuns={isLoadingConsolidatorRuns}
+        isLoadingCreateAppMifList={isLoadingCreateAppMifList}
         showOnlyNotInCaspio={showOnlyNotInCaspio}
         setShowOnlyNotInCaspio={setShowOnlyNotInCaspio}
         setNotInCaspioCardActive={setNotInCaspioCardActive}

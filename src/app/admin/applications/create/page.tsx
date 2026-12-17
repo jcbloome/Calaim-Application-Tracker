@@ -29,6 +29,8 @@ import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
 import {
   annotateIdentityRowsAgainstMasterMembers,
   buildIlsMifDedupeKey,
+  dedupeIlsMifMasterRows,
+  filterIlsMifNonDuplicateRows,
   findIlsMifMasterMemberMatch,
   ILS_MIF_CONSOLIDATION_RUNS_COLLECTION,
   ILS_MIF_DECLINED_COLLECTION,
@@ -38,6 +40,7 @@ import {
   ILS_MIF_UPLOADED_FILES_COLLECTION,
   isIlsMifCaspioPendingStatus,
   isIlsMifCreateAppCandidate,
+  isIlsMifPersistedMasterRow,
   isIlsMifRowSouthernNotInCaspio,
   isNorthernCounty,
   isIlsServedCounty,
@@ -189,6 +192,8 @@ export default function CreateApplicationPage() {
   const [selectedConsolidatorRunId, setSelectedConsolidatorRunId] = useState('');
   const [createAppLoadedRunId, setCreateAppLoadedRunId] = useState('');
   const [createAppLoadedAtIso, setCreateAppLoadedAtIso] = useState('');
+  const [isLoadingCreateAppMifList, setIsLoadingCreateAppMifList] = useState(false);
+  const createAppAutoLoadStartedRef = useRef(false);
   const [createAppLoadSkipStats, setCreateAppLoadSkipStats] = useState({
     skippedSkeleton: 0,
     skippedInCaspio: 0,
@@ -639,60 +644,24 @@ export default function CreateApplicationPage() {
     () => ilsImportRows.filter((row) => !row.caspioExists).length,
     [ilsImportRows]
   );
-  const selectedOrLatestConsolidatorRun = useMemo(() => {
-    const preferredId = String(
-      selectedConsolidatorRunId || createAppLoadedRunId || consolidatorRuns[0]?.id || ''
-    ).trim();
-    if (!preferredId) return null;
-    return consolidatorRuns.find((run) => run.id === preferredId) || consolidatorRuns[0] || null;
-  }, [consolidatorRuns, selectedConsolidatorRunId, createAppLoadedRunId]);
+  const hasLiveCreateAppCount = Boolean(createAppLoadedRunId) || ilsImportRows.length > 0;
   const notInCaspioNeedSkeletonCount = useMemo(() => {
-    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
-      return nonCaspioRowCount;
-    }
-    const fromRun = Number(selectedOrLatestConsolidatorRun?.totals?.createApp);
-    return Number.isFinite(fromRun) && fromRun >= 0 ? fromRun : null;
-  }, [
-    ilsImportRows.length,
-    createAppLoadedRunId,
-    nonCaspioRowCount,
-    selectedOrLatestConsolidatorRun,
-  ]);
+    if (hasLiveCreateAppCount) return nonCaspioRowCount;
+    return null;
+  }, [hasLiveCreateAppCount, nonCaspioRowCount]);
   const notInCaspioHaveSkeletonCount = useMemo(() => {
-    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
-      return createAppLoadSkipStats.skippedSkeleton;
-    }
-    const fromRun = Number(selectedOrLatestConsolidatorRun?.totals?.alreadyHaveSkeleton);
-    return Number.isFinite(fromRun) && fromRun >= 0 ? fromRun : null;
-  }, [
-    ilsImportRows.length,
-    createAppLoadedRunId,
-    createAppLoadSkipStats.skippedSkeleton,
-    selectedOrLatestConsolidatorRun,
-  ]);
+    if (hasLiveCreateAppCount) return createAppLoadSkipStats.skippedSkeleton;
+    return null;
+  }, [hasLiveCreateAppCount, createAppLoadSkipStats.skippedSkeleton]);
   /** Match consolidator Not in Caspio: need skeleton + already have skeleton (still not in Caspio). */
   const notInCaspioCardCount = useMemo(() => {
-    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
-      return (notInCaspioNeedSkeletonCount || 0) + (notInCaspioHaveSkeletonCount || 0);
-    }
-    const fromAll = Number(selectedOrLatestConsolidatorRun?.totals?.notInCaspioAll);
-    if (Number.isFinite(fromAll) && fromAll > 0) return fromAll;
-    const need = notInCaspioNeedSkeletonCount;
-    const have = notInCaspioHaveSkeletonCount;
-    if (need == null && have == null) return null;
-    const total = (need || 0) + (have || 0);
-    return total > 0 ? total : need === 0 && have === 0 ? 0 : null;
-  }, [
-    ilsImportRows.length,
-    createAppLoadedRunId,
-    notInCaspioNeedSkeletonCount,
-    notInCaspioHaveSkeletonCount,
-    selectedOrLatestConsolidatorRun,
-  ]);
+    if (!hasLiveCreateAppCount) return null;
+    return (notInCaspioNeedSkeletonCount || 0) + (notInCaspioHaveSkeletonCount || 0);
+  }, [hasLiveCreateAppCount, notInCaspioNeedSkeletonCount, notInCaspioHaveSkeletonCount]);
   const notInCaspioCardHint = useMemo(() => {
     const need = notInCaspioNeedSkeletonCount;
     const have = notInCaspioHaveSkeletonCount;
-    if (ilsImportRows.length > 0 || createAppLoadedRunId) {
+    if (hasLiveCreateAppCount) {
       return [
         need != null ? `${need} need skeleton` : null,
         have != null && have > 0 ? `${have} already have skeleton (still need Caspio push)` : null,
@@ -701,22 +670,16 @@ export default function CreateApplicationPage() {
         .filter(Boolean)
         .join(' · ');
     }
-    if (notInCaspioCardCount != null) {
-      return [
-        need != null ? `${need} need skeleton` : null,
-        have != null && have > 0 ? `${have} already have skeleton` : null,
-        'Click to load need-skeleton into picker · Jump to Master list',
-      ]
-        .filter(Boolean)
-        .join(' · ');
+    if (isLoadingCreateAppMifList || isCheckingCaspioExisting) {
+      return 'Checking live Caspio count on the shared master list';
     }
-    return 'Refresh Consolidated Run first (or open consolidator and re-check Caspio)';
+    return 'Live Caspio count loads from the shared master list';
   }, [
-    ilsImportRows.length,
-    createAppLoadedRunId,
+    hasLiveCreateAppCount,
     notInCaspioNeedSkeletonCount,
     notInCaspioHaveSkeletonCount,
-    notInCaspioCardCount,
+    isLoadingCreateAppMifList,
+    isCheckingCaspioExisting,
   ]);
   const ilsPickerRows = useMemo(
     () => {
@@ -808,31 +771,33 @@ export default function CreateApplicationPage() {
     return () => clearTimeout(timeout);
   }, [activeSpreadsheetUploadLogId, ilsSpreadsheetFileName, ilsImportRows]);
 
+  const loadSharedMasterMemberRows = async (): Promise<IlsMifMasterRow[]> => {
+    if (!firestore) return [];
+    const snap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+    const loaded: IlsMifMasterRow[] = [];
+    snap.forEach((docSnap) => {
+      if (docSnap.id === '_meta') return;
+      const data = docSnap.data() as IlsMifMasterRow;
+      if (!isIlsMifPersistedMasterRow(data)) return;
+      loaded.push({
+        ...data,
+        rowId: String(data.rowId || docSnap.id),
+      });
+    });
+    return filterIlsMifNonDuplicateRows(dedupeIlsMifMasterRows(loaded));
+  };
+
   const loadLatestIlsMifMasterMembers = async () => {
     if (!firestore) {
       return { members: [] as Array<Partial<IlsMifMasterRow>>, runId: '', runLabel: '' };
     }
-    let runId = String(selectedConsolidatorRunId || '').trim();
-    if (!runId) {
-      const metaSnap = await getDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, '_meta'));
-      runId = String(metaSnap.exists() ? metaSnap.data()?.latestRunId || '' : '').trim();
-    }
-    if (!runId && consolidatorRuns[0]?.id) runId = consolidatorRuns[0].id;
-
-    const members: Array<Partial<IlsMifMasterRow>> = [];
-    let runLabel = runId;
+    // Same source as consolidator Load Latest: the shared master, not a dated run snapshot.
+    const metaSnap = await getDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, '_meta'));
+    const metaRunId = String(metaSnap.exists() ? metaSnap.data()?.latestRunId || '' : '').trim();
+    const runId = metaRunId || String(consolidatorRuns[0]?.id || '').trim();
+    let runLabel = 'shared master list';
     if (runId) {
-      const [runSnap, memberSnap] = await Promise.all([
-        getDoc(doc(firestore, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, runId)),
-        getDocs(
-          collection(
-            firestore,
-            ILS_MIF_CONSOLIDATION_RUNS_COLLECTION,
-            runId,
-            ILS_MIF_RUN_MEMBERS_SUBCOLLECTION
-          )
-        ),
-      ]);
+      const runSnap = await getDoc(doc(firestore, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, runId));
       if (runSnap.exists()) {
         const data = runSnap.data() || {};
         const createdAtIso = String(data.createdAtIso || '').trim();
@@ -840,71 +805,8 @@ export default function CreateApplicationPage() {
           String(data.label || '').trim() ||
           (createdAtIso ? new Date(createdAtIso).toLocaleString() : runId);
       }
-      memberSnap.forEach((docSnap) => {
-        const data = docSnap.data() as Partial<IlsMifMasterRow>;
-        if (!data?.memberFirstName && !data?.memberLastName && !data?.memberMrn && !data?.memberMediCalNum) return;
-        members.push({ ...data, rowId: String(data.rowId || docSnap.id) });
-      });
-      // Run snapshots can lag the shared master skeleton id. Overlay it so search sees the application.
-      if (members.some((member) => !String(member.skeletonApplicationId || '').trim())) {
-        const masterSnap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
-        const skeletonByKey = new Map<string, string>();
-        masterSnap.forEach((docSnap) => {
-          if (docSnap.id === '_meta') return;
-          const data = docSnap.data() || {};
-          const skeletonId = String(data.skeletonApplicationId || '').trim();
-          if (!skeletonId) return;
-          const remember = (key: string) => {
-            if (key && !skeletonByKey.has(key)) skeletonByKey.set(key, skeletonId);
-          };
-          remember(docSnap.id);
-          remember(String(data.dedupeKey || '').trim());
-          remember(
-            buildIlsMifDedupeKey({
-              clientId2: String(data.clientId2 || ''),
-              memberMrn: String(data.memberMrn || ''),
-              memberMediCalNum: String(data.memberMediCalNum || ''),
-              memberFirstName: String(data.memberFirstName || ''),
-              memberLastName: String(data.memberLastName || ''),
-              memberDob: String(data.memberDob || ''),
-              memberAddress: '',
-              memberZip: '',
-              authorizationNumberT2038: '',
-            })
-              .replace(/[\/#?[\]]/g, '_')
-              .slice(0, 700)
-          );
-        });
-        members.forEach((member, index) => {
-          if (String(member.skeletonApplicationId || '').trim()) return;
-          const key = buildIlsMifDedupeKey({
-            clientId2: String(member.clientId2 || ''),
-            memberMrn: String(member.memberMrn || ''),
-            memberMediCalNum: String(member.memberMediCalNum || ''),
-            memberFirstName: String(member.memberFirstName || ''),
-            memberLastName: String(member.memberLastName || ''),
-            memberDob: String(member.memberDob || ''),
-            memberAddress: '',
-            memberZip: '',
-            authorizationNumberT2038: '',
-          })
-            .replace(/[\/#?[\]]/g, '_')
-            .slice(0, 700);
-          const skeletonApplicationId =
-            skeletonByKey.get(key) || skeletonByKey.get(String(member.rowId || '')) || '';
-          if (skeletonApplicationId) members[index] = { ...member, skeletonApplicationId };
-        });
-      }
     }
-
-    if (!members.length) {
-      const snap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
-      snap.forEach((docSnap) => {
-        if (docSnap.id === '_meta') return;
-        members.push(docSnap.data() as Partial<IlsMifMasterRow>);
-      });
-      if (!runLabel) runLabel = 'shared master list';
-    }
+    const members = await loadSharedMasterMemberRows();
     return { members, runId, runLabel };
   };
 
@@ -2314,6 +2216,17 @@ export default function CreateApplicationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intakeType, firestore]);
 
+  // Pull from MIF should show the live master count, not the saved run total.
+  useEffect(() => {
+    if (intakeType !== 'kaiser_auth_received_via_ils') return;
+    if (kaiserIlsPath !== 'pull_from_mif') return;
+    if (!firestore) return;
+    if (createAppLoadedRunId || createAppAutoLoadStartedRef.current) return;
+    createAppAutoLoadStartedRef.current = true;
+    void loadNewMembersFromMifMasterList(undefined, { silent: true, preferLatest: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intakeType, kaiserIlsPath, firestore, createAppLoadedRunId]);
+
   const loadNewMembersFromMifMasterList = async (
     runId?: string,
     options?: { silent?: boolean; preferLatest?: boolean }
@@ -2324,15 +2237,17 @@ export default function CreateApplicationPage() {
       }
       return [];
     }
+    setIsLoadingCreateAppMifList(true);
     try {
+      const runs = await loadConsolidatorRunsForCreate();
+      const latestRunId = String(runs[0]?.id || '').trim();
       let preferredRunId = String(runId || '').trim();
       if (options?.preferLatest || !preferredRunId) {
-        const runs = await loadConsolidatorRunsForCreate();
-        if (options?.preferLatest && runs[0]?.id) {
-          preferredRunId = runs[0].id;
+        if (options?.preferLatest && latestRunId) {
+          preferredRunId = latestRunId;
         } else if (!preferredRunId) {
           preferredRunId = String(
-            selectedConsolidatorRunId || createAppLoadedRunId || searchParams.get('consolidatorRunId') || runs[0]?.id || ''
+            selectedConsolidatorRunId || createAppLoadedRunId || searchParams.get('consolidatorRunId') || latestRunId || ''
           ).trim();
         }
       } else {
@@ -2351,15 +2266,20 @@ export default function CreateApplicationPage() {
       }
       setSelectedConsolidatorRunId(preferredRunId);
 
+      // Latest Create App refresh uses the shared master, same as consolidator Load Latest.
+      // A dated run snapshot can omit master members that are still not in Caspio.
+      const useSharedMaster = !latestRunId || preferredRunId === latestRunId;
       const [memberSnapInitial, declinedSnap, removedSnap, createAppExcludedKeys] = await Promise.all([
-        getDocs(
-          collection(
-            firestore,
-            ILS_MIF_CONSOLIDATION_RUNS_COLLECTION,
-            preferredRunId,
-            ILS_MIF_RUN_MEMBERS_SUBCOLLECTION
-          )
-        ),
+        useSharedMaster
+          ? Promise.resolve(null)
+          : getDocs(
+              collection(
+                firestore,
+                ILS_MIF_CONSOLIDATION_RUNS_COLLECTION,
+                preferredRunId,
+                ILS_MIF_RUN_MEMBERS_SUBCOLLECTION
+              )
+            ),
         getDocs(collection(firestore, ILS_MIF_DECLINED_COLLECTION)),
         getDocs(collection(firestore, ILS_MIF_REMOVED_COLLECTION)),
         loadCreateAppExcludedDedupeKeys(firestore),
@@ -2368,11 +2288,25 @@ export default function CreateApplicationPage() {
       const declinedKeys = buildDeclinedKeySet(declinedSnap);
       const removedKeys = buildRemovedKeySet(removedSnap);
 
-      let usedRunSnapshot = true;
-      let memberSnap = memberSnapInitial;
-      if (memberSnap.empty) {
-        usedRunSnapshot = false;
-        memberSnap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+      let usedRunSnapshot = !useSharedMaster;
+      const memberDocs: Array<{ id: string; data: any }> = [];
+      if (useSharedMaster) {
+        const masterRows = await loadSharedMasterMemberRows();
+        masterRows.forEach((row) => {
+          memberDocs.push({ id: String(row.rowId || ''), data: row });
+        });
+      } else if (memberSnapInitial) {
+        memberSnapInitial.forEach((docSnap) => {
+          memberDocs.push({ id: docSnap.id, data: docSnap.data() });
+        });
+        if (!memberDocs.length) {
+          usedRunSnapshot = false;
+          const masterSnap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+          masterSnap.forEach((docSnap) => {
+            if (docSnap.id === '_meta') return;
+            memberDocs.push({ id: docSnap.id, data: docSnap.data() });
+          });
+        }
       }
 
       const skeletonByKey = new Map<string, string>();
@@ -2415,11 +2349,11 @@ export default function CreateApplicationPage() {
       let skippedSkeleton = 0;
       let skippedInCaspio = 0;
       let skippedOther = 0;
-      memberSnap.forEach((docSnap) => {
+      memberDocs.forEach((docSnap) => {
         if (docSnap.id === '_meta') return;
-        const data = docSnap.data() as any;
+        const data = docSnap.data as any;
         if (!data?.memberFirstName || !data?.memberLastName) return;
-        if (!usedRunSnapshot && String(data.runId || '') !== preferredRunId) return;
+        if (!usedRunSnapshot && !useSharedMaster && String(data.runId || '') !== preferredRunId) return;
 
         const dedupeKey = buildIlsMifDedupeKey({
           clientId2: String(data.clientId2 || ''),
@@ -2843,6 +2777,8 @@ export default function CreateApplicationPage() {
         console.warn('Silent consolidator picker refresh failed:', error);
       }
       return [];
+    } finally {
+      setIsLoadingCreateAppMifList(false);
     }
   };
 
@@ -5147,6 +5083,7 @@ export default function CreateApplicationPage() {
                     loadNewMembersFromMifMasterList={loadNewMembersFromMifMasterList}
                     selectedConsolidatorRunId={selectedConsolidatorRunId}
                     isLoadingConsolidatorRuns={isLoadingConsolidatorRuns}
+                    isLoadingCreateAppMifList={isLoadingCreateAppMifList}
                     notInCaspioCardCount={notInCaspioCardCount}
                     skeletonNeedsCaspioPushRows={skeletonNeedsCaspioPushRows}
                     ilsImportRows={ilsImportRows}

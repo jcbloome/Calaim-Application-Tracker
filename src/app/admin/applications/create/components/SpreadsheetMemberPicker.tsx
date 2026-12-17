@@ -41,6 +41,7 @@ export interface SpreadsheetMemberPickerProps {
   selectedConsolidatorRunId: string;
   isParsingIlsSpreadsheet: boolean;
   isLoadingConsolidatorRuns: boolean;
+  isLoadingCreateAppMifList?: boolean;
   showOnlyNotInCaspio: boolean;
   setShowOnlyNotInCaspio: Dispatch<SetStateAction<boolean>>;
   setNotInCaspioCardActive: Dispatch<SetStateAction<boolean>>;
@@ -80,6 +81,7 @@ export function SpreadsheetMemberPicker({
   selectedConsolidatorRunId,
   isParsingIlsSpreadsheet,
   isLoadingConsolidatorRuns,
+  isLoadingCreateAppMifList = false,
   showOnlyNotInCaspio,
   setShowOnlyNotInCaspio,
   setNotInCaspioCardActive,
@@ -185,10 +187,15 @@ export function SpreadsheetMemberPicker({
                 preferLatest: !selectedConsolidatorRunId,
               })
             }
-            disabled={isParsingIlsSpreadsheet || isCheckingCaspioExisting || isLoadingConsolidatorRuns}
-            title="Reload Create App rows from the selected (or latest) consolidation run"
+            disabled={
+              isParsingIlsSpreadsheet ||
+              isCheckingCaspioExisting ||
+              isLoadingConsolidatorRuns ||
+              isLoadingCreateAppMifList
+            }
+            title="Reload Create App rows from the shared master list, or from an older run you picked"
           >
-            {isLoadingConsolidatorRuns || isParsingIlsSpreadsheet ? (
+            {isLoadingConsolidatorRuns || isParsingIlsSpreadsheet || isLoadingCreateAppMifList ? (
               <>
                 <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                 Refreshing...
