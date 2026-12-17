@@ -17,7 +17,7 @@
 
 ## Changes 2026-12-17
 
-- **Commit PENDING — Action items + Documents Received review sync:** My Docs / Kaiser Mgr Actions (and single-member staff doc chips) deep-link to the member pathway when there is one pending target; Kaiser Mgr Actions tracks member URLs. Documents Received drops reviewed members by building the reviewed map from every application path copy and same-member form review, including clear-route fields. Local verify: My Docs(1) and Kaiser Mgr Actions(1) opened the pending Kaiser pathway; Documents received dropped from ~19 to 16 and no longer listed Lee Nixon / Thanh Vu under Ejarinne. Files: `layout.tsx`, `handoff.md`.
+- **Commit `fcae27c8` — Action items + Documents Received review sync:** My Docs / Kaiser Mgr Actions (and single-member staff doc chips) deep-link to the member pathway when there is one pending target; Kaiser Mgr Actions tracks member URLs. Documents Received drops reviewed members by building the reviewed map from every application path copy and same-member form review, including clear-route fields. Local verify: My Docs(1) and Kaiser Mgr Actions(1) opened the pending Kaiser pathway; Documents received dropped from ~19 to 16 and no longer listed Lee Nixon / Thanh Vu under Ejarinne. Files: `layout.tsx`, `handoff.md`.
 
 ## Changes 2026-12-16
 
