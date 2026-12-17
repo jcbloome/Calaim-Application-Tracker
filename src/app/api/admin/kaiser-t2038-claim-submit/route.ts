@@ -432,6 +432,7 @@ function buildPreviewsForTargets(
         dateOfServiceIso: '',
         lastDateOfService: '',
         dosAdjustedForLastClaim: false,
+        shortGapAuthEndException: null,
         memberName: target.clientId2,
         blockers: [`Member Client_ID2 ${target.clientId2} not found in CalAIM_tbl_Members cache`],
         displayFields: [],
@@ -759,7 +760,7 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     const peers = monthClaimPks.get(`${clientKey}::${monthKey}`) || new Set<string>();
     if (peers.size !== 1 || !peers.has(blank.pkId)) continue;
     const shortGap = evaluateAuthEndShortGapException({
-      dateOfService: caspioDateOfService || record.Date_of_Service,
+      dateOfService: caspioDateOfService || String(record.Date_of_Service || ''),
       lastClaimedDos: lastSubmitted,
       authEnd: memberLite?.authEnd || null,
       occupiedMonthKeys: occupiedSubmitted,
