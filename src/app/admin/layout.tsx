@@ -357,6 +357,9 @@ function AdminHeader() {
   >([]);
   const [kTierCount, setKTierCount] = useState(0);
   const [kaiserManagerDocActionCount, setKaiserManagerDocActionCount] = useState(0);
+  const [kaiserManagerDocActions, setKaiserManagerDocActions] = useState<
+    Array<{ memberName: string; url: string; count: number }>
+  >([]);
   const [unassignedKaiserDocActions, setUnassignedKaiserDocActions] = useState<
     Array<{ memberName: string; docs: string[]; url: string; newUser: boolean }>
   >([]);
@@ -440,6 +443,18 @@ function AdminHeader() {
     if (staffName) params.set('staffName', staffName);
     const query = params.toString();
     return `/admin${query ? `?${query}` : ''}#new-items-log`;
+  };
+
+  /** When a chip represents one member pathway, open it directly instead of a broad inbox filter. */
+  const resolveActionTargetHref = (fallbackHref: string, urls: Array<string | null | undefined>) => {
+    const unique = Array.from(
+      new Set(
+        urls
+          .map((url) => String(url || '').trim())
+          .filter((url) => url.startsWith('/admin/applications/'))
+      )
+    );
+    return unique.length === 1 ? unique[0] : fallbackHref;
   };
 
   const toMs = (value: any): number => {
@@ -874,6 +889,7 @@ function AdminHeader() {
         hasAliasHit(staffValue, ['jason', 'jason@carehomefinders.com', 'deydry', 'dedry', 'deydry@carehomefinders.com']) ||
         hasAliasHit(staffKeyValue, ['jason', 'jason@carehomefinders.com', 'deydry', 'dedry', 'deydry@carehomefinders.com']);
       let nextKaiserManagerDocActions = 0;
+      const nextKaiserManagerDocs: Array<{ memberName: string; url: string; count: number }> = [];
       const unassignedKaiserDocs: Array<{ memberName: string; docs: string[]; url: string; newUser: boolean }> = [];
       const appsByUploaderEmail = new Map<string, Set<string>>();
       dedupedApps.forEach((app: any) => {
@@ -915,16 +931,27 @@ function AdminHeader() {
           .trim()
           .toLowerCase()
           .replace(/\s+/g, ' ');
+      // Match Review Inbox: treat a form as reviewed if any path copy was cleared/acked.
+      // (Name-dedupe below may keep a stale duplicate that never got the clear write.)
       const isReviewedDocForm = (form: any) =>
         Boolean(
           form?.acknowledged ||
             form?.reviewed ||
-            String(form?.reviewedAt || form?.acknowledgedAt || '').trim() ||
-            String(form?.reviewedByName || form?.reviewedByEmail || form?.acknowledgedByName || form?.acknowledgedByEmail || '').trim()
+            String(form?.reviewedAt || form?.acknowledgedAt || form?.acknowledgedDate || '').trim() ||
+            String(
+              form?.reviewedByName ||
+                form?.reviewedByEmail ||
+                form?.acknowledgedByName ||
+                form?.acknowledgedByEmail ||
+                form?.acknowledgedBy ||
+                ''
+            ).trim()
         );
       const csReviewedByAppId = new Map<string, boolean>();
       const docReviewedByAppAndForm = new Map<string, boolean>();
-      dedupedApps.forEach((candidate: any) => {
+      // Same person can exist under multiple app ids/paths; if any copy was reviewed, drop the submenu flag.
+      const docReviewedByMemberAndForm = new Map<string, boolean>();
+      combined.forEach((candidate: any) => {
         const appId = String(candidate?.id || '').trim();
         if (!appId) return;
         const csReviewed = Boolean(candidate?.applicationChecked);
@@ -934,13 +961,20 @@ function AdminHeader() {
           csReviewedByAppId.set(appId, false);
         }
 
+        const memberNameKey = `${String(candidate?.memberFirstName || '').trim()} ${String(candidate?.memberLastName || '').trim()}`
+          .trim()
+          .toLowerCase();
         const forms = Array.isArray(candidate?.forms) ? candidate.forms : [];
         forms.forEach((form: any) => {
           const isCompleted = String(form?.status || '').trim().toLowerCase() === 'completed';
           if (!isCompleted || isCsSummaryFormName(form?.name)) return;
-          const key = `${appId}::${normalizeFormKey(form?.name)}`;
+          const formNameKey = normalizeFormKey(form?.name);
+          const key = `${appId}::${formNameKey}`;
           if (isReviewedDocForm(form)) {
             docReviewedByAppAndForm.set(key, true);
+            if (memberNameKey && formNameKey) {
+              docReviewedByMemberAndForm.set(`${memberNameKey}::${formNameKey}`, true);
+            }
           } else if (!docReviewedByAppAndForm.has(key)) {
             docReviewedByAppAndForm.set(key, false);
           }
@@ -967,10 +1001,20 @@ function AdminHeader() {
 
         const forms = app.forms || [];
         const appId = String(app?.id || '').trim();
-        const nonSummaryPendingDocs = forms.filter((form: any) => {
-          const formKey = `${appId}::${normalizeFormKey(form?.name)}`;
-          return isPendingDocumentReview(form) && !Boolean(docReviewedByAppAndForm.get(formKey));
-        });
+        const memberNameKey = `${String(app?.memberFirstName || '').trim()} ${String(app?.memberLastName || '').trim()}`
+          .trim()
+          .toLowerCase();
+        const isDocStillNeedingReview = (form: any) => {
+          const formNameKey = normalizeFormKey(form?.name);
+          const formKey = `${appId}::${formNameKey}`;
+          const memberFormKey = memberNameKey && formNameKey ? `${memberNameKey}::${formNameKey}` : '';
+          return (
+            isPendingDocumentReview(form) &&
+            !Boolean(docReviewedByAppAndForm.get(formKey)) &&
+            !(memberFormKey && docReviewedByMemberAndForm.get(memberFormKey))
+          );
+        };
+        const nonSummaryPendingDocs = forms.filter((form: any) => isDocStillNeedingReview(form));
         const unacknowledgedDocsCount = nonSummaryPendingDocs.length;
         const isRequiresRevision = String(app?.status || '').trim().toLowerCase() === 'requires revision';
         const hasRevisionPhase = forms.some((form: any) => {
@@ -1000,6 +1044,11 @@ function AdminHeader() {
           !referralAlreadySent
         ) {
           nextKaiserManagerDocActions += unacknowledgedDocsCount;
+          nextKaiserManagerDocs.push({
+            memberName,
+            url: appUrl,
+            count: unacknowledgedDocsCount,
+          });
         }
         const firstFormsFromNewUser = isFirstFormsFromNewUser(app);
         const hasCompletedSummaryPending =
@@ -1043,11 +1092,9 @@ function AdminHeader() {
           csNotes.push({ message: memberName, timestampMs: ms, url: appUrl, author: csAuthor });
         }
 
-        // Documents need review: any non-CS form completed + not acknowledged.
+        // Documents need review: any non-CS form completed + not acknowledged (on any copy).
         forms.forEach((form: any) => {
-          const formKey = `${appId}::${normalizeFormKey(form?.name)}`;
-          const isPending = isPendingDocumentReview(form) && !Boolean(docReviewedByAppAndForm.get(formKey));
-          if (!isPending) return;
+          if (!isDocStillNeedingReview(form)) return;
 
           uploadCount += 1;
           if (isKaiser) nextKaiserDocs += 1;
@@ -1245,6 +1292,9 @@ function AdminHeader() {
           .sort((a, b) => b.total - a.total || a.staff.localeCompare(b.staff))
       );
       setKaiserManagerDocActionCount(nextKaiserManagerDocActions);
+      setKaiserManagerDocActions(
+        nextKaiserManagerDocs.sort((a, b) => a.memberName.localeCompare(b.memberName))
+      );
       setUnassignedKaiserDocActions(
         unassignedKaiserDocs.sort((a, b) => a.memberName.localeCompare(b.memberName))
       );
@@ -1630,20 +1680,28 @@ function AdminHeader() {
     const viewerName = normalizeIdentity(String(user?.displayName || ''));
     const viewerEmail = normalizeIdentity(String(user?.email || ''));
     const viewerEmailPrefix = viewerEmail.includes('@') ? viewerEmail.split('@')[0] : viewerEmail;
-    const myAssignedDocActionCount = docsByAssignedStaff.reduce((sum, row) => {
+    const isViewerStaffRow = (row: { staff: string; staffKey: string }) => {
       const staffNormalized = normalizeIdentity(row.staff);
       const staffKeyNormalized = normalizeIdentity(row.staffKey);
-      const isMine =
+      return (
         (viewerUid && (row.staffKey === viewerUid || staffKeyNormalized === normalizeIdentity(viewerUid))) ||
         (viewerName &&
           (staffNormalized === viewerName ||
             staffNormalized.includes(viewerName) ||
             viewerName.includes(staffNormalized))) ||
-        (viewerEmailPrefix && staffNormalized.includes(viewerEmailPrefix));
-      return isMine ? sum + Number(row.total || 0) : sum;
-    }, 0);
+        (viewerEmailPrefix && staffNormalized.includes(viewerEmailPrefix))
+      );
+    };
+    const myStaffRows = docsByAssignedStaff.filter((row) => isViewerStaffRow(row));
+    const myAssignedDocActionCount = myStaffRows.reduce((sum, row) => sum + Number(row.total || 0), 0);
+    const myAssignedDocUrls = myStaffRows.flatMap((row) => (row.members || []).map((m) => m.url));
 
+    const johnStaffRows = docsByAssignedStaff.filter((row) => {
+      const aliases = ['john', 'john@carehomefinders.com'];
+      return hasAliasHit(row.staff, aliases) || hasAliasHit(row.staffKey, aliases);
+    });
     const johnDocActionCount = countDocsForAliases(['john', 'john@carehomefinders.com']);
+    const johnDocUrls = johnStaffRows.flatMap((row) => (row.members || []).map((m) => m.url));
     const items: Array<{ key: string; label: string; href: string; dot: string; dim?: boolean; title?: string; isNew?: boolean }> = [];
     if (csLabel) {
       items.push({
@@ -1665,13 +1723,14 @@ function AdminHeader() {
       });
     }
     if (myAssignedDocActionCount > 0) {
+      const myDocsInboxHref = getDashboardActionHref(undefined, 'docs', {
+        key: viewerUid,
+        name: String(user?.displayName || '').trim(),
+      });
       items.push({
         key: 'my-docs',
         label: `My Docs(${myAssignedDocActionCount})`,
-        href: getDashboardActionHref(undefined, 'docs', {
-          key: viewerUid,
-          name: String(user?.displayName || '').trim(),
-        }),
+        href: resolveActionTargetHref(myDocsInboxHref, myAssignedDocUrls),
         dot: 'bg-emerald-600',
         isNew: true,
         title: `${myAssignedDocActionCount} document${myAssignedDocActionCount === 1 ? '' : 's'} uploaded for your members — needs review & verification`,
@@ -1681,17 +1740,8 @@ function AdminHeader() {
     docsByAssignedStaff
       .filter((row) => {
         if (row.total <= 0 || row.staff === 'Staff unassigned') return false;
-        const staffNormalized = normalizeIdentity(row.staff);
-        const staffKeyNormalized = normalizeIdentity(row.staffKey);
-        const isMine =
-          (viewerUid && (row.staffKey === viewerUid || staffKeyNormalized === normalizeIdentity(viewerUid))) ||
-          (viewerName &&
-            (staffNormalized === viewerName ||
-              staffNormalized.includes(viewerName) ||
-              viewerName.includes(staffNormalized))) ||
-          (viewerEmailPrefix && staffNormalized.includes(viewerEmailPrefix));
         // My Docs chip already covers the viewer's own caseload.
-        if (isMine && myAssignedDocActionCount > 0) return false;
+        if (isViewerStaffRow(row) && myAssignedDocActionCount > 0) return false;
         return true;
       })
       .slice(0, 10)
@@ -1702,13 +1752,17 @@ function AdminHeader() {
           .slice(0, 2)
           .join(' ');
         if (!shortName) return;
+        const staffInboxHref = getDashboardActionHref(undefined, 'docs', {
+          key: row.staffKey,
+          name: row.staff,
+        });
         items.push({
           key: `staff-docs-${row.staffKey}`,
           label: `${shortName}(${row.total})`,
-          href: getDashboardActionHref(undefined, 'docs', {
-            key: row.staffKey,
-            name: row.staff,
-          }),
+          href: resolveActionTargetHref(
+            staffInboxHref,
+            (row.members || []).map((m) => m.url)
+          ),
           dot: 'bg-amber-500',
           isNew: true,
           title: `${row.total} document${row.total === 1 ? '' : 's'} uploaded for ${row.staff}'s members — needs review & verification`,
@@ -1747,7 +1801,7 @@ function AdminHeader() {
       items.push({
         key: 'john-docs',
         label: `John Docs(${johnDocActionCount})`,
-        href: getDashboardActionHref(undefined, 'docs'),
+        href: resolveActionTargetHref(getDashboardActionHref(undefined, 'docs'), johnDocUrls),
         dot: 'bg-rose-600',
         isNew: true,
         title: 'Document actions pending for John (ALFT manager)',
@@ -1766,20 +1820,34 @@ function AdminHeader() {
       items.push({
         key: 'kaiser-unassigned-docs',
         label: `Kaiser CS/docs (${docTotal})`,
-        href: getDashboardActionHref('kaiser', 'docs'),
+        href: resolveActionTargetHref(
+          getDashboardActionHref('kaiser', 'docs'),
+          unassignedKaiserDocActions.map((row) => row.url)
+        ),
         dot: 'bg-orange-600',
         isNew: true,
         title: `Kaiser CS/docs manager: unassigned documents${newUserCount ? ` and ${newUserCount} first-time submission${newUserCount === 1 ? '' : 's'} from a new user` : ''}. ${preview}`,
       });
     }
     if (kaiserManagerDocActionCount > 0) {
+      const mgrInboxHref = getDashboardActionHref('kaiser', 'docs');
+      const mgrTitlePreview = kaiserManagerDocActions
+        .slice(0, 5)
+        .map((row) => row.memberName)
+        .filter(Boolean)
+        .join(', ');
       items.push({
         key: 'kaiser-manager-docs',
         label: `Kaiser Mgr Actions(${kaiserManagerDocActionCount})`,
-        href: getDashboardActionHref('kaiser', 'docs'),
+        href: resolveActionTargetHref(
+          mgrInboxHref,
+          kaiserManagerDocActions.map((row) => row.url)
+        ),
         dot: 'bg-red-600',
         isNew: true,
-        title: 'Open pending Kaiser document actions for Kaiser managers (Jason / Deydry)',
+        title: mgrTitlePreview
+          ? `Open pending Kaiser manager document action${kaiserManagerDocActionCount === 1 ? '' : 's'}: ${mgrTitlePreview}`
+          : 'Open pending Kaiser document actions for Kaiser managers (Jason / Deydry)',
       });
     }
     // ALFT Admin / ALFT RN pills omitted here — same queues live under the ALFT Detail Tracker

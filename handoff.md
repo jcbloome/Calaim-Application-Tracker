@@ -15,6 +15,10 @@
 
 ---
 
+## Changes 2026-12-17
+
+- **Commit PENDING — Action items + Documents Received review sync:** My Docs / Kaiser Mgr Actions (and single-member staff doc chips) deep-link to the member pathway when there is one pending target; Kaiser Mgr Actions tracks member URLs. Documents Received drops reviewed members by building the reviewed map from every application path copy and same-member form review, including clear-route fields. Local verify: My Docs(1) and Kaiser Mgr Actions(1) opened the pending Kaiser pathway; Documents received dropped from ~19 to 16 and no longer listed Lee Nixon / Thanh Vu under Ejarinne. Files: `layout.tsx`, `handoff.md`.
+
 ## Changes 2026-12-16
 
 - **Commit `6639771f` — Create App Not in Caspio card uses the live shared-master count:** Opening Pull from MIF showed the saved run total (8) and then dropped after Refresh Consolidated Run. The card no longer reads dated-run totals. Pull from MIF live-loads the shared master list, the same source as consolidator Load Latest, then live-checks Caspio. The card stays blank until that live count is ready. Search MIF Master List also reads the shared master, so a member who is on the master but missing from the latest run snapshot still matches. An older run picked in the dropdown still loads that dated snapshot. Local verify: Pull from MIF showed a blank card while the live check ran, then **Not in Caspio 1** with 1 skeleton still needing Caspio push. Consolidator Load Latest also showed Not in Caspio 1. Files: `page.tsx` (Create Application), `MifPullPanel.tsx`, `SpreadsheetMemberPicker.tsx`, `handoff.md`.
