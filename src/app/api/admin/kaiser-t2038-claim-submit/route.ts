@@ -21,6 +21,7 @@ import {
   compactClaimRecordForStorage,
   DEFAULT_NOTES_CLAIMABLE_REASON,
   formatMonthLabel,
+  evaluateAuthEndShortGapException,
   isBlankStatusQueueDos,
   isClaimRowSubmitted,
   isKaiserT2038ClaimRecord,
@@ -522,6 +523,7 @@ type MemberCacheLite = {
   mco: string;
   firstName: string;
   lastName: string;
+  authEnd: string;
 };
 
 /** CalAIM_MCO (+ name) from Firestore members cache — used to drop Health Net from Kaiser SDS. */
@@ -561,11 +563,18 @@ async function loadMemberCacheLiteByClientId2(
           const lastName = String(
             data.Senior_Last || data.memberLastName || data.Client_Last || ''
           ).trim();
-          out.set(clientId2, { mco, firstName, lastName });
+          const authEnd = String(
+            data.Authorization_End_Date_T2038 ||
+              data.Authorization_End_T2038 ||
+              data.Auth_End ||
+              data.authorizationEnd ||
+              ''
+          ).trim();
+          out.set(clientId2, { mco, firstName, lastName, authEnd });
           const rawId = String(data.Client_ID2 || data.client_ID2 || '').trim();
           const normalized = normalizeClientId2Key(rawId);
           if (normalized && normalized !== clientId2) {
-            out.set(normalized, { mco, firstName, lastName });
+            out.set(normalized, { mco, firstName, lastName, authEnd });
           }
         } catch {
           // best-effort — missing cache still filtered by claim MCP when present
@@ -579,8 +588,8 @@ async function loadMemberCacheLiteByClientId2(
 /**
  * Blank Claim_Status inventory for SDS. Re-reads those PK rows from Caspio first so statuses
  * updated outside the tracker (Payment Received / Claim Submitted) drop out of the queue.
- * Only DOS on/before today, last 3 months, and sole claim in that calendar month.
- * Kaiser T2038 only — Health Net (claim MCP or member CalAIM_MCO) is excluded.
+ * Only DOS on/before today, last 3 months, ≥30 days after last claimed DOS, and sole claim
+ * in that calendar month. Kaiser T2038 only — Health Net (claim MCP or member CalAIM_MCO) is excluded.
  */
 async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedClaimRow[]> {
   const snap = await adminDb.collection(KAISER_T2038_CLAIM_AUDIT_CLAIMS_COLLECTION).limit(20000).get();
@@ -592,6 +601,10 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
   }> = [];
   /** clientKey::monthKey → claim PK ids (any Claim_Status). */
   const monthClaimPks = new Map<string, Set<string>>();
+  /** Latest non-blank Claim_Status DOS per client (for ≥30-day spacing). */
+  const lastSubmittedDosByClient = new Map<string, Date>();
+  /** Calendar months that already have a non-blank Claim_Status row. */
+  const submittedMonthsByClient = new Map<string, Set<string>>();
   const seenPk = new Set<string>();
   const rememberMonthPk = (clientKey: string, monthKey: string, pkId: string) => {
     if (!clientKey || !monthKey || !pkId) return;
@@ -619,7 +632,20 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
       const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
       const pkId = String(record.PK_ID || data.pkId || '').trim();
       if (clientId2 && monthKey && pkId) rememberMonthPk(clientId2, monthKey, pkId);
-      if (isClaimRowSubmitted(record)) return;
+      if (isClaimRowSubmitted(record)) {
+        if (clientId2 && dosDate) {
+          const prev = lastSubmittedDosByClient.get(clientId2);
+          if (!prev || dosDate.getTime() > prev.getTime()) {
+            lastSubmittedDosByClient.set(clientId2, dosDate);
+          }
+        }
+        if (clientId2 && monthKey) {
+          const set = submittedMonthsByClient.get(clientId2) || new Set<string>();
+          set.add(monthKey);
+          submittedMonthsByClient.set(clientId2, set);
+        }
+        return;
+      }
       // Junk duplicates with no Client_ID2 / MCP (e.g. Ganguet 6058–6060) — not SDS targets.
       if (isUnlinkedBlankClaimOrphan(record)) return;
       // Explicit non-Kaiser MCP on the claim row — never SDS for this Kaiser tool.
@@ -713,13 +739,36 @@ async function loadUnsubmittedClaimInventory(adminDb: any): Promise<UnsubmittedC
     const dosDate = dates[0] || parseClaimServiceDate(record.Date_of_Service);
     const caspioDateOfService = dosDate ? formatUsDate(dosDate) : '';
     const monthKey = dosDate ? monthKeyFromDate(dosDate) : '';
-    // SDS / blank-status: last 3 months, DOS on/before today, sole claim in that month.
-    if (!isBlankStatusQueueDos(caspioDateOfService || record.Date_of_Service)) {
+    // SDS / blank-status: last 3 months, DOS ≤ today, ≥30d after last claimed (or auth-end short gap).
+    const lastSubmitted = clientKey ? lastSubmittedDosByClient.get(clientKey) || null : null;
+    const occupiedSubmitted = clientKey
+      ? Array.from(submittedMonthsByClient.get(clientKey) || [])
+      : null;
+    if (
+      !isBlankStatusQueueDos(
+        caspioDateOfService || record.Date_of_Service,
+        undefined,
+        lastSubmitted,
+        memberLite?.authEnd || null,
+        occupiedSubmitted
+      )
+    ) {
       continue;
     }
     if (!clientKey || !monthKey) continue;
     const peers = monthClaimPks.get(`${clientKey}::${monthKey}`) || new Set<string>();
     if (peers.size !== 1 || !peers.has(blank.pkId)) continue;
+    const shortGap = evaluateAuthEndShortGapException({
+      dateOfService: caspioDateOfService || record.Date_of_Service,
+      lastClaimedDos: lastSubmitted,
+      authEnd: memberLite?.authEnd || null,
+      occupiedMonthKeys: occupiedSubmitted,
+    });
+    if (shortGap) {
+      console.info(
+        `[kaiser-t2038-claim-submit] SDS inventory ${shortGap.summary} · client ${clientId2} · PK ${blank.pkId}`
+      );
+    }
     out.push({
       id: blank.pkId,
       caspioClaimPkId: blank.pkId,
@@ -1291,6 +1340,8 @@ export async function POST(request: NextRequest) {
             actorUid: String(data.actorUid || '').trim(),
             wasRepushOverride: Boolean(data.wasRepushOverride),
             repushOverrideReason: String(data.repushOverrideReason || '').trim(),
+            shortGapAuthEndException: Boolean(data.shortGapAuthEndException),
+            shortGapAuthEndReason: String(data.shortGapAuthEndReason || '').trim(),
           };
         }
       );
@@ -1327,6 +1378,8 @@ export async function POST(request: NextRequest) {
             actorUid: String(data.uid || '').trim(),
             wasRepushOverride: false,
             repushOverrideReason: '',
+            shortGapAuthEndException: false,
+            shortGapAuthEndReason: '',
           });
         }
         entries.sort((a, b) => String(b.caspioPushedAt).localeCompare(String(a.caspioPushedAt)));
@@ -1520,19 +1573,24 @@ export async function POST(request: NextRequest) {
           // Re-push override of the same month is allowed; other occupied months still block.
           const occupiedForPush = new Set(occupied);
           if (alreadyAt && allowRepushOverride) occupiedForPush.delete(preview.monthKey);
-          const timingBlockers = validateConnectionsClaimDateOfService({
+          const timing = validateConnectionsClaimDateOfService({
             dateOfService: finalDos,
             lastDateOfService: lastDos,
             occupiedMonthKeys: occupiedForPush,
             authEnd,
           });
+          const shortGapFlag =
+            timing.shortGapAuthEndException ||
+            (preview as { shortGapAuthEndException?: typeof timing.shortGapAuthEndException })
+              .shortGapAuthEndException ||
+            null;
           const fieldBlockers = (preview.blockers || []).filter(
             (msg) =>
-              !/Date_of_Service|after today|one claim per calendar month|already has a Caspio claim/i.test(
+              !/Date_of_Service|after today|one claim per calendar month|already has a Caspio claim|days after last claimed|since last claimed/i.test(
                 msg
               )
           );
-          const allBlockers = [...timingBlockers, ...fieldBlockers];
+          const allBlockers = [...timing.blockers, ...fieldBlockers];
           if (allBlockers.length) {
             results.push({
               id: preview.id,
@@ -1584,6 +1642,11 @@ export async function POST(request: NextRequest) {
             },
             { merge: true }
           );
+          if (shortGapFlag) {
+            console.info(
+              `[kaiser-t2038-claim-submit] ${shortGapFlag.summary} · client ${preview.clientId2}`
+            );
+          }
           await appendClaimAuditActivity(adminDb, {
             clientId2: preview.clientId2,
             monthKey: preview.monthKey,
@@ -1592,10 +1655,12 @@ export async function POST(request: NextRequest) {
             summary: wasRepush
               ? `Re-pushed ${preview.monthLabel || preview.monthKey} to Caspio (override)${
                   finalDos ? ` · DOS ${finalDos}` : ''
-                }${pkId ? ` · PK_ID ${pkId}` : ''} · ${repushOverrideReason}`
+                }${pkId ? ` · PK_ID ${pkId}` : ''} · ${repushOverrideReason}${
+                  shortGapFlag ? ` · ${shortGapFlag.summary}` : ''
+                }`
               : `Pushed ${preview.monthLabel || preview.monthKey} to Caspio${
                   finalDos ? ` · DOS ${finalDos}` : ''
-                }${pkId ? ` · PK_ID ${pkId}` : ''}`,
+                }${pkId ? ` · PK_ID ${pkId}` : ''}${shortGapFlag ? ` · ${shortGapFlag.summary}` : ''}`,
             actorName: String(authz.name || authz.email || authz.uid || 'Admin').trim(),
             actorEmail: String(authz.email || '').trim(),
             actorUid: String(authz.uid || ''),
@@ -1605,6 +1670,14 @@ export async function POST(request: NextRequest) {
               caspioDateOfService: finalDos || '',
               table: CONNECTIONS_CLAIM_SUBMIT_TABLE,
               ...(wasRepush ? { repushOverrideReason, priorPushedAt: alreadyAt } : {}),
+              ...(shortGapFlag
+                ? {
+                    shortGapAuthEndException: 'true',
+                    shortGapAuthEndReason: shortGapFlag.summary,
+                    shortGapDaysAfterLast: String(shortGapFlag.daysAfterLast),
+                    shortGapAuthEnd: shortGapFlag.authEnd,
+                  }
+                : {}),
             },
           });
           await appendClaimPushedLog(adminDb, {
@@ -1621,6 +1694,8 @@ export async function POST(request: NextRequest) {
             actorUid: String(authz.uid || ''),
             wasRepushOverride: wasRepush,
             repushOverrideReason: wasRepush ? repushOverrideReason : '',
+            shortGapAuthEndException: Boolean(shortGapFlag),
+            shortGapAuthEndReason: shortGapFlag?.summary || '',
           });
           // Chain month occupancy for multi-month batches in the same request.
           const parsedFinal = parseDateOnly(finalDos);

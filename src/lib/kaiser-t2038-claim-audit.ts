@@ -87,6 +87,9 @@ export type ClaimPushedLogEntry = {
   /** True when staff explicitly overrode the already-pushed lock. */
   wasRepushOverride: boolean;
   repushOverrideReason: string;
+  /** True when DOS was &lt;30 days after last claimed DOS but Auth_End still allowed the month. */
+  shortGapAuthEndException?: boolean;
+  shortGapAuthEndReason?: string;
 };
 
 /** One Caspio claim row marked Claim Submitted after SDS batch transmit. */
@@ -175,9 +178,43 @@ function claimMrnKey(raw: Record<string, unknown> | undefined): string {
   return normalizeMrnKey(pickFirst(raw.MCP_CIN, raw.Kaiser_MRN, raw.Member_MRN, raw.MRN));
 }
 
+/**
+ * Real Caspio primary key only. Do NOT use Claim_Number — it is a separate field and
+ * compact Firestore inventory rows keyed by Claim_Number collide with live PK_ID rows
+ * for the same DOS (Andrade blank Dec counted twice → false duplicate month → dropped
+ * from Inputted · no Claim_Status).
+ */
 function claimRecordPk(raw: Record<string, unknown> | undefined): string {
   if (!raw) return '';
-  return clean(raw.PK_ID || raw.Record_ID || raw.ID || raw.Claim_Number || raw.pkId);
+  return clean(raw.PK_ID || raw.Record_ID || raw.ID || raw.pkId);
+}
+
+function claimRawRichness(claim: SubmittedClaimRow): number {
+  const raw = claim.raw || {};
+  let score = Object.keys(raw).length;
+  if (claimRecordPk(raw)) score += 1000;
+  if (clean(claim.clientFirst) || clean(claim.clientLast)) score += 50;
+  if (pickClaimMcpPlan(raw)) score += 20;
+  if (raw._claimSchema != null && !claimRecordPk(raw)) score -= 100;
+  return score;
+}
+
+function preferSubmittedClaim(existing: SubmittedClaimRow, next: SubmittedClaimRow): SubmittedClaimRow {
+  // Prefer non-blank Claim_Status so a stale inventory blank cannot beat a live paid row.
+  if (existing.submitted === false && next.submitted !== false) return next;
+  if (existing.submitted !== false && next.submitted === false) return existing;
+  // Prefer the copy that still has a real Client_ID2 over name:/mrn: placeholders.
+  const existingId = normalizeClientId2Key(existing.clientId2) || clean(existing.clientId2);
+  const nextId = normalizeClientId2Key(next.clientId2) || clean(next.clientId2);
+  if (
+    nextId &&
+    !nextId.startsWith('name:') &&
+    !nextId.startsWith('mrn:') &&
+    (existingId.startsWith('name:') || existingId.startsWith('mrn:') || !existingId)
+  ) {
+    return next;
+  }
+  return claimRawRichness(next) > claimRawRichness(existing) ? next : existing;
 }
 
 function dedupeSubmittedClaims(claims: SubmittedClaimRow[]): SubmittedClaimRow[] {
@@ -195,27 +232,34 @@ function dedupeSubmittedClaims(claims: SubmittedClaimRow[]): SubmittedClaimRow[]
       byKey.set(key, claim);
       continue;
     }
-    // Prefer non-blank Claim_Status so a stale inventory blank cannot beat a live paid row.
-    if (existing.submitted === false && claim.submitted !== false) {
-      byKey.set(key, claim);
-      continue;
-    }
-    if (existing.submitted !== false && claim.submitted === false) {
-      continue;
-    }
-    // Prefer the copy that still has a real Client_ID2 over name:/mrn: placeholders.
-    const existingId = normalizeClientId2Key(existing.clientId2) || clean(existing.clientId2);
-    const nextId = normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2);
-    if (
-      nextId &&
-      !nextId.startsWith('name:') &&
-      !nextId.startsWith('mrn:') &&
-      (existingId.startsWith('name:') || existingId.startsWith('mrn:') || !existingId)
-    ) {
-      byKey.set(key, claim);
-    }
+    byKey.set(key, preferSubmittedClaim(existing, claim));
   }
-  return Array.from(byKey.values());
+
+  // Second pass: collapse live PK_ID row + compact Claim_Number-only ghost for the same
+  // member + DOS. One PMPM claim per DOS — Claim_Date may still have many claims that day.
+  const byMemberDos = new Map<string, SubmittedClaimRow>();
+  const passthrough: SubmittedClaimRow[] = [];
+  for (const claim of byKey.values()) {
+    const client = normalizeClientId2Key(claim.clientId2) || clean(claim.clientId2);
+    const dos = clean(claim.dateOfServiceIso) || clean(claim.dateOfService);
+    if (
+      !client ||
+      !dos ||
+      client.startsWith('name:') ||
+      client.startsWith('mrn:')
+    ) {
+      passthrough.push(claim);
+      continue;
+    }
+    const key = `${client}|${dos}`;
+    const existing = byMemberDos.get(key);
+    if (!existing) {
+      byMemberDos.set(key, claim);
+      continue;
+    }
+    byMemberDos.set(key, preferSubmittedClaim(existing, claim));
+  }
+  return [...byMemberDos.values(), ...passthrough];
 }
 
 /** Normalize Client_ID2 so "10914", 10914, and "10914.0" share one map key. */
@@ -362,11 +406,77 @@ export type KaiserT2038ClaimAuditRow = {
   unsubmittedClaimDates?: string[];
 };
 
-/**
- * @deprecated Kept for older imports/tests. Kaiser T2038 spacing is one claim per calendar month
- * (not a fixed day count). Prefer `isMonthOpenForNewClaim` / `findDuplicateClaimMonths`.
- */
+/** Minimum days between consecutive T2038 Date_of_Service values (PMPM spacing). */
 export const T2038_FUTURE_CLAIM_MIN_DAYS = T2038_CLAIM_DUE_DAYS;
+
+/** Short DOS gap allowed only to capture an open auth-end month (flag in logs). */
+export type AuthEndShortGapFlag = {
+  daysAfterLast: number;
+  lastClaimedDos: string;
+  authEnd: string;
+  monthKey: string;
+  dateOfService: string;
+  summary: string;
+};
+
+/**
+ * Allow DOS &lt; 30 days after last claimed DOS when:
+ * - the DOS is a different calendar month (one claim per month still holds)
+ * - that month is not already occupied
+ * - Authorization_End_Date_T2038 exists and still covers the DOS
+ * Used to capture one extra MCP-permitted month at auth end; callers must log the flag.
+ */
+export function evaluateAuthEndShortGapException(opts: {
+  dateOfService: Date | string | null | undefined;
+  lastClaimedDos?: Date | string | null;
+  authEnd?: Date | string | null;
+  occupiedMonthKeys?: string[] | Set<string> | null;
+  minGapDays?: number;
+}): AuthEndShortGapFlag | null {
+  const minGap = Math.max(1, opts.minGapDays ?? T2038_FUTURE_CLAIM_MIN_DAYS);
+  const dos =
+    opts.dateOfService instanceof Date
+      ? opts.dateOfService
+      : parseClaimServiceDate(opts.dateOfService);
+  const last =
+    opts.lastClaimedDos instanceof Date
+      ? opts.lastClaimedDos
+      : parseClaimServiceDate(opts.lastClaimedDos);
+  const end =
+    opts.authEnd instanceof Date ? opts.authEnd : parseClaimServiceDate(opts.authEnd);
+  if (!dos || !last || !end) return null;
+
+  const daysAfterLast = daysBetween(last, dos);
+  if (daysAfterLast >= minGap) return null;
+
+  const monthKey = monthKeyFromDate(dos);
+  const lastMonthKey = monthKeyFromDate(last);
+  if (!monthKey || monthKey === lastMonthKey) return null;
+  if (dos.getTime() > end.getTime()) return null;
+
+  const occupied = opts.occupiedMonthKeys
+    ? opts.occupiedMonthKeys instanceof Set
+      ? opts.occupiedMonthKeys
+      : new Set(
+          Array.from(opts.occupiedMonthKeys)
+            .map((value) => String(value || '').trim())
+            .filter(Boolean)
+        )
+    : null;
+  if (occupied?.has(monthKey)) return null;
+
+  const dateOfService = formatUsDate(dos);
+  const lastClaimedDos = formatUsDate(last);
+  const authEnd = formatUsDate(end);
+  return {
+    daysAfterLast,
+    lastClaimedDos,
+    authEnd,
+    monthKey,
+    dateOfService,
+    summary: `Auth-end short gap: DOS ${dateOfService} is ${daysAfterLast}d after last claimed ${lastClaimedDos} (<${minGap}d) — allowed because Auth_End ${authEnd} still covers open month ${monthKey}`,
+  };
+}
 
 export type DuplicateClaimMonth = {
   monthKey: string;
@@ -546,6 +656,8 @@ export async function appendClaimPushedLog(
       actorUid: entry.actorUid || '',
       wasRepushOverride: Boolean(entry.wasRepushOverride),
       repushOverrideReason: entry.repushOverrideReason || '',
+      shortGapAuthEndException: Boolean(entry.shortGapAuthEndException),
+      shortGapAuthEndReason: entry.shortGapAuthEndReason || '',
     });
   } catch (err) {
     console.warn(
@@ -648,21 +760,41 @@ export function isBlankStatusQueueMonth(monthKey: string, today = startOfToday()
  * Blank-status / SDS claimable DOS rules:
  * - in the last 3 months
  * - on/before today (no future DOS)
+ * - ≥30 days after last claimed DOS, OR auth-end short-gap exception
+ *   (new open calendar month still covered by Authorization_End_Date_T2038)
  * Month uniqueness (one claim per calendar month) is enforced separately via
  * `isSoleBlankClaimInMonth` / `findDuplicateClaimMonths`.
- *
- * `lastClaimedDos` is ignored (kept for call-site compatibility).
  */
 export function isBlankStatusQueueDos(
   value: unknown,
   today = startOfToday(),
-  _lastClaimedDos?: Date | string | null
+  lastClaimedDos?: Date | string | null,
+  authEnd?: Date | string | null,
+  occupiedMonthKeys?: string[] | Set<string> | null
 ): boolean {
   const date = parseClaimServiceDate(value);
   if (!date) return false;
   if (!isBlankStatusQueueMonth(monthKeyFromDate(date), today)) return false;
   // Claimable dates cannot be after today.
   if (date.getTime() > today.getTime()) return false;
+  const last = lastClaimedDos
+    ? lastClaimedDos instanceof Date
+      ? lastClaimedDos
+      : parseClaimServiceDate(lastClaimedDos)
+    : null;
+  if (last) {
+    const daysAfterLastClaimedDos = daysBetween(last, date);
+    if (daysAfterLastClaimedDos < T2038_FUTURE_CLAIM_MIN_DAYS) {
+      return Boolean(
+        evaluateAuthEndShortGapException({
+          dateOfService: date,
+          lastClaimedDos: last,
+          authEnd,
+          occupiedMonthKeys,
+        })
+      );
+    }
+  }
   return true;
 }
 
@@ -1113,7 +1245,8 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
     const lastSubmittedDosObj =
       parseClaimServiceDate(lastSubmitted?.dateOfServiceIso || lastSubmitted?.dateOfService) || null;
     // If a linked row already has status for that DOS, ignore blank duplicates.
-    // Blank-status queue: last 3 months, DOS on/before today, sole claim in that calendar month.
+    // Blank-status queue: last 3 months, DOS on/before today, ≥30d after last claimed DOS,
+    // sole claim in that calendar month.
     const claimsByMonthAll = groupClaimsByMonth(matchedClaims);
     const duplicateClaimMonths = findDuplicateClaimMonths(matchedClaims);
     const unsubmittedClaims = matchedClaims.filter((claim) => {
@@ -1121,7 +1254,16 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       if (isUnlinkedBlankClaimOrphan(claim.raw || {})) return false;
       const dosKey = submittedDosKey(claim);
       if (dosKey && submittedDosKeys.has(dosKey)) return false;
-      if (!isBlankStatusQueueDos(claim.dateOfServiceIso || claim.dateOfService, today)) {
+      if (
+        !isBlankStatusQueueDos(
+          claim.dateOfServiceIso || claim.dateOfService,
+          today,
+          lastSubmittedDosObj,
+          authEnd,
+          // Only months with a non-blank Claim_Status — blank's own month must stay open.
+          submittedClaims.map((row) => clean(row.monthKey)).filter(Boolean)
+        )
+      ) {
         return false;
       }
       const monthKey = clean(claim.monthKey);
@@ -1280,13 +1422,20 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
         ).padStart(2, '0')}`
       : '';
     const daysSinceLastClaim = lastClaimDateObj ? daysBetween(lastClaimDateObj, today) : null;
+    const nextEligibleObj = lastClaimDateObj
+      ? new Date(
+          lastClaimDateObj.getFullYear(),
+          lastClaimDateObj.getMonth(),
+          lastClaimDateObj.getDate() + T2038_FUTURE_CLAIM_MIN_DAYS
+        )
+      : null;
+    const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
     const counts = monthCountsFromCells(months, noClaimsYet);
-    // Next service month: first open calendar month after the latest claim month.
+    // Next service month: ≥ last DOS + 30 days; skip claimed, pushed, or >3-month-old months.
     let nextClaimMonthKey = '';
-    if (lastClaimDateObj) {
-      let candidate = monthKeyFromDate(
-        new Date(lastClaimDateObj.getFullYear(), lastClaimDateObj.getMonth() + 1, 1)
-      );
+    if (nextEligibleObj) {
+      const anchor = nextEligibleObj.getTime() > today.getTime() ? nextEligibleObj : today;
+      let candidate = monthKeyFromDate(anchor);
       for (let i = 0; i < 24; i += 1) {
         if (
           isActionableClaimAuditMonth(candidate, today) &&
@@ -1301,14 +1450,6 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
         candidate = monthKeyFromDate(new Date(y, m, 1)); // next calendar month
       }
     }
-    const nextEligibleObj = nextClaimMonthKey
-      ? (() => {
-          const match = nextClaimMonthKey.match(/^(\d{4})-(\d{2})$/);
-          if (!match) return null;
-          return new Date(Number(match[1]), Number(match[2]) - 1, 1);
-        })()
-      : null;
-    const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
     const pastBacklogClear =
       !noClaimsYet &&
       counts.openMissingMonthCount === 0 &&
@@ -1319,6 +1460,8 @@ export function buildKaiserT2038ClaimAuditRows(opts: {
       pastBacklogClear &&
         authStillOpen &&
         lastClaimDateObj &&
+        daysSinceLastClaim != null &&
+        daysSinceLastClaim >= T2038_FUTURE_CLAIM_MIN_DAYS &&
         nextClaimMonthKey &&
         !pushedMonthKeys.has(nextClaimMonthKey)
     );
@@ -1599,10 +1742,13 @@ export type KaiserT2038ClaimAuditRunMeta = {
 };
 
 export function claimDocIdFromRecord(row: Record<string, unknown>): string {
-  const pk = clean(row.PK_ID || row.Record_ID || row.ID || row.Claim_Number);
+  // Prefer real PK — Claim_Number alone created parallel Firestore docs for one Caspio row.
+  const pk = clean(row.PK_ID || row.Record_ID || row.ID);
   if (pk) return pk.replace(/[^\w.-]+/g, '_').slice(0, 700);
+  const claimNumber = clean(row.Claim_Number);
+  if (claimNumber) return `cn_${claimNumber}`.replace(/[^\w.-]+/g, '_').slice(0, 700);
   const client = normalizeClientId2Key(row.Client_ID2 || row.client_ID2) || clean(row.Client_ID2);
-  const dos = clean(row.Date_of_Service || row.Claim_Date);
+  const dos = clean(row.Date_of_Service || row.Date_0f_Service || row.Claim_Date);
   return `row_${client}_${dos}_${clean(row.Client_First)}_${clean(row.Client_Last)}`
     .replace(/[^\w.-]+/g, '_')
     .slice(0, 700);
@@ -1765,6 +1911,11 @@ export function compactClaimRecordForStorage(row: Record<string, unknown>): Reco
       out[field] = row[field];
     }
   }
+  // Always retain real primary key when present (even if upstream typed it oddly).
+  const pk = row.PK_ID ?? row.Record_ID ?? row.ID;
+  if (pk !== undefined && pk !== null && String(pk).trim() !== '') {
+    out.PK_ID = pk;
+  }
   if (!out.Client_ID2 && row.clientId2) out.Client_ID2 = row.clientId2;
   // Keep blank Claim_Status explicitly — blank means entered, not submitted.
   if (out.Claim_Status === undefined) out.Claim_Status = clean(row.Claim_Status);
@@ -1813,13 +1964,32 @@ export function normalizeUnsubmittedClaimCounts(
   row: KaiserT2038ClaimAuditRow,
   today = startOfToday()
 ): KaiserT2038ClaimAuditRow {
-  const allClaims = row.submittedClaims || [];
+  // Collapse compact Claim_Number ghosts vs live PK_ID rows before sole-blank / duplicate checks.
+  const allClaims = dedupeSubmittedClaims(row.submittedClaims || []);
   const byMonth = groupClaimsByMonth(allClaims);
   const duplicateClaimMonths = findDuplicateClaimMonths(allClaims);
+  let lastClaimed: Date | null = null;
+  for (const claim of allClaims) {
+    if (claim.submitted === false) continue;
+    const d = parseClaimServiceDate(claim.dateOfServiceIso || claim.dateOfService);
+    if (d && (!lastClaimed || d.getTime() > lastClaimed.getTime())) lastClaimed = d;
+  }
+  const authEnd =
+    parseClaimServiceDate(row.authorizationEnd) ||
+    parseClaimServiceDate(row.authorizationEndIso);
+  const occupiedSubmittedMonths = allClaims
+    .filter((claim) => claim.submitted !== false)
+    .map((claim) => clean(claim.monthKey))
+    .filter(Boolean);
   const dates = new Set<string>();
   const considerDos = (dos: string, monthKeyHint?: string) => {
     const value = clean(dos);
-    if (!value || !isBlankStatusQueueDos(value, today)) return;
+    if (
+      !value ||
+      !isBlankStatusQueueDos(value, today, lastClaimed, authEnd, occupiedSubmittedMonths)
+    ) {
+      return;
+    }
     const parsed = parseClaimServiceDate(value);
     const monthKey = clean(monthKeyHint) || (parsed ? monthKeyFromDate(parsed) : '');
     if (!monthKey) return;
@@ -1841,7 +2011,17 @@ export function normalizeUnsubmittedClaimCounts(
   // Prefer sole blank claims from submittedClaims when flags are present.
   for (const claim of allClaims) {
     if (claim.submitted !== false) continue;
-    if (!isBlankStatusQueueDos(claim.dateOfServiceIso || claim.dateOfService, today)) continue;
+    if (
+      !isBlankStatusQueueDos(
+        claim.dateOfServiceIso || claim.dateOfService,
+        today,
+        lastClaimed,
+        authEnd,
+        occupiedSubmittedMonths
+      )
+    ) {
+      continue;
+    }
     if (!isSoleBlankClaimInMonth(claim, byMonth.get(clean(claim.monthKey)) || [])) continue;
     const value = clean(claim.dateOfService);
     if (value) dates.add(value);
@@ -1849,6 +2029,7 @@ export function normalizeUnsubmittedClaimCounts(
   const uniqueDates = Array.from(dates);
   return {
     ...row,
+    submittedClaims: allClaims,
     duplicateClaimMonths,
     unsubmittedClaimCount: uniqueDates.length,
     unsubmittedClaimDates: uniqueDates,
@@ -1896,12 +2077,19 @@ export function recomputeKaiserT2038FutureClaimFields(
       ).padStart(2, '0')}`
     : '';
   const daysSinceLastClaim = lastClaimDateObj ? daysBetween(lastClaimDateObj, today) : null;
+  const nextEligibleObj = lastClaimDateObj
+    ? new Date(
+        lastClaimDateObj.getFullYear(),
+        lastClaimDateObj.getMonth(),
+        lastClaimDateObj.getDate() + T2038_FUTURE_CLAIM_MIN_DAYS
+      )
+    : null;
+  const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
   const claimsByMonthAll = groupClaimsByMonth(row.submittedClaims || []);
   let nextClaimMonthKey = '';
-  if (lastClaimDateObj) {
-    let candidate = monthKeyFromDate(
-      new Date(lastClaimDateObj.getFullYear(), lastClaimDateObj.getMonth() + 1, 1)
-    );
+  if (nextEligibleObj) {
+    const anchor = nextEligibleObj.getTime() > today.getTime() ? nextEligibleObj : today;
+    let candidate = monthKeyFromDate(anchor);
     for (let i = 0; i < 24; i += 1) {
       if (
         isActionableClaimAuditMonth(candidate, today) &&
@@ -1916,14 +2104,6 @@ export function recomputeKaiserT2038FutureClaimFields(
       candidate = monthKeyFromDate(new Date(y, m, 1));
     }
   }
-  const nextEligibleObj = nextClaimMonthKey
-    ? (() => {
-        const match = nextClaimMonthKey.match(/^(\d{4})-(\d{2})$/);
-        if (!match) return null;
-        return new Date(Number(match[1]), Number(match[2]) - 1, 1);
-      })()
-    : null;
-  const nextClaimEligibleDate = nextEligibleObj ? formatUsDate(nextEligibleObj) : '';
 
   const unpushedClaimable = (row.months || []).filter((m) => isUnpushedClaimableMonth(m)).length;
   const pastBacklogClear =
@@ -1936,6 +2116,8 @@ export function recomputeKaiserT2038FutureClaimFields(
     pastBacklogClear &&
       authStillOpen &&
       lastClaimDateObj &&
+      daysSinceLastClaim != null &&
+      daysSinceLastClaim >= T2038_FUTURE_CLAIM_MIN_DAYS &&
       nextClaimMonthKey &&
       !pushedMonthKeys.has(nextClaimMonthKey)
   );

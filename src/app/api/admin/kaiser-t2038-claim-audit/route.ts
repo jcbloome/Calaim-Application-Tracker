@@ -123,11 +123,33 @@ const FIRESTORE_BATCH_LIMIT = 400;
 const KAISER_MCP_WHERE = `(MCP LIKE '%Kaiser%' OR MCP='Kaiser')`;
 
 function claimRecordKey(row: Record<string, unknown>) {
-  const id = String(row.PK_ID || row.Record_ID || row.ID || row.Claim_Number || '').trim();
+  // PK_ID only — Claim_Number is a different Caspio field; using it as id: kept compact
+  // ghosts alongside live rows for the same DOS (false duplicate months).
+  const id = String(row.PK_ID || row.Record_ID || row.ID || '').trim();
   if (id) return `id:${id}`;
   const client = String(row.Client_ID2 || row.client_ID2 || row.clientId2 || '').trim();
-  const dos = String(row.Date_of_Service || row.Claim_Date || '').trim();
+  const dos = String(
+    row.Date_of_Service || row.Date_Of_Service || row.Date_0f_Service || row.Claim_Date || ''
+  ).trim();
   return `row:${client}|${dos}|${String(row.Client_First || '')}|${String(row.Client_Last || '')}`;
+}
+
+function claimRowRichness(row: Record<string, unknown>): number {
+  let score = Object.keys(row || {}).length;
+  if (String(row.PK_ID || row.Record_ID || row.ID || '').trim()) score += 1000;
+  if (String(row.Client_First || row.Client_Last || '').trim()) score += 50;
+  if (String(row.MCP || '').trim()) score += 20;
+  if (row._claimSchema != null && !String(row.PK_ID || '').trim()) score -= 100;
+  return score;
+}
+
+function claimMemberDosKey(row: Record<string, unknown>): string {
+  const client = String(row.Client_ID2 || row.client_ID2 || row.clientId2 || '').trim();
+  const dos = String(
+    row.Date_of_Service || row.Date_Of_Service || row.Date_0f_Service || ''
+  ).trim();
+  if (!client || !dos) return '';
+  return `${client}|${dos}`;
 }
 
 function isKaiserClaimRow(row: Record<string, unknown>): boolean {
@@ -143,18 +165,32 @@ function filterKaiserClaims(rows: Array<Record<string, unknown>>): Array<Record<
 function mergeClaimRecords(
   ...groups: Array<Array<Record<string, unknown>>>
 ): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
-  const seen = new Set<string>();
+  const byKey = new Map<string, Record<string, unknown>>();
   for (const group of groups) {
     for (const row of group) {
       if (!isKaiserClaimRow(row)) continue;
       const key = claimRecordKey(row);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(row);
+      const existing = byKey.get(key);
+      if (!existing || claimRowRichness(row) > claimRowRichness(existing)) {
+        byKey.set(key, row);
+      }
     }
   }
-  return out;
+  // Collapse Claim_Number-only compact ghosts with live PK_ID rows for the same member+DOS.
+  const byMemberDos = new Map<string, Record<string, unknown>>();
+  const passthrough: Array<Record<string, unknown>> = [];
+  for (const row of byKey.values()) {
+    const memberDos = claimMemberDosKey(row);
+    if (!memberDos) {
+      passthrough.push(row);
+      continue;
+    }
+    const existing = byMemberDos.get(memberDos);
+    if (!existing || claimRowRichness(row) > claimRowRichness(existing)) {
+      byMemberDos.set(memberDos, row);
+    }
+  }
+  return [...byMemberDos.values(), ...passthrough];
 }
 
 /** True when a stored claim row belongs to the member being refreshed. */

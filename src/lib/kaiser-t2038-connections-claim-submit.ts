@@ -4,6 +4,7 @@
  */
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
+  daysBetween,
   formatCompactDate,
   formatUsDate,
   parseDateOnly,
@@ -25,8 +26,10 @@ import { build837P } from '@/lib/x12-837p';
 import type { Edi270Settings } from '@/lib/x12-270';
 import {
   CLAIM_AUDIT_GAP_MAX_AGE_MONTHS,
+  evaluateAuthEndShortGapException,
   isActionableClaimAuditMonth,
   monthKeyFromDate,
+  type AuthEndShortGapFlag,
 } from '@/lib/kaiser-t2038-claim-audit';
 
 export const CONNECTIONS_CLAIM_SUBMIT_TABLE = T2038_CLAIM_SUBMIT_TABLE;
@@ -71,8 +74,10 @@ export type ConnectionsT2038ClaimPreview = {
   dateOfServiceIso: string;
   /** Prior claimed claim DOS (informational). */
   lastDateOfService: string;
-  /** Deprecated: DOS is no longer shifted for a day-gap rule (one claim per calendar month). */
+  /** True when suggested DOS was shifted to satisfy ≥30 days after last claimed DOS. */
   dosAdjustedForLastClaim: boolean;
+  /** Set when DOS is &lt;30d after last claimed but Auth_End still covers a new open month. */
+  shortGapAuthEndException: AuthEndShortGapFlag | null;
   memberName: string;
   blockers: string[];
   /** Human-readable field list for the preview card. */
@@ -122,15 +127,19 @@ function normalizeSnfPathway(value: unknown): string {
   return raw;
 }
 
-/**
- * @deprecated Day-gap spacing removed — one claim per calendar month.
- * Kept so older imports keep compiling.
- */
-export const T2038_MIN_DAYS_AFTER_LAST_DOS = T2038_CLAIM_DUE_DAYS;
+/** New claimable Date_of_Service must be at least this many days after the last claimed claim. */
+export const T2038_MIN_DAYS_AFTER_LAST_DOS = T2038_CLAIM_DUE_DAYS; // 30
+
+function addDays(date: Date, days: number): Date {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  next.setDate(next.getDate() + days);
+  return next;
+}
 
 /**
  * Validate a final Date_of_Service for Caspio / SDS push:
  * - must parse
+ * - ≥ last claimed DOS + 30 days (when a prior claim exists), unless Auth_End short-gap exception
  * - calendar month must not already have a claim (when occupiedMonthKeys provided)
  * - on/before Auth_End (when present)
  * - on/before today (no future DOS)
@@ -140,19 +149,24 @@ export function validateConnectionsClaimDateOfService(opts: {
   lastDateOfService?: string | Date | null;
   occupiedMonthKeys?: string[] | Set<string> | null;
   authEnd?: string | Date | null;
-  /** @deprecated Ignored — spacing is one claim per month. */
   minGapDays?: number;
   today?: Date;
-}): string[] {
+}): { blockers: string[]; shortGapAuthEndException: AuthEndShortGapFlag | null } {
+  const minGapDays = Math.max(1, opts.minGapDays ?? T2038_MIN_DAYS_AFTER_LAST_DOS);
   const today = startOfToday(opts.today || new Date());
   const dos =
     opts.dateOfService instanceof Date
       ? startOfToday(opts.dateOfService)
       : parseDateOnly(opts.dateOfService);
-  if (!dos) return ['Missing or invalid Date_of_Service'];
+  if (!dos) return { blockers: ['Missing or invalid Date_of_Service'], shortGapAuthEndException: null };
 
   const blockers: string[] = [];
-  const monthKey = monthKeyFromDate(dos);
+  const last =
+    opts.lastDateOfService instanceof Date
+      ? startOfToday(opts.lastDateOfService)
+      : parseDateOnly(opts.lastDateOfService);
+  const end =
+    opts.authEnd instanceof Date ? startOfToday(opts.authEnd) : parseDateOnly(opts.authEnd);
   const occupied = opts.occupiedMonthKeys
     ? opts.occupiedMonthKeys instanceof Set
       ? opts.occupiedMonthKeys
@@ -162,14 +176,37 @@ export function validateConnectionsClaimDateOfService(opts: {
             .filter(Boolean)
         )
     : null;
+  const lastDosLabel = last ? formatUsDate(last) : '';
+  const shortGapAuthEndException = evaluateAuthEndShortGapException({
+    dateOfService: dos,
+    lastClaimedDos: last,
+    authEnd: end,
+    occupiedMonthKeys: occupied,
+    minGapDays,
+  });
+
+  if (last && !shortGapAuthEndException) {
+    const daysSinceLast = daysBetween(last, today);
+    if (daysSinceLast < minGapDays) {
+      blockers.push(
+        `Only ${daysSinceLast} day${daysSinceLast === 1 ? '' : 's'} since last claimed claim ${lastDosLabel} — need ≥${minGapDays} days before Caspio / SDS push`
+      );
+    }
+    const minDos = addDays(last, minGapDays);
+    if (dos.getTime() < minDos.getTime()) {
+      blockers.push(
+        `Date_of_Service must be ≥${minGapDays} days after last claimed claim ${lastDosLabel} (earliest ${formatUsDate(minDos)})`
+      );
+    }
+  }
+
+  const monthKey = monthKeyFromDate(dos);
   if (occupied && occupied.has(monthKey)) {
     blockers.push(
       `Month ${monthKey} already has a Caspio claim — only one claim per calendar month is allowed`
     );
   }
 
-  const end =
-    opts.authEnd instanceof Date ? startOfToday(opts.authEnd) : parseDateOnly(opts.authEnd);
   if (end && dos.getTime() > end.getTime()) {
     blockers.push(`Date_of_Service falls after Auth_End ${formatUsDate(end)}`);
   }
@@ -180,12 +217,13 @@ export function validateConnectionsClaimDateOfService(opts: {
     );
   }
 
-  return blockers;
+  return { blockers, shortGapAuthEndException };
 }
 
 /**
  * PMPM DOS for a claimable month:
  * - prefer the 1st of the month (clamped into auth start)
+ * - never earlier than last claimed claim Date_of_Service + 30 days
  * - month must not already have a claim
  * - must still be on/before Auth_End when Auth_End exists
  * - must be on/before today (future DOS blocks Caspio / SDS push)
@@ -195,11 +233,24 @@ export function dateOfServiceForClaimMonth(
   authStart?: string | Date | null,
   authEnd?: string | Date | null,
   lastDateOfService?: string | Date | null,
-  occupiedMonthKeys?: string[] | Set<string> | null
-): { date: Date | null; blockers: string[]; adjustedForLastDos: boolean; lastDosLabel: string } {
+  occupiedMonthKeys?: string[] | Set<string> | null,
+  minGapDays = T2038_MIN_DAYS_AFTER_LAST_DOS
+): {
+  date: Date | null;
+  blockers: string[];
+  adjustedForLastDos: boolean;
+  lastDosLabel: string;
+  shortGapAuthEndException: AuthEndShortGapFlag | null;
+} {
   const match = String(monthKey || '').trim().match(/^(\d{4})-(\d{2})$/);
   if (!match) {
-    return { date: null, blockers: ['Invalid month key'], adjustedForLastDos: false, lastDosLabel: '' };
+    return {
+      date: null,
+      blockers: ['Invalid month key'],
+      adjustedForLastDos: false,
+      lastDosLabel: '',
+      shortGapAuthEndException: null,
+    };
   }
   const start = authStart instanceof Date ? authStart : parseDateOnly(authStart);
   const end = authEnd instanceof Date ? authEnd : parseDateOnly(authEnd);
@@ -211,19 +262,46 @@ export function dateOfServiceForClaimMonth(
     dos = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   }
 
-  const timingBlockers = validateConnectionsClaimDateOfService({
+  let adjustedForLastDos = false;
+  if (last) {
+    const minDos = addDays(last, Math.max(1, minGapDays));
+    if (dos.getTime() < minDos.getTime()) {
+      // Prefer shifting forward; if that would pass Auth_End, keep the in-auth DOS and flag short gap.
+      const shortGapKeep =
+        end &&
+        minDos.getTime() > end.getTime() &&
+        dos.getTime() <= end.getTime() &&
+        evaluateAuthEndShortGapException({
+          dateOfService: dos,
+          lastClaimedDos: last,
+          authEnd: end,
+          occupiedMonthKeys,
+          minGapDays,
+        });
+      if (shortGapKeep) {
+        // keep dos as preferred in-auth day
+      } else {
+        dos = minDos;
+        adjustedForLastDos = true;
+      }
+    }
+  }
+
+  const timing = validateConnectionsClaimDateOfService({
     dateOfService: dos,
     lastDateOfService: last,
     occupiedMonthKeys: occupiedMonthKeys ?? null,
     authEnd: end,
+    minGapDays,
   });
 
   // Keep suggested DOS visible even when blocked (e.g. future 12/30) so staff know when it opens.
   return {
     date: dos,
-    blockers: timingBlockers,
-    adjustedForLastDos: false,
+    blockers: timing.blockers,
+    adjustedForLastDos,
     lastDosLabel,
+    shortGapAuthEndException: timing.shortGapAuthEndException,
   };
 }
 
@@ -522,7 +600,16 @@ export function buildConnectionsT2038ClaimPreview(opts: {
   const displayFields: ConnectionsT2038ClaimPreview['displayFields'] = fieldOrder.map((label) => {
     const rawValue = caspioBody[label];
     let value = rawValue === undefined || rawValue === null ? '' : String(rawValue);
-    if (label === 'Date_of_Service' && value && dosResult.lastDosLabel) {
+    if (label === 'Date_of_Service' && value && dosResult.shortGapAuthEndException) {
+      value = `${value} (auth-end short gap · ${dosResult.shortGapAuthEndException.daysAfterLast}d after last claimed ${dosResult.shortGapAuthEndException.lastClaimedDos})`;
+    } else if (
+      label === 'Date_of_Service' &&
+      value &&
+      dosResult.adjustedForLastDos &&
+      dosResult.lastDosLabel
+    ) {
+      value = `${value} (≥${T2038_MIN_DAYS_AFTER_LAST_DOS}d after last claimed ${dosResult.lastDosLabel})`;
+    } else if (label === 'Date_of_Service' && value && dosResult.lastDosLabel) {
       value = `${value} (last claimed ${dosResult.lastDosLabel})`;
     }
     return { label, value, source: 'claim' };
@@ -537,6 +624,7 @@ export function buildConnectionsT2038ClaimPreview(opts: {
     dateOfServiceIso,
     lastDateOfService: dosResult.lastDosLabel,
     dosAdjustedForLastClaim: dosResult.adjustedForLastDos,
+    shortGapAuthEndException: dosResult.shortGapAuthEndException,
     memberName: [clientLast, clientFirst].filter(Boolean).join(', ') || clientId2 || 'Member',
     blockers,
     displayFields,

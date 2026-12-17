@@ -47,7 +47,7 @@ export function KaiserSdsEdiFileLogCard({
   getToken: () => Promise<string>;
   refreshToken?: number;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [runs, setRuns] = useState<KaiserSdsEdiFileLogEntry[]>([]);
@@ -113,8 +113,8 @@ export function KaiserSdsEdiFileLogCard({
           <div>
             <CardTitle>Generated SDS 837P files</CardTitle>
             <CardDescription>
-              Every Kaiser batch file built on Claim Audit or the SDS claims page is stored here so
-              staff can re-download the same `.edi` after an SDS upload.
+              Collapsed by default. Expand to re-download Kaiser batch `.edi` files built on Claim
+              Audit or the SDS claims page after an SDS upload.
             </CardDescription>
           </div>
           <ChevronDown

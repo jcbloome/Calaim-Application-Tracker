@@ -440,7 +440,7 @@ export function ClaimableClaimSubmitModal({
         <DialogHeader className="sticky top-0 z-20 border-b bg-background px-4 py-3 pr-10">
           <DialogTitle className="text-base">Claim preview → Caspio</DialogTitle>
           <DialogDescription className="text-xs">
-            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · one claim per calendar month
+            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · ≥30 days after last claimed DOS (auth-end short gap allowed) · one per calendar month
           </DialogDescription>
         </DialogHeader>
 

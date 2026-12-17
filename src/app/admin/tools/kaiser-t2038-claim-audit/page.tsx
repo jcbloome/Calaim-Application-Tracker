@@ -1719,7 +1719,7 @@ export default function KaiserT2038ClaimAuditPage() {
             toast({
               title: 'No SDS rows for this selection',
               description:
-                'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, one claim per calendar month). Members with no Caspio rows need Preview & push first.',
+                'No blank Claim_Status claims in inventory under current DOS rules (last 3 months, ≤ today, ≥30 days after last claimed DOS, one claim per calendar month). Members with no Caspio rows need Preview & push first.',
             });
           } else if (!matched.length && resubmitMatched.length) {
             toast({
@@ -2359,8 +2359,9 @@ export default function KaiserT2038ClaimAuditPage() {
                 onClick={() =>
                   selectAuditCard({
                     coverage: 'unsubmitted',
+                    status: 'Authorized',
                     openQueue: 'unsubmitted',
-                    scrollTo: 'queues',
+                    scrollTo: 'members',
                   })
                 }
               >
@@ -2385,10 +2386,10 @@ export default function KaiserT2038ClaimAuditPage() {
                 className="rounded border border-violet-200 bg-violet-50/40 px-3 py-2 text-left transition hover:bg-violet-100/60"
                 onClick={() =>
                   selectAuditCard({
-                    coverage: 'all',
+                    coverage: 'unsubmitted',
                     status: 'H2022',
                     openQueue: 'h2022',
-                    scrollTo: 'queues',
+                    scrollTo: 'members',
                   })
                 }
               >
@@ -2410,8 +2411,9 @@ export default function KaiserT2038ClaimAuditPage() {
                 onClick={() =>
                   selectAuditCard({
                     coverage: 'no_work',
+                    status: 'Authorized',
                     openQueue: 'noWork',
-                    scrollTo: 'queues',
+                    scrollTo: 'members',
                   })
                 }
               >
@@ -2430,8 +2432,9 @@ export default function KaiserT2038ClaimAuditPage() {
                 onClick={() =>
                   selectAuditCard({
                     coverage: 'claimable',
+                    status: 'Authorized',
                     openQueue: 'claimable',
-                    scrollTo: 'queues',
+                    scrollTo: 'members',
                   })
                 }
               >
@@ -2701,6 +2704,11 @@ export default function KaiserT2038ClaimAuditPage() {
                                 override
                               </Badge>
                             ) : null}
+                            {entry.shortGapAuthEndException ? (
+                              <Badge variant="outline" className="ml-1.5 border-sky-300 bg-sky-50 text-sky-950">
+                                auth-end short gap
+                              </Badge>
+                            ) : null}
                           </div>
                           <div className="text-muted-foreground">
                             {[
@@ -2717,6 +2725,9 @@ export default function KaiserT2038ClaimAuditPage() {
                           </div>
                           {entry.repushOverrideReason ? (
                             <div className="text-amber-900">Override: {entry.repushOverrideReason}</div>
+                          ) : null}
+                          {entry.shortGapAuthEndReason ? (
+                            <div className="text-sky-900">{entry.shortGapAuthEndReason}</div>
                           ) : null}
                         </div>
                       </li>
@@ -3110,7 +3121,7 @@ export default function KaiserT2038ClaimAuditPage() {
                   <span className="truncate text-xs text-muted-foreground">
                     {queueSummary.unsubmittedClaimTotal} Caspio row
                     {queueSummary.unsubmittedClaimTotal === 1 ? '' : 's'} · blank Claim_Status · last 3
-                    mo · DOS ≤ today · one claim per calendar month · SDS only
+                    mo · DOS ≤ today · ≥30d (or auth-end short gap) · one per month · SDS only
                   </span>
                 </button>
                 <Button
@@ -3153,8 +3164,8 @@ export default function KaiserT2038ClaimAuditPage() {
                 <div className="max-h-72 space-y-0.5 overflow-y-auto border-t bg-amber-50/30 px-2 py-1.5 text-xs">
                   {queueSummary.unsubmittedMembers.length === 0 ? (
                     <p className="px-1 py-2 text-muted-foreground">
-                      No blank Claim_Status rows claimable now (last 3 months, DOS ≤ today, one claim per
-                      calendar month).
+                      No blank Claim_Status rows claimable now (last 3 months, DOS ≤ today, ≥30 days
+                      after last claimed DOS, one per month).
                     </p>
                   ) : (
                     queueSummary.unsubmittedMembers.map((member) => (

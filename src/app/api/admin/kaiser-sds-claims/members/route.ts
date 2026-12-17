@@ -71,13 +71,6 @@ export async function GET(request: NextRequest) {
 
   try {
     const forceRefresh = String(request.nextUrl.searchParams.get('refresh') || '').trim() === 'true';
-    const serviceDate = String(request.nextUrl.searchParams.get('serviceDate') || '').trim();
-    const serviceMonthKey = (() => {
-      const match = serviceDate.match(/^(\d{4})-(\d{2})/);
-      if (match) return `${match[1]}-${match[2]}`;
-      const now = new Date();
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    })();
     let warningDays = DEFAULT_T2038_CLAIM_SETTINGS.warningDays;
     try {
       const { adminDb } = await import('@/firebase-admin');
@@ -109,9 +102,7 @@ export async function GET(request: NextRequest) {
 
     const rows = attachLastT2038Claims(
       kaiserRows,
-      indexLastT2038Claims(claims),
-      undefined,
-      serviceMonthKey
+      indexLastT2038Claims(claims)
     ) as KaiserSdsClaimRow[];
     const summary = summarizeT2038Rows(filterKaiserAuthorizedRows(rows));
 
