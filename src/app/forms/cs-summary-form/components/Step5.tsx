@@ -351,11 +351,11 @@ export default function Step5({
                         {...field}
                         value={field.value ?? ''}
                         rows={4}
-                        placeholder="Add diversion reason and notes for Caspio push."
+                        placeholder="Describe why the member is at risk of skilled nursing facility (SNF) admission."
                       />
                     </FormControl>
                     <FormDescription>
-                      These SNF Diversion notes are included when pushing this application to Caspio.
+                      Please describe why the member is at risk of SNF admission and any related notes. Our staff will review them.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
