@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { internalServiceAuthHeaders } from '@/lib/admin-api-auth';
 import { adminDb } from '@/firebase-admin';
 import { POST as runMembersCacheSync } from '@/app/api/caspio/members-cache/sync/route';
 import { GET as runMemberNotesRoute } from '@/app/api/member-notes/route';
@@ -54,7 +55,7 @@ async function runMemberNotesSync(request: NextRequest, clientId2: string): Prom
         `/api/member-notes?clientId2=${encodeURIComponent(clientId2)}&forceSync=false&skipSync=false&repairIfEmpty=true`,
         request.url
       ),
-      { method: 'GET' }
+      { method: 'GET', headers: internalServiceAuthHeaders() }
     )
   );
   const res = await runMemberNotesRoute(notesReq);

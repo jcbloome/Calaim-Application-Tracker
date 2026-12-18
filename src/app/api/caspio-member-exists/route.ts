@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSignedInApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
 
 export async function GET(request: NextRequest) {
+  const apiAuth = await requireSignedInApiAuth(request);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const rawMrn = searchParams.get('mrn') || '';

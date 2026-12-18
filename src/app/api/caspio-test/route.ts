@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioServerConfig } from '@/lib/caspio-server-auth';
 
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireSuperAdmin: true, requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     console.log('Testing Caspio connection...');
     

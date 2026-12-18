@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioServerAccessToken, getCaspioServerConfig } from '@/lib/caspio-server-auth';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -346,6 +347,10 @@ const fetchMemberByWhere = async (baseUrl: string, token: string, whereClause: s
 type PreviewStatus = 'missing' | 'fill_empty' | 'overwrite' | 'unchanged';
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json().catch(() => ({} as any));
     const applicationData = (body?.applicationData || {}) as Record<string, unknown>;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isHardcodedAdminEmail } from '@/lib/admin-emails';
-import { requireAdminApiAuthFromIdToken } from '@/lib/admin-api-auth';
+import { requireAdminApiAuthFromIdToken, internalServiceAuthHeaders } from '@/lib/admin-api-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -164,7 +164,11 @@ async function getMemberMeta(origin: string, member: any, staffName: string) {
     metaOnly: 'true',
     assignedStaff: staffName,
   });
-  const res = await fetch(`${origin}/api/member-notes?${query.toString()}`, { method: 'GET', cache: 'no-store' });
+  const res = await fetch(`${origin}/api/member-notes?${query.toString()}`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: internalServiceAuthHeaders(),
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.success) {
     return {
@@ -196,7 +200,11 @@ export async function POST(req: NextRequest) {
     }
 
     const origin = req.nextUrl.origin;
-    const membersRes = await fetch(`${origin}/api/kaiser-members`, { method: 'GET', cache: 'no-store' });
+    const membersRes = await fetch(`${origin}/api/kaiser-members`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: internalServiceAuthHeaders(),
+    });
     const membersData = await membersRes.json().catch(() => ({}));
     if (!membersRes.ok || !membersData?.success) {
       return NextResponse.json({ success: false, error: 'Failed to load Kaiser members from cache.' }, { status: 502 });

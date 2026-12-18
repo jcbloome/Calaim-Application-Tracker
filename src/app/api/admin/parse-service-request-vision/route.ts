@@ -6,6 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { buildSingleAuthPdfDetailsNotes } from '@/lib/ils-admin-notes';
 import { findCountyByCity } from '@/lib/california-cities';
@@ -147,6 +148,10 @@ const splitAddressBlock = (raw: string) => {
 };
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     if (!apiKey) {
       return NextResponse.json(

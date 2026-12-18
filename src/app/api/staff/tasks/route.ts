@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth, internalServiceAuthHeaders } from '@/lib/admin-api-auth';
 import { adminDb } from '@/firebase-admin';
 import { normalizePriorityLabel } from '@/lib/notification-utils';
 import { FieldPath } from 'firebase-admin/firestore';
@@ -12,6 +13,10 @@ const ISP_SUBMITTED_STATUS = 'isp submitted';
 const SUSPEND_WEBHOOK_NOTE_TASKS = true;
 
 export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
@@ -183,7 +188,9 @@ export async function GET(request: NextRequest) {
       try {
         const shouldIncludeKaiserTasks = true; // (separate from upload prefs)
         const kaiserResponse = shouldIncludeKaiserTasks
-          ? await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/kaiser-members`)
+          ? await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/api/kaiser-members`, {
+              headers: internalServiceAuthHeaders(),
+            })
           : null;
 
         if (kaiserResponse && !kaiserResponse.ok) {
@@ -1226,6 +1233,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json();
     const { userId, taskData } = body;

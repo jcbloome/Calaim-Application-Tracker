@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import '@/ai/firebase';
 import * as admin from 'firebase-admin';
 import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
@@ -75,6 +76,10 @@ async function updateNotesWithSamePayload(args: {
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const updatesRaw = Array.isArray(body?.updates) ? body.updates : null;

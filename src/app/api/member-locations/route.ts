@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { fetchAllCalAIMMembers, getCaspioCredentialsFromEnv } from '@/lib/caspio-api-utils';
 import { logger, maskName } from '@/lib/logger';
 
@@ -37,6 +38,10 @@ interface CalAIMMember {
 }
 
 export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const debugMode = request.nextUrl.searchParams.get('debug') === '1';
     const forceRefresh = request.nextUrl.searchParams.get('refresh') === '1';

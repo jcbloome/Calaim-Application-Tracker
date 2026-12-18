@@ -7,6 +7,7 @@ import { resolveAppPathUrl } from '@/lib/app-urls';
 import { collectPrimaryContactCcEmails } from '@/lib/portal-access';
 import { buildMemberActionLogEntry, MEMBER_ACTION_KEYS } from '@/lib/member-action-log';
 import { isApplicationRemindersOnHold } from '@/lib/application-reminders-hold';
+import { requireAdminApiAuth, requireSignedInApiAuth } from '@/lib/admin-api-auth';
 
 let adminDb: any;
 try {
@@ -175,7 +176,14 @@ const isAdminDevelopingAsUser = (appData: any): boolean => {
   return !Boolean(appData?.linkedToFamilyAt) && !Boolean(appData?.linkedToFamilyEmail);
 };
 
+const FAMILY_SELF_SERVE_STATUS = 'CS Summary Submitted - Processing';
+
 export async function POST(request: NextRequest) {
+  const caller = await requireSignedInApiAuth(request);
+  if (!caller.ok) {
+    return NextResponse.json({ success: false, error: caller.error }, { status: caller.status });
+  }
+  const staffAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
   try {
     const {
       applicationId,
@@ -195,6 +203,19 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Application ID and status value are required' },
         { status: 400 }
       );
+    }
+    // Families may only trigger the automatic "submitted" confirmation for their own application.
+    if (!staffAuth.ok) {
+      const ownApplication = Boolean(userId) && userId === caller.uid && !String(applicationId).startsWith('admin_app_');
+      const selfServeRequest =
+        String(statusValue).trim() === FAMILY_SELF_SERVE_STATUS &&
+        String(trigger || 'auto').toLowerCase() !== 'manual' &&
+        !overrideEmail &&
+        !previewOnly &&
+        !testOnly;
+      if (!ownApplication || !selfServeRequest) {
+        return NextResponse.json({ success: false, error: 'Admin privileges required' }, { status: 403 });
+      }
     }
     if (!adminDb) {
       return NextResponse.json({ success: false, error: 'Firebase Admin not configured' }, { status: 500 });

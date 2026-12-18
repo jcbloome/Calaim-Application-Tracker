@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSignedInApiAuth } from '@/lib/admin-api-auth';
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireSignedInApiAuth(request);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { userId, limit = 50, includeRead = false } = await request.json();
 

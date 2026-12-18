@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { requireAdminApiAuth, internalServiceAuthHeaders } from '@/lib/admin-api-auth';
 
 export async function GET(request: NextRequest) {
   const authz = await requireAdminApiAuth(request, { requireTwoFactor: false });
@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceAuthHeaders(),
       },
     });
 

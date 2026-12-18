@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isInternalServiceRequest, requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
 import { findCountyByCityAndZip } from '@/lib/california-cities';
 
@@ -342,6 +343,12 @@ const appendDraftKaiserMembers = async (adminDb: any, baseMembers: any[]) => {
 };
 
 export async function GET(request: NextRequest) {
+  const apiAuth = isInternalServiceRequest(request)
+    ? ({ ok: true } as const)
+    : await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const requestedClientId2 = String(request.nextUrl.searchParams.get('clientId2') || '').trim();
     const preferCaspio = request.nextUrl.searchParams.get('refresh') === '1' || request.nextUrl.searchParams.get('source') === 'caspio';

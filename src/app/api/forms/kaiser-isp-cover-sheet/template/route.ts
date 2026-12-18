@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 import {
   PDFBool,
   PDFDocument,
@@ -611,6 +612,10 @@ function wrapAddressToTwoLines(value: string): string {
 }
 
 export async function GET(req: NextRequest) {
+  const apiAuth = await requireStaffOrSocialWorkerApiAuth(req);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   const download = clean(req.nextUrl.searchParams.get('download')) === '1';
   const downloadVerified = clean(req.nextUrl.searchParams.get('verified')) === '1';
   const downloadLogId = clean(req.nextUrl.searchParams.get('downloadLogId'));

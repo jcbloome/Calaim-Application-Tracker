@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isHardcodedAdminEmail } from '@/lib/admin-emails';
-import { requireAdminApiAuthFromIdToken } from '@/lib/admin-api-auth';
+import { requireAdminApiAuthFromIdToken, internalServiceAuthHeaders } from '@/lib/admin-api-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -140,7 +140,7 @@ async function refreshMemberNotesFromCaspio(params: {
       });
       const syncUrl = `${params.origin}/api/member-notes?${query.toString()}`;
       try {
-        const response = await fetch(syncUrl, { method: 'GET', cache: 'no-store' });
+        const response = await fetch(syncUrl, { method: 'GET', cache: 'no-store', headers: internalServiceAuthHeaders() });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data?.success) {
           failedClientIds.push(clientId2);

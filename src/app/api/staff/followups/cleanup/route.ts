@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import '@/ai/firebase';
 import * as admin from 'firebase-admin';
 import { getCaspioCredentialsFromEnv, getCaspioToken, fetchCaspioRecords } from '@/lib/caspio-api-utils';
@@ -10,6 +11,10 @@ const clean = (v: unknown, max = 240) => String(v ?? '').trim().slice(0, max);
 const escapeQuotes = (value: string) => value.replace(/'/g, "''");
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const userId = clean(body?.userId);

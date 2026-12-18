@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioServerAccessToken, getCaspioServerConfig } from '@/lib/caspio-server-auth';
 import { identityTokenLookupKeys } from '@/lib/member-identity';
 
@@ -104,6 +105,10 @@ async function searchMember(
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const applicationData = (body.applicationData || body.application || body) as Record<string, unknown>;

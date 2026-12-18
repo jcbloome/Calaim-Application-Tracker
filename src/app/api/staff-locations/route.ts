@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
 import { trackCaspioCall } from '@/lib/caspio-usage-tracker';
 
@@ -14,7 +15,11 @@ interface StaffMember {
   status: 'Active' | 'Inactive';
 }
 
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     console.log('🏥 Fetching staff locations from Caspio...');
     

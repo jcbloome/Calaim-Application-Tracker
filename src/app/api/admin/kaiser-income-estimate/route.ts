@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { fetchAllCalAIMMembers, getCaspioCredentialsFromEnv } from '@/lib/caspio-api-utils';
 
 export const runtime = 'nodejs';
@@ -100,6 +101,10 @@ async function loadFromLiveCaspio(plan: CensusPlan) {
  * ?fallback=cache allows cache if live Caspio auth/pull fails.
  */
 export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireSuperAdmin: true, requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   const plan: CensusPlan =
     String(request.nextUrl.searchParams.get('plan') || '').trim().toLowerCase() === 'healthnet'
       ? 'healthnet'

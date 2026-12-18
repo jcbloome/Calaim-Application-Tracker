@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 import { Resend } from 'resend';
 import admin, { adminDb, getAdminBucket } from '@/firebase-admin';
 import { attachGeneratedFormToApplication } from '@/lib/attach-generated-form-to-application';
@@ -205,6 +206,10 @@ async function resolveApplicationDoc(params: {
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireStaffOrSocialWorkerApiAuth(request);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   const baseCcRecipients = getKaiserReferralCcRecipients();
   let failureLogTo: string | string[] = 'unknown';
   let failureLogCc = baseCcRecipients;

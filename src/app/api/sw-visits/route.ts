@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 import { 
   sendFlaggedVisitNotification,
   generateFlagReasons,
@@ -353,6 +354,10 @@ const diffDays = (fromDay: string, toDay: string): number => {
 
 // GET: Fetch SW's assigned members by RCFE
 export async function GET(req: NextRequest) {
+  const apiAuth = await requireStaffOrSocialWorkerApiAuth(req);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { searchParams } = new URL(req.url);
     const socialWorkerId = searchParams.get('socialWorkerId');
@@ -873,6 +878,10 @@ export async function GET(req: NextRequest) {
 
 // POST: Submit visit questionnaire
 export async function POST(req: NextRequest) {
+  const apiAuth = await requireStaffOrSocialWorkerApiAuth(req);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const visitData: VisitSubmission = await req.json();
     

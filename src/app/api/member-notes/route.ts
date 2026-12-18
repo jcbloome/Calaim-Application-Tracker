@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isInternalServiceRequest, requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
 import { adminDb as firebaseAdminDb } from '@/firebase-admin';
 import { Timestamp as FirestoreTimestamp, FieldValue as FirestoreFieldValue } from 'firebase-admin/firestore';
@@ -1084,6 +1085,12 @@ function normalizeNoteStatus(status: any): MemberNote['status'] {
 }
 
 export async function GET(request: NextRequest) {
+  const apiAuth = isInternalServiceRequest(request)
+    ? ({ ok: true } as const)
+    : await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const clientId2 = searchParams.get('clientId2');
@@ -1289,6 +1296,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   void request;
   return NextResponse.json(
     {
@@ -1631,6 +1642,10 @@ async function logSystemNoteAction(payload: {
 }
 
 export async function PUT(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = (await request.json().catch(() => ({}))) as any;
     const action = String(body?.action || '').trim().toLowerCase();
@@ -1797,6 +1812,10 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   void request;
   return NextResponse.json(
     {

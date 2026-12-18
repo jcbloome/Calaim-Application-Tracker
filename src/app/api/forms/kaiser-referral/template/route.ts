@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import path from 'path';
 import { adminDb, getAdminBucket } from '@/firebase-admin';
@@ -260,6 +261,10 @@ function isMultiWidgetChoiceField(field: unknown): field is MultiWidgetChoiceFie
 }
 
 export async function GET(req: NextRequest) {
+  const apiAuth = await requireStaffOrSocialWorkerApiAuth(req);
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   const download = String(req.nextUrl.searchParams.get('download') || '') === '1';
   const templateResult = await loadTemplatePdfBuffer(req);
   if (!templateResult.ok) {

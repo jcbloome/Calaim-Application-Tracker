@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 // DO NOT MOVE THIS IMPORT. It must be early to initialize Firebase Admin.
 import '@/ai/firebase';
 import * as admin from 'firebase-admin';
@@ -159,6 +160,10 @@ async function saveNotesToFirestore(notes: ClientNote[], clientId2: string): Pro
 }
 
 export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const clientId2 = searchParams.get('clientId2');
@@ -597,6 +602,10 @@ function formatNotesResponse(notes: ClientNote[], _clientId2?: string): NextResp
 }
 
 export async function POST(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const noteData = await request.json();
     
@@ -767,6 +776,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json();
     const { noteId, clientId2, followUpStatus, followUpDate, followUpAssignment, actorName, actorEmail } = body || {};
@@ -850,6 +863,10 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     const body = await request.json();
     const { noteId, clientId2, actorName, actorEmail } = body || {};

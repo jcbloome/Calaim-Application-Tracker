@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { 
   fetchAllCalAIMMembers, 
   getCaspioCredentialsFromEnv,
   getCaspioToken,
 } from '@/lib/caspio-api-utils';
 
-export async function GET(_req: NextRequest) {
+export async function GET(request: NextRequest) {
+  const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false });
+  if (!apiAuth.ok) {
+    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+  }
   try {
     console.log('🚀 API ROUTE CALLED - Authorization Tracker ALL MEMBERS');
     console.log('🔍 Using MCO partitioning method for consistency and scalability...');

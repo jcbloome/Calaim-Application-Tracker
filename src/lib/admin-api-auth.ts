@@ -177,6 +177,23 @@ type SignedInApiAuthResult =
   | AdminApiAuthFailure
   | { ok: true; adminDb: any; uid: string; email: string; name: string; decodedClaims: any };
 
+/** Server-to-server calls (cron jobs, routes calling other routes) authenticate with `Bearer ${CRON_SECRET}`. */
+export function isInternalServiceRequest(request: NextRequest): boolean {
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  if (!secret) return false;
+  const provided = extractBearerToken(request);
+  if (provided.length !== secret.length) return false;
+  let diff = 0;
+  for (let i = 0; i < secret.length; i++) diff |= provided.charCodeAt(i) ^ secret.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Headers for server-side fetches to internal API routes guarded by `isInternalServiceRequest`. */
+export function internalServiceAuthHeaders(): Record<string, string> {
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  return secret ? { Authorization: `Bearer ${secret}` } : {};
+}
+
 /** Any signed-in Firebase user (members, families, social workers, staff). */
 export async function requireSignedInApiAuth(request: NextRequest): Promise<SignedInApiAuthResult> {
   const token = extractBearerToken(request);
@@ -202,4 +219,61 @@ export async function requireSignedInApiAuth(request: NextRequest): Promise<Sign
     name: String(decoded?.name || '').trim(),
     decodedClaims: decoded,
   };
+}
+
+type StaffOrSocialWorkerApiAuthResult =
+  | AdminApiAuthFailure
+  | {
+      ok: true;
+      adminDb: any;
+      uid: string;
+      email: string;
+      name: string;
+      decodedClaims: any;
+      isSocialWorker: boolean;
+    };
+
+/** Admin/tools staff, RN staff, or an active social worker (SW portal). Families are rejected. */
+export async function requireStaffOrSocialWorkerApiAuth(
+  request: NextRequest
+): Promise<StaffOrSocialWorkerApiAuthResult> {
+  const signedIn = await requireSignedInApiAuth(request);
+  if (!signedIn.ok) return signedIn;
+  const { adminDb, uid, email, decodedClaims } = signedIn;
+
+  if (Boolean(decodedClaims?.socialWorker)) return { ...signedIn, isSocialWorker: true };
+  if (Boolean(decodedClaims?.admin) || Boolean(decodedClaims?.superAdmin) || isHardcodedAdminEmail(email)) {
+    return { ...signedIn, isSocialWorker: false };
+  }
+
+  const [swByUid, adminRole, superRole, userSnap] = await Promise.all([
+    adminDb.collection('socialWorkers').doc(uid).get(),
+    adminDb.collection('roles_admin').doc(uid).get(),
+    adminDb.collection('roles_super_admin').doc(uid).get(),
+    adminDb.collection('users').doc(uid).get(),
+  ]);
+  if (swByUid.exists && swByUid.data()?.isActive) return { ...signedIn, isSocialWorker: true };
+  if (adminRole.exists || superRole.exists) return { ...signedIn, isSocialWorker: false };
+
+  const userData = userSnap.exists ? (userSnap.data() as Record<string, unknown>) : {};
+  if (
+    Boolean(userData?.isRnStaff) ||
+    Boolean(userData?.isStaff) ||
+    Boolean(userData?.canAccessAllTools) ||
+    Boolean(userData?.isIlsStaff)
+  ) {
+    return { ...signedIn, isSocialWorker: false };
+  }
+
+  if (email) {
+    const [adminByEmail, superByEmail, swByEmail] = await Promise.all([
+      adminDb.collection('roles_admin').doc(email).get(),
+      adminDb.collection('roles_super_admin').doc(email).get(),
+      adminDb.collection('socialWorkers').where('email', '==', email).limit(1).get(),
+    ]);
+    if (adminByEmail.exists || superByEmail.exists) return { ...signedIn, isSocialWorker: false };
+    if (!swByEmail.empty && swByEmail.docs[0].data()?.isActive) return { ...signedIn, isSocialWorker: true };
+  }
+
+  return { ok: false, status: 403, error: 'Staff, RN, or social worker access required' };
 }
