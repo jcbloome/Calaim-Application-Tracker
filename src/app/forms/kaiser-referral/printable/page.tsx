@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useUser } from '@/firebase/provider';
 import { appAlert } from '@/components/AppDialogHost';
 import { caregiverFromBestContact } from '@/lib/kaiser-referral-caregiver';
+import { downloadAuthedFile, fetchAuthedBlobUrl } from '@/lib/authed-file';
 
 const KAISER_NORTH_INTAKE_EMAIL = 'regmcdurns-kpnc@kp.org';
 const KAISER_SOUTH_INTAKE_EMAIL = 'RegCareCoordCaseMgmt@kp.org';
@@ -553,12 +554,19 @@ function KaiserReferralPrintableContent() {
       return;
     }
     setIsGeneratingPdf(true);
+    // Open the tab synchronously (popup blockers), then point it at the authenticated PDF blob.
+    const previewTab = window.open('', '_blank');
     try {
-      const absoluteUrl = `${window.location.origin}${buildTemplateUrl(false)}`;
-      openExternalPdfUrl(absoluteUrl);
+      const blobUrl = await fetchAuthedBlobUrl(buildTemplateUrl(false));
+      if (previewTab) {
+        previewTab.location.href = blobUrl;
+      } else {
+        openExternalPdfUrl(blobUrl);
+      }
       setHasReviewedPdfPreview(true);
       void logReferralGeneration('previewed');
     } catch (error) {
+      previewTab?.close();
       const message = error instanceof Error ? error.message : 'Failed to generate PDF.';
       await appAlert(message);
     } finally {
@@ -603,12 +611,11 @@ function KaiserReferralPrintableContent() {
     }
     setIsGeneratingPdf(true);
     try {
-      const link = document.createElement('a');
-      link.href = buildTemplateUrl(true);
-      link.download = '';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const memberLabel = String(printablePropsWithOverrides.memberName || '').trim();
+      await downloadAuthedFile(
+        buildTemplateUrl(true),
+        memberLabel ? `${memberLabel} - Kaiser Authorization Request.pdf` : 'Kaiser Authorization Request.pdf'
+      );
       void logReferralGeneration('downloaded');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to download PDF.';

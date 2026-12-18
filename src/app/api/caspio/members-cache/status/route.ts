@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { requireAdminApiAuth, requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  // Sync timestamps only (the SW portal roster shows "last Caspio sync"), so social workers / RN staff may read it too.
   const apiAuth = await requireAdminApiAuth(request, { requireTwoFactor: false, allowIlsPackagePortal: true });
   if (!apiAuth.ok) {
-    return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+    const staffAuth = apiAuth.status === 403 ? await requireStaffOrSocialWorkerApiAuth(request) : null;
+    if (!staffAuth?.ok) {
+      return NextResponse.json({ success: false, error: apiAuth.error }, { status: apiAuth.status });
+    }
   }
   try {
     const adminModule = await import('@/firebase-admin');

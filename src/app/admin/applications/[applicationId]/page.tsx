@@ -40,6 +40,7 @@ import {
   MessageSquareHeart,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { downloadAuthedFile } from '@/lib/authed-file';
 import { resolveKaiserRegion, isValidKaiserMrnForCaspioPush, stripMrnSeparators } from '@/lib/kaiser-region';
 import {
   resolveReferralAuthorizedCaregiver,
@@ -5867,20 +5868,18 @@ function ApplicationDetailPageContent() {
         const raw = String(entry.downloadURL || '').trim();
         const query = raw.includes('?') ? raw.split('?')[1] : '';
         const templateDownloadUrl = `/api/forms/kaiser-referral/template?${query}${query ? '&' : ''}download=1`;
-        const url = new URL(templateDownloadUrl, window.location.origin).toString();
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = buildDistinctMemberFileDownloadName(
-          {
-            ...entry,
-            documentName: entry.documentName || 'Kaiser Authorization Request Sheet',
-            fileName: entry.fileName || 'Kaiser Authorization Request Sheet.pdf',
-          },
-          memberFileEntries
+        // The template route requires the signed-in token, which a plain link can't send.
+        await downloadAuthedFile(
+          templateDownloadUrl,
+          buildDistinctMemberFileDownloadName(
+            {
+              ...entry,
+              documentName: entry.documentName || 'Kaiser Authorization Request Sheet',
+              fileName: entry.fileName || 'Kaiser Authorization Request Sheet.pdf',
+            },
+            memberFileEntries
+          )
         );
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
         return;
       }
       const isPrintableCsSummaryOnly =

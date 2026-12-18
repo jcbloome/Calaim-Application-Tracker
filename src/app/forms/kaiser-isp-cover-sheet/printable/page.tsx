@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth, useUser } from '@/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
+import { downloadAuthedFile, fetchAuthedBlobUrl } from '@/lib/authed-file';
 import { getKaiserRegionFromCounty } from '@/lib/kaiser-region';
 import {
   computeCoverSheetTotalCosts,
@@ -459,6 +460,40 @@ function KaiserIspCoverSheetPrintableContent() {
     return `/api/forms/kaiser-isp-cover-sheet/template${query ? `?${query}` : ''}`;
   }, [mergedParams, expectedTotalCosts.totalLabel, expectedTotalCosts.roomBoard, memberCounty]);
 
+  // The template route requires a Firebase ID token, which an <iframe src> cannot send:
+  // fetch the PDF with the token and show it from a blob URL.
+  const [previewBlobUrl, setPreviewBlobUrl] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  useEffect(() => {
+    if (!showFilledPreview || !prefilledPreviewUrl) return;
+    const controller = new AbortController();
+    let createdUrl = '';
+    setPreviewLoading(true);
+    setPreviewError('');
+    fetchAuthedBlobUrl(prefilledPreviewUrl, { signal: controller.signal })
+      .then((url) => {
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setPreviewBlobUrl(url);
+      })
+      .catch((error: any) => {
+        if (controller.signal.aborted) return;
+        setPreviewBlobUrl('');
+        setPreviewError(String(error?.message || 'Could not load the PDF preview.'));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPreviewLoading(false);
+      });
+    return () => {
+      controller.abort();
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [showFilledPreview, prefilledPreviewUrl]);
+
   const buildDownloadUrl = (downloadLogId: string) => {
     const params = new URLSearchParams(mergedParams);
     params.set('download', '1');
@@ -724,9 +759,10 @@ function KaiserIspCoverSheetPrintableContent() {
       const downloadUrl = buildDownloadUrl(loggedDownloadId);
       setLastLoggedDownloadId(loggedDownloadId);
       setLastDownloadName(downloadName ? `${downloadName}.pdf` : 'Kaiser cover sheet file');
-      setTimeout(() => {
-        window.location.href = downloadUrl;
-      }, 60);
+      await downloadAuthedFile(
+        downloadUrl,
+        `${downloadName || 'Kaiser cover sheet'}.pdf`
+      );
     } catch (error: any) {
       toast({
         title: 'Download blocked',
@@ -1383,12 +1419,23 @@ function KaiserIspCoverSheetPrintableContent() {
                 ? ' (member financial responsibility / room & board). Max KP expenses stay blank until Kaiser picks a tier in Acrobat.'
                 : '. Enter and verify Client Financial Responsibility above — otherwise the PDF Total stays $0.00.'}
             </div>
-            <iframe
-              key={prefilledPreviewUrl}
-              title="Kaiser ALFT filled preview"
-              src={`${prefilledPreviewUrl}#toolbar=0&navpanes=0&scrollbar=1`}
-              className="h-[900px] w-full rounded border"
-            />
+            {previewError ? (
+              <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                Could not load the PDF preview: {previewError}
+              </div>
+            ) : previewBlobUrl ? (
+              <iframe
+                key={previewBlobUrl}
+                title="Kaiser ALFT filled preview"
+                src={`${previewBlobUrl}#toolbar=0&navpanes=0&scrollbar=1`}
+                className="h-[900px] w-full rounded border"
+              />
+            ) : (
+              <div className="flex h-[200px] items-center justify-center gap-2 rounded border text-sm text-slate-600">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {previewLoading ? 'Generating preview…' : 'Preparing preview…'}
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : null}
