@@ -17,7 +17,7 @@
 
 ## Changes 2026-12-18
 
-- **Commit `(pending)` — API route access audit (52 routes without a recognized auth check):** 36 had **no access check at all** (e.g. `/api/kaiser-members` returned the Kaiser member cache, `/api/member-notes` notes, `/api/admin/caspio/push-cs-summary` wrote to Caspio — callable by anyone). Middleware only hides test/debug routes; it does not check sign-in for `/api/*`.
+- **Commit `3862b91d` — API route access audit (52 routes without a recognized auth check):** 36 had **no access check at all** (e.g. `/api/kaiser-members` returned the Kaiser member cache, `/api/member-notes` notes, `/api/admin/caspio/push-cs-summary` wrote to Caspio — callable by anyone). Middleware only hides test/debug routes; it does not check sign-in for `/api/*`.
   - **Client:** `src/lib/api-fetch-auth.ts` → `installApiFetchAuth()` (installed in `FirebaseClientProvider`, so public pages stay Firebase-free) wraps `window.fetch` and adds `Authorization: Bearer <Firebase ID token>` to **same-origin `/api/` requests that don't already send one**. External URLs never get the token. This is what lets the ~100 existing plain `fetch('/api/...')` call sites keep working.
   - **Server helpers (`src/lib/admin-api-auth.ts`):** `requireStaffOrSocialWorkerApiAuth` (admins, RN/staff/tools/ILS staff flags, active social workers by claim or `socialWorkers` doc; families rejected), `isInternalServiceRequest` / `internalServiceAuthHeaders` (server-to-server calls authenticate with `Bearer ${CRON_SECRET}`, same pattern as `caspio/members-cache/sync`). Test: `src/lib/admin-api-auth.test.ts`.
   - **Guards added** (each handler returns 401/403 before touching data):
