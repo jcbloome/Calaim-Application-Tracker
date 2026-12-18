@@ -28,7 +28,7 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-18
 
-- **MIF consolidator split, phase 1 (pure helpers out of the 6,100-line page) — commit pending (hash recorded in follow-up commit):**
+- **MIF consolidator split, phase 1 (pure helpers out of the 6,100-line page) — commit `995cf4bf`:**
   - New `src/app/admin/tools/ils-mif-consolidator/components/consolidator-helpers.ts` holds 12 state-free helpers moved **verbatim** (found with a TypeScript-compiler free-variable analysis; the move aborts if any helper touches component state): `memberKey, mifDateLabelForRow, forDisplay, enrichMasterRowsWithMifDates, sanitizeIlsMifDocId, collectPossibleDeclinedDocIds, isServiceDeliveryEligibleRow, declinedDocIdForRow, isCaspioTokenError, isFirebaseCredentialError, needsAuthorizeStatusPush, stubMasterRowFromDeclinedIdentity`. `page.tsx` 6,108 → 5,940 lines and imports them; they are no longer re-created on every render.
   - New `components/consolidator-helpers.test.ts` (picked up by `npm test`, now 18 files) covers doc-id sanitizing, declined-id collection, Service Delivery eligibility, Caspio/Firebase error classifiers, resend stub rows and MIF date enrichment. No behavior change.
   - **Next phases:** group the download handlers (`downloadMasterAsCsMif`, `downloadServiceDeliveryPdf*`, ~270 lines) into a hook with explicit parameters; then declined-members and Caspio-check groups. `saveMasterListAndRun` (500 lines) and `loadSavedMasterList` (430 lines) each touch 10–20 setters and need a state reducer/hook first.
