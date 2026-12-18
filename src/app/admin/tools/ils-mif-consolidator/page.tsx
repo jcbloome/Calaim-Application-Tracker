@@ -170,6 +170,19 @@ import { DeclineComposerDialog } from './components/DeclineComposerDialog';
 import { DeclinedMemberEmailDialog } from './components/DeclinedMemberEmailDialog';
 import { NorthernBatchEmailDialog } from './components/NorthernBatchEmailDialog';
 import { AuthDetailDialog } from './components/AuthDetailDialog';
+import {
+  memberKey,
+  mifDateLabelForRow,
+  forDisplay,
+  enrichMasterRowsWithMifDates,
+  collectPossibleDeclinedDocIds,
+  isServiceDeliveryEligibleRow,
+  declinedDocIdForRow,
+  isCaspioTokenError,
+  isFirebaseCredentialError,
+  needsAuthorizeStatusPush,
+  stubMasterRowFromDeclinedIdentity,
+} from './components/consolidator-helpers';
 
 /** Parse Firestore Timestamp / ISO / Date into an ISO string (avoids String(Timestamp) → "[object Object]"). */
 function firestoreValueToIso(value: unknown): string {
@@ -377,65 +390,7 @@ export default function IlsMifConsolidatorPage() {
     }, 80);
   };
 
-  const memberKey = (row: Pick<IlsMifMasterRow, 'memberMrn' | 'memberMediCalNum' | 'memberFirstName' | 'memberLastName'>) =>
-    buildIlsMifDedupeKey(row);
-
-  const mifDateLabelForRow = (
-    row: Pick<
-      IlsMifMasterRow,
-      | 'sourceFileName'
-      | 'mifDateKey'
-      | 'mifDateLabel'
-      | 'dateReceivedRequestForAuthorization'
-      | 'dateOfReferralAuthorizationDecision'
-      | 'mifOriginalColumns'
-    >
-  ) => resolveIlsMifMasterRowDateLabel(row).mifDateLabel;
-
-  /** Restore auth / Service Delivery fields from saved original MIF columns before display. */
-  const forDisplay = (row: IlsMifMasterRow): IlsMifMasterRow =>
-    withResolvedIlsMifMasterRowDate({
-      ...hydrateIlsMifRowFromOriginalColumns(row),
-      ...resolveIlsMifAuthorizationFields(row),
-    });
-
-  /** Prefer file-name / upload-history dates when a saved row lost mifDate* fields. */
-  const enrichMasterRowsWithMifDates = (
-    masterRows: IlsMifMasterRow[],
-    fileHints: Array<{ fileName?: string; mifDateKey?: string; mifDateLabel?: string }> = []
-  ): IlsMifMasterRow[] => {
-    const byFile = new Map<string, { mifDateKey: string; mifDateLabel: string }>();
-    fileHints.forEach((file) => {
-      const name = String(file.fileName || '').trim().toLowerCase();
-      if (!name) return;
-      const key =
-        String(file.mifDateKey || '').trim() || extractMifGeneratedDateKey(file.fileName || '');
-      const label =
-        String(file.mifDateLabel || '').trim() || formatMifGeneratedDateLabel(key) || key;
-      if (!key && !label) return;
-      byFile.set(name, { mifDateKey: key, mifDateLabel: label });
-    });
-    return masterRows.map((row) => {
-      const resolved = resolveIlsMifMasterRowDateLabel(row);
-      if (resolved.mifDateLabel) {
-        return withResolvedIlsMifMasterRowDate({
-          ...row,
-          mifDateKey: resolved.mifDateKey || row.mifDateKey,
-          mifDateLabel: resolved.mifDateLabel,
-        });
-      }
-      const fileName = String(row.sourceFileName || '').trim().toLowerCase();
-      const hint = fileName ? byFile.get(fileName) : undefined;
-      if (!hint) return withResolvedIlsMifMasterRowDate(row);
-      return withResolvedIlsMifMasterRowDate({
-        ...row,
-        mifDateKey: hint.mifDateKey || row.mifDateKey,
-        mifDateLabel: hint.mifDateLabel || row.mifDateLabel,
-      });
-    });
-  };
-
-  const patchMasterRowAuthFields = (
+          const patchMasterRowAuthFields = (
     rowId: string,
     patch: Partial<
       Pick<
@@ -457,45 +412,7 @@ export default function IlsMifConsolidatorPage() {
     );
   };
 
-  const sanitizeIlsMifDocId = (key: string) =>
-    String(key || '')
-      .replace(/[\/#?[\]]/g, '_')
-      .slice(0, 700);
-
-  const collectPossibleDeclinedDocIds = (input: {
-    id?: string;
-    dedupeKey?: string;
-    clientId2?: string;
-    memberMrn?: string;
-    memberMediCalNum?: string;
-    memberFirstName?: string;
-    memberLastName?: string;
-    memberDob?: string;
-  }) => {
-    const ids = new Set<string>();
-    const add = (value: unknown) => {
-      const raw = String(value || '').trim();
-      if (!raw) return;
-      ids.add(raw);
-      const sanitized = sanitizeIlsMifDocId(raw);
-      if (sanitized) ids.add(sanitized);
-    };
-    add(input.id);
-    add(input.dedupeKey);
-    add(
-      buildIlsMifDedupeKey({
-        clientId2: input.clientId2 || '',
-        memberMrn: input.memberMrn || '',
-        memberMediCalNum: input.memberMediCalNum || '',
-        memberFirstName: input.memberFirstName || '',
-        memberLastName: input.memberLastName || '',
-        memberDob: input.memberDob || '',
-      })
-    );
-    return Array.from(ids);
-  };
-
-  const writeIlsMifAudit = async (
+      const writeIlsMifAudit = async (
     action: IlsMifAuditAction,
     summary: string,
     extra?: Record<string, unknown>
@@ -865,10 +782,7 @@ export default function IlsMifConsolidatorPage() {
     [rows, selected]
   );
 
-  const isServiceDeliveryEligibleRow = (row: IlsMifMasterRow) =>
-    row.mergeStatus !== 'duplicate_in_batch' && row.mergeStatus !== 'incomplete';
-
-  const pendingAuthorizeCandidates = useMemo(
+    const pendingAuthorizeCandidates = useMemo(
     () =>
       rows.filter(
         (row) =>
@@ -1014,10 +928,7 @@ export default function IlsMifConsolidatorPage() {
     }
   };
 
-  const declinedDocIdForRow = (row: Pick<IlsMifMasterRow, 'rowId' | 'memberMrn' | 'memberMediCalNum' | 'memberFirstName' | 'memberLastName' | 'memberDob' | 'clientId2'>) =>
-    sanitizeIlsMifDocId(buildIlsMifDedupeKey(row)) || row.rowId;
-
-  const undeclineMembersByDocIds = async (
+    const undeclineMembersByDocIds = async (
     docIds: string[],
     options?: { clearSelected?: boolean; label?: string }
   ): Promise<boolean> => {
@@ -1683,24 +1594,7 @@ export default function IlsMifConsolidatorPage() {
     return masterRows;
   };
 
-  const isCaspioTokenError = (error: unknown) => {
-    const message = String((error as { message?: string })?.message || error || '').toLowerCase();
-    return (
-      message.includes('failed to get caspio token') ||
-      message.includes('invalid_client') ||
-      message.includes('/oauth/token')
-    );
-  };
-
-  const isFirebaseCredentialError = (error: unknown) => {
-    const message = String((error as { message?: string })?.message || error || '').toLowerCase();
-    return (
-      message.includes('could not load the default credentials') ||
-      message.includes('default firebase app does not exist')
-    );
-  };
-
-  const fetchKaiserMembersForConsolidator = async (
+      const fetchKaiserMembersForConsolidator = async (
     retryAction: string,
     options?: { clientId2?: string }
   ) => {
@@ -1904,11 +1798,7 @@ export default function IlsMifConsolidatorPage() {
     }
   };
 
-  /** Pending members that still need CalAIM_Status → Authorized (newer MIF end or auth already on file). */
-  const needsAuthorizeStatusPush = (row: IlsMifMasterRow) =>
-    ilsMifRowNeedsAuthorizedUpdate(row) || ilsMifRowPendingAuthAlreadyOnFile(row);
-
-  /** Newer MIF auth to push, and/or Pending that should become Authorized (even when dates already match). */
+    /** Newer MIF auth to push, and/or Pending that should become Authorized (even when dates already match). */
   const canPushAuthToCaspio = (row: IlsMifMasterRow) =>
     hasCheckedCaspio &&
     Boolean(row.caspioExists) &&
@@ -3630,66 +3520,7 @@ export default function IlsMifConsolidatorPage() {
     }
   };
 
-  const stubMasterRowFromDeclinedIdentity = (input: {
-    memberFirstName?: string;
-    memberLastName?: string;
-    memberMrn?: string;
-    memberCounty?: string;
-    memberMediCalNum?: string;
-    sourceFileName?: string;
-    rowId?: string;
-  }): IlsMifMasterRow => {
-    const memberFirstName = String(input.memberFirstName || '').trim();
-    const memberLastName = String(input.memberLastName || '').trim();
-    const memberMrn = String(input.memberMrn || '').trim();
-    const memberCounty = String(input.memberCounty || '').trim();
-    const rowId =
-      String(input.rowId || '').trim() ||
-      `resend_${memberMrn || `${memberLastName}_${memberFirstName}`}_${Date.now()}`;
-    return {
-      rowId,
-      sourceFileName: String(input.sourceFileName || 'resend'),
-      memberFirstName,
-      memberLastName,
-      memberMrn,
-      memberMediCalNum: String(input.memberMediCalNum || ''),
-      memberSex: '',
-      clientId2: '',
-      memberAddress: '',
-      memberCity: '',
-      memberZip: '',
-      memberState: '',
-      memberCounty,
-      memberDob: '',
-      memberPhone: '',
-      memberEmail: '',
-      contactPhone: '',
-      contactEmail: '',
-      referringOrganization: '',
-      emergencyContactName: '',
-      emergencyContactRelationship: '',
-      emergencyContactPhone: '',
-      emergencyContactEmail: '',
-      careManagerName: '',
-      careManagerPhone: '',
-      careManagerEmail: '',
-      authorizationNumberT2038: '',
-      authorizationStartT2038: '',
-      authorizationEndT2038: '',
-      dateReceivedRequestForAuthorization: '',
-      dateOfReferralAuthorizationDecision: '',
-      extraAdminNotes: '',
-      caspioExists: false,
-      caspioMatchLabel: '',
-      caspioMatchedClientId2: '',
-      caspioMatchedBy: '',
-      batchDuplicate: false,
-      mergeStatus: 'unique',
-      statusNote: '',
-    };
-  };
-
-  const refreshDeclinedCaspioStatus = async (options?: { silent?: boolean }) => {
+    const refreshDeclinedCaspioStatus = async (options?: { silent?: boolean }) => {
     if (!declinedMembers.length) {
       setDeclinedCaspioStatusById({});
       return;
