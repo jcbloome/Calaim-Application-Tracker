@@ -14,14 +14,18 @@ Site review (security, maintainability, dependencies, performance/UX) is done an
 4. **Firestore rules tests** (emulator) — family isolation + staff roles.
 5. **Shared-secret check on `caspio-note-webhook`** before un-suspending it (`SUSPEND_CASPIO_NOTE_WEBHOOKS` in the route).
 6. **Owner tasks:** restrict the Google Maps browser key to connectcalaim.com referrers; run `firebase login --reauth` (CLI creds expired).
-7. **Big projects:** split the large tool pages (MIF consolidator, ISP workflow, create application, claim audit); major upgrades (Firebase 13, Zod 4, Next 16) to clear 9 high npm advisories; replace ~3,700 `as any`.
+7. **Big projects:** major upgrades (Firebase 13, Zod 4, Next 16) to clear 9 high npm advisories; replace ~3,700 `as any`.
+   - **Page splits DONE (2026-12-18, all pushed; details in "Changes 2026-12-18" below):** MIF consolidator (6.1k → 2.2k lines), T2038 claim audit (4.6k → 2.5k), Create Application (5.5k → 0.9k), ISP Workflow (5.8k → 1.3k), ISP Tracker (4.3k → 1.6k), ALFT Tracker (4.3k → 1.2k), SW Visit Verification (3.5k → 2.0k). What remains in those pages is mostly JSX. Further reduction means extracting JSX into components (different kind of change). Other big pages if wanted: `staff-management` (3.1k), `pathway` (2.9k), `sw-claims`/others (run `scripts/refactor/outline-component.mjs`).
+   - **Reusable refactor scripts** in `scripts/refactor/` (run from repo root, need repo `node_modules/typescript`): `outline-component.mjs <page.tsx> [minLines]` (statement index map), `move-module.mjs <page> <helpersBaseName> <from> <to>` (move module-level types/helpers to a helpers file), `split-component.mjs <cfg.json>` (state hook + contiguous logic-block hooks; config: `component`, `stateHook`, `baseTypes`, `hooks[{hookName,file,objName,from,to}]`, optional `moves`, `stateHook.existing`), `prune-lint.ps1 -Dir <src/...>` (removes lint-flagged unused names). Then tsc → lint → tests → browser check → handoff entry → commit → push (approval card). Untracked scripts need the approval card too.
+8. **Removed 2026-12-18:** Health Net ERA parser (code, function, rules, docs). Owner: `firebase functions:delete parseEraPdfFromStorage --region us-central1 --project studio-2881432245-f1d94` (done), `era_parser_cache` Firestore collection deleted; **still to do:** `gcloud auth login` then `gsutil -m rm -r gs://studio-2881432245-f1d94.firebasestorage.app/era_parser_uploads`, and deploy `storage.rules`.
+9. **Spot-checks owed after the splits (need real data/login, writes or sends):** see each split's "Not exercised" list below (create skeleton + single-auth PDF parse; ISP invite + packet download; ALFT approve/resend; SW visit full flow as a social worker; MIF upload + Re-check Caspio; claim-audit refresh/submit).
 Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes to `main` need the approval card; verify builds with `NEXT_DIST_DIR=.next-verify`.
 
 ### Older priorities (2026-11-20)
 1. **Deploy** latest T2038 claim audit (Firestore snapshot on open + **Refresh from Caspio** / per-member refresh; Health Net skipped on MRN mismatch card).
 2. **Staff retest on production** (login required): Kaiser cover sheet download (Paula Davis) + See Files → CS Summary / Waivers.
 3. **Done (staff):** Caspio push mappings locked as **Draft3** (placement agency fields). Spot-check one CS Summary push.
-4. **Optional:** `cd functions && npm run build && npm run deploy` for ERA parser bucket hardening.
+4. (Obsolete — ERA parser was removed 2026-12-18.)
 5. Do **not** use SFTP To Go / AWS for this app — files are Firebase Storage; documented backups are Firestore → GCS.
 
 ---
