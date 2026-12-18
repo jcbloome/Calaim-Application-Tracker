@@ -233,7 +233,7 @@ export default function EligibilityCheckPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ ...data, website: honeypotRef.current?.value || '' }),
+        body: JSON.stringify({ ...data, hp_extra_notes: honeypotRef.current?.value || '' }),
       });
       
       const result = await response.json();
@@ -858,8 +858,8 @@ export default function EligibilityCheckPage() {
               </div>
 
               <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
-                <label htmlFor="website">Website</label>
-                <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" ref={honeypotRef} />
+                <label htmlFor="hp_extra_notes">Leave this field empty</label>
+                <input id="hp_extra_notes" name="hp_extra_notes" type="text" tabIndex={-1} autoComplete="off" ref={honeypotRef} />
               </div>
 
               {/* Submit Button */}

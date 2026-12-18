@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkRateLimit, getClientIp } from '@/lib/api-rate-limit';
+import { checkIpAndGlobalRateLimit } from '@/lib/api-rate-limit';
 
 type TranslateRequest = {
   texts?: unknown;
@@ -68,6 +68,7 @@ const MAX_TEXTS_PER_REQUEST = 100;
 const MAX_CHARS_PER_TEXT = 2000;
 const MAX_TOTAL_CHARS = 30000;
 const REQUESTS_PER_IP_PER_WINDOW = 120;
+const REQUESTS_GLOBAL_PER_WINDOW = 3000;
 const RATE_LIMIT_WINDOW_SECONDS = 10 * 60;
 
 export async function POST(request: NextRequest) {
@@ -100,10 +101,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Translation request is too large.' }, { status: 413 });
     }
 
-    const rateLimit = await checkRateLimit({
+    const rateLimit = await checkIpAndGlobalRateLimit({
+      request,
       bucket: 'translate',
-      identifier: getClientIp(request),
-      limit: REQUESTS_PER_IP_PER_WINDOW,
+      perIpLimit: REQUESTS_PER_IP_PER_WINDOW,
+      globalLimit: REQUESTS_GLOBAL_PER_WINDOW,
       windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
     });
     if (!rateLimit.ok) {

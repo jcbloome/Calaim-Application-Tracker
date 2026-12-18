@@ -8,6 +8,10 @@ export type RateLimitResult =
   | { ok: true; remaining: number }
   | { ok: false; retryAfterSeconds: number };
 
+/**
+ * First X-Forwarded-For hop. Callers can spoof it, so pair per-IP limits with a
+ * global cap (see checkIpAndGlobalRateLimit) whenever cost or spam matters.
+ */
 export function getClientIp(request: NextRequest | Request): string {
   const headers = request.headers;
   const forwarded = String(headers.get('x-forwarded-for') || '')
@@ -65,4 +69,17 @@ export async function checkRateLimit(params: {
     console.error(`[rate-limit] ${bucket} check failed, allowing request:`, error);
     return { ok: true, remaining: limit };
   }
+}
+
+export async function checkIpAndGlobalRateLimit(params: {
+  request: NextRequest | Request;
+  bucket: string;
+  perIpLimit: number;
+  globalLimit: number;
+  windowSeconds: number;
+}): Promise<RateLimitResult> {
+  const { request, bucket, perIpLimit, globalLimit, windowSeconds } = params;
+  const perIp = await checkRateLimit({ bucket, identifier: getClientIp(request), limit: perIpLimit, windowSeconds });
+  if (!perIp.ok) return perIp;
+  return checkRateLimit({ bucket: `${bucket}_global`, identifier: 'all', limit: globalLimit, windowSeconds });
 }

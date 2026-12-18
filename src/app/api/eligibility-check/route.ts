@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import * as admin from 'firebase-admin';
 import { sendEligibilityCheckConfirmationEmail } from '@/app/actions/send-email';
-import { checkRateLimit, getClientIp } from '@/lib/api-rate-limit';
+import { checkIpAndGlobalRateLimit } from '@/lib/api-rate-limit';
 
 type ReviewNotificationRecipient = {
   enabled?: boolean;
@@ -173,32 +173,19 @@ const eligibilityCheckSchema = z.object({
   path: ['communityAtRiskAdlDetails']
 });
 
-const SUBMISSIONS_PER_IP_PER_HOUR = 5;
+// Hospitals and agencies submit many checks from one shared network address.
+const SUBMISSIONS_PER_IP_PER_HOUR = 30;
+const SUBMISSIONS_GLOBAL_PER_HOUR = 300;
+// Non-semantic name so browser autofill never fills it for real users.
+const ELIGIBILITY_HONEYPOT_FIELD = 'hp_extra_notes';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
-    // Hidden "website" field is invisible to people; bots that fill it get a fake success.
-    if (String(body?.website || '').trim()) {
+    // Hidden honeypot field is invisible to people; bots that fill it get a fake success.
+    if (String(body?.[ELIGIBILITY_HONEYPOT_FIELD] || '').trim()) {
       return NextResponse.json({ success: true, checkId: 'received' });
-    }
-
-    const rateLimit = await checkRateLimit({
-      bucket: 'eligibility_check',
-      identifier: getClientIp(request),
-      limit: SUBMISSIONS_PER_IP_PER_HOUR,
-      windowSeconds: 60 * 60,
-    });
-    if (!rateLimit.ok) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Too many requests',
-          message: 'Too many eligibility checks were submitted from this network. Please try again later.',
-        },
-        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
-      );
     }
     
     // Validate the request data
@@ -246,6 +233,25 @@ export async function POST(request: NextRequest) {
       }
     }
     
+    // Only valid, in-area submissions count toward the limit so form typos never lock anyone out.
+    const rateLimit = await checkIpAndGlobalRateLimit({
+      request,
+      bucket: 'eligibility_check',
+      perIpLimit: SUBMISSIONS_PER_IP_PER_HOUR,
+      globalLimit: SUBMISSIONS_GLOBAL_PER_HOUR,
+      windowSeconds: 60 * 60,
+    });
+    if (!rateLimit.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Too many requests',
+          message: 'Too many eligibility checks were submitted recently. Please try again later or contact us.',
+        },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
+      );
+    }
+
     // Save to Firestore
     const firestore = admin.firestore();
     const docRef = await firestore.collection('eligibilityChecks').add({
