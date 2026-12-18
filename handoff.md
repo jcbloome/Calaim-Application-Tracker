@@ -1,12 +1,23 @@
 # Handoff — CalAIM Application Tracker
 
-**Date:** 2026-11-20  
+**Date:** 2026-12-18  
 **Branch:** `main`  
-**HEAD:** `96fde4e9` (H2022 RCFE lookup includes no RCFE_Name) (inactive CalAIM push, Monthly MIF RTF consolidator match, skeleton Caspio list)  
+**HEAD:** see `git log -1` (site-review work complete and pushed; newest entries are under "Changes 2026-12-18" / "2026-12-17" below)  
 **Dev server:** `npm run dev` → typically `http://localhost:3000`  
 **Deeper reference:** `ARCHITECTURE.md`, `RUNBOOK.md`, `PROJECT_LOG.md`
 
-### New-chat priority (2026-11-20)
+### New-chat priority (2026-12-18)
+Site review (security, maintainability, dependencies, performance/UX) is done and pushed, plus PHI-safe logger, API route lockdown (36 routes) and `email/send` fix. Next, in order:
+1. **Spot-check after deploy (no test accounts were available):** a social worker opens SW portal roster/queue; an ILS contact opens ILS report editor. "Admin privileges required" / "Staff, RN, or social worker access required" means a route guard needs loosening (see 2026-12-18 route-audit entry).
+2. **Error monitoring + alerts:** Google Cloud Error Reporting and/or Sentry; set `TEAMS_WEBHOOK_URL` GitHub secret (CI failure alerts currently go nowhere).
+3. **Turnstile CAPTCHA** on `/api/eligibility-check` (needs a Cloudflare site key).
+4. **Firestore rules tests** (emulator) — family isolation + staff roles.
+5. **Shared-secret check on `caspio-note-webhook`** before un-suspending it (`SUSPEND_CASPIO_NOTE_WEBHOOKS` in the route).
+6. **Owner tasks:** restrict the Google Maps browser key to connectcalaim.com referrers; run `firebase login --reauth` (CLI creds expired).
+7. **Big projects:** split the large tool pages (MIF consolidator, ISP workflow, create application, claim audit); major upgrades (Firebase 13, Zod 4, Next 16) to clear 9 high npm advisories; replace ~3,700 `as any`.
+Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes to `main` need the approval card; verify builds with `NEXT_DIST_DIR=.next-verify`.
+
+### Older priorities (2026-11-20)
 1. **Deploy** latest T2038 claim audit (Firestore snapshot on open + **Refresh from Caspio** / per-member refresh; Health Net skipped on MRN mismatch card).
 2. **Staff retest on production** (login required): Kaiser cover sheet download (Paula Davis) + See Files → CS Summary / Waivers.
 3. **Done (staff):** Caspio push mappings locked as **Draft3** (placement agency fields). Spot-check one CS Summary push.
