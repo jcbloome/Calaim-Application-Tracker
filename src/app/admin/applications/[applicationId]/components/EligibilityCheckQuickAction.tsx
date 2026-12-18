@@ -351,7 +351,6 @@ export function EligibilityCheckQuickAction({
                         normalHousingName: event.target.value,
                       }))
                     }
-                    placeholder="Optional — facility / setting name if known"
                     disabled={isSavingMcpNormalHousing}
                   />
                 </div>
@@ -366,7 +365,6 @@ export function EligibilityCheckQuickAction({
                         normalHousingStreet: event.target.value,
                       }))
                     }
-                    placeholder="Street address only"
                     disabled={isSavingMcpNormalHousing}
                   />
                 </div>
@@ -381,7 +379,6 @@ export function EligibilityCheckQuickAction({
                         normalHousingCity: event.target.value,
                       }))
                     }
-                    placeholder="City"
                     disabled={isSavingMcpNormalHousing}
                   />
                 </div>
@@ -397,7 +394,6 @@ export function EligibilityCheckQuickAction({
                           normalHousingState: event.target.value.toUpperCase(),
                         }))
                       }
-                      placeholder="CA"
                       maxLength={2}
                       disabled={isSavingMcpNormalHousing}
                     />
@@ -413,7 +409,6 @@ export function EligibilityCheckQuickAction({
                           normalHousingZip: event.target.value,
                         }))
                       }
-                      placeholder="ZIP"
                       disabled={isSavingMcpNormalHousing}
                     />
                   </div>
