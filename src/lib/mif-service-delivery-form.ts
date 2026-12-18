@@ -264,7 +264,14 @@ export async function buildMifServiceDeliveryPdf(params: {
   identity: MifServiceDeliveryIdentity;
   extraFileNames?: Array<string | undefined | null>;
 }): Promise<{ bytes: Uint8Array; displayFileName: string; mifDateLabel: string; mifDateSourceFile: string }> {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  let pdfLib: typeof import('pdf-lib');
+  try {
+    pdfLib = await import('pdf-lib');
+  } catch {
+    // Lazy chunk is gone after a deploy (or dev-server recompile) while this tab stayed open.
+    throw new Error('The app was updated since this page was opened. Refresh the page and try again.');
+  }
+  const { PDFDocument, StandardFonts, rgb } = pdfLib;
   const identity = params.identity || {};
   const memberFirstName = String(identity.memberFirstName || '').trim();
   const memberLastName = String(identity.memberLastName || '').trim();
