@@ -17,7 +17,7 @@ jobs:
     - name: 📦 Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '22'
         cache: 'npm'
         
     - name: 📋 Install Dependencies
@@ -31,6 +31,9 @@ jobs:
         npm run lint
         
     - name: 🏗️ Build Application
+      env:
+        # Default ~2 GB heap runs out compiling the large admin pages.
+        NODE_OPTIONS: --max-old-space-size=6144
       run: |
         echo "🏗️ Building Next.js application..."
         npm run build
@@ -38,6 +41,7 @@ jobs:
     - name: 🧪 Run Tests (if available)
       run: |
         echo "🧪 Running tests..."
+        npm test
         npm run test:smoke
         
     - name: ✅ Build Complete
