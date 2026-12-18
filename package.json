@@ -95,6 +95,8 @@
     "@react-email/components": {
       "react": "$react",
       "react-dom": "$react-dom"
-    }
+    },
+    "@grpc/grpc-js": "^1.14.7",
+    "postcss": "$postcss"
   }
 }
