@@ -825,12 +825,19 @@ export function useIspReviewActions({ state, derived, loaders, selection, prefil
         throw new Error(String(body?.error || 'Re-download failed'));
       }
       const blob = await res.blob();
+      // Archived name from the server: "ISP, <Member>, <MRN>, <MM-DD-YYYY h-mm AM/PM>".
+      const disposition = String(res.headers.get('Content-Disposition') || '');
+      const dispositionName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]?.trim() || '';
+      const archivedName = String(res.headers.get('X-Download-Name') || '').trim() || dispositionName.replace(/\.pdf$/i, '');
+      const fileName = `${archivedName || 'ISP'}.pdf`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'ALFT-ISP-Packet.pdf';
+      a.download = fileName;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Re-download failed', description: String(error?.message || error) });
     }
