@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { checkRateLimit, getClientIp } from '@/lib/api-rate-limit';
 
 type TranslateRequest = {
   texts?: unknown;
@@ -61,7 +62,15 @@ function unmaskProtectedTerms(value: string, tokens: Array<{ token: string; valu
   return tokens.reduce((result, tokenInfo) => result.replaceAll(tokenInfo.token, tokenInfo.value), value);
 }
 
-export async function POST(request: Request) {
+const SUPPORTED_LANGUAGES = new Set(['en', 'es']);
+// The portal LanguageProvider sends batches of at most 100 short UI strings.
+const MAX_TEXTS_PER_REQUEST = 100;
+const MAX_CHARS_PER_TEXT = 2000;
+const MAX_TOTAL_CHARS = 30000;
+const REQUESTS_PER_IP_PER_WINDOW = 120;
+const RATE_LIMIT_WINDOW_SECONDS = 10 * 60;
+
+export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as TranslateRequest;
     const texts = Array.isArray(body?.texts)
@@ -74,7 +83,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ translations: [] });
     }
 
-    if (target !== 'es' && target !== 'en') {
+    if (!SUPPORTED_LANGUAGES.has(target) || !SUPPORTED_LANGUAGES.has(source)) {
       return NextResponse.json({ error: 'Unsupported target language.' }, { status: 400 });
     }
 
@@ -82,11 +91,32 @@ export async function POST(request: Request) {
       return NextResponse.json({ translations: texts });
     }
 
+    const totalChars = texts.reduce((sum, text) => sum + text.length, 0);
+    if (
+      texts.length > MAX_TEXTS_PER_REQUEST ||
+      totalChars > MAX_TOTAL_CHARS ||
+      texts.some((text) => text.length > MAX_CHARS_PER_TEXT)
+    ) {
+      return NextResponse.json({ error: 'Translation request is too large.' }, { status: 413 });
+    }
+
+    const rateLimit = await checkRateLimit({
+      bucket: 'translate',
+      identifier: getClientIp(request),
+      limit: REQUESTS_PER_IP_PER_WINDOW,
+      windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+    });
+    if (!rateLimit.ok) {
+      return NextResponse.json(
+        { error: 'Too many translation requests. Please try again in a few minutes.' },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
+      );
+    }
+
     const apiKey =
       process.env.GOOGLE_CLOUD_TRANSLATE_API_KEY ||
       process.env.GOOGLE_TRANSLATE_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.NEXT_PUBLIC_GOOGLE_TRANSLATE_API_KEY;
+      process.env.GOOGLE_API_KEY;
 
     if (!apiKey) {
       return NextResponse.json(

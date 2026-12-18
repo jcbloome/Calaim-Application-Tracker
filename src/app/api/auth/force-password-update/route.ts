@@ -22,7 +22,6 @@ export async function POST(request: NextRequest) {
     // For development, we'll provide instructions to manually update Firebase Auth
     console.log('🔧 Development mode: Manual password update required');
     console.log('📧 Email:', email);
-    console.log('🔑 New Password:', newPassword);
     
     return NextResponse.json({
       message: 'Development mode: Use Firebase Console to manually update password',
@@ -33,7 +32,6 @@ export async function POST(request: NextRequest) {
         '4. Or delete the user and recreate with new password'
       ],
       email,
-      newPassword
     });
 
   } catch (error) {

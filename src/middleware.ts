@@ -42,7 +42,15 @@ const ADMIN_PATHS_WITHOUT_SESSION = [
   '/admin/h2022-claim-checker',
 ];
 
-const SUPER_ADMIN_PATHS = ['/admin/super-admin-tools'];
+const SUPER_ADMIN_PATHS = [
+  '/admin/super-admin-tools',
+  '/admin/development-testing',
+  '/admin/email-test',
+  '/admin/test-emails',
+  '/admin/test-google-maps',
+  '/admin/test-notifications',
+  '/admin/notification-demo',
+];
 
 const matchesPrefix = (pathname: string, prefixes: string[]) =>
   prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

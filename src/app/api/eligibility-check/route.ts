@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import * as admin from 'firebase-admin';
 import { sendEligibilityCheckConfirmationEmail } from '@/app/actions/send-email';
+import { checkRateLimit, getClientIp } from '@/lib/api-rate-limit';
 
 type ReviewNotificationRecipient = {
   enabled?: boolean;
@@ -172,9 +173,33 @@ const eligibilityCheckSchema = z.object({
   path: ['communityAtRiskAdlDetails']
 });
 
+const SUBMISSIONS_PER_IP_PER_HOUR = 5;
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+
+    // Hidden "website" field is invisible to people; bots that fill it get a fake success.
+    if (String(body?.website || '').trim()) {
+      return NextResponse.json({ success: true, checkId: 'received' });
+    }
+
+    const rateLimit = await checkRateLimit({
+      bucket: 'eligibility_check',
+      identifier: getClientIp(request),
+      limit: SUBMISSIONS_PER_IP_PER_HOUR,
+      windowSeconds: 60 * 60,
+    });
+    if (!rateLimit.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Too many requests',
+          message: 'Too many eligibility checks were submitted from this network. Please try again later.',
+        },
+        { status: 429, headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) } }
+      );
+    }
     
     // Validate the request data
     const validationResult = eligibilityCheckSchema.safeParse(body);
@@ -233,10 +258,8 @@ export async function POST(request: NextRequest) {
     
     console.log('📋 Eligibility Check Submitted:', {
       id: docRef.id,
-      memberName,
       healthPlan: data.healthPlan,
       county: data.county,
-      requesterEmail: data.requesterEmail
     });
     
     // Send confirmation email to requester
@@ -347,26 +370,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
-
-// GET endpoint for retrieving eligibility check status (for future use)
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const checkId = searchParams.get('id');
-  
-  if (!checkId) {
-    return NextResponse.json(
-      { success: false, error: 'Check ID is required' },
-      { status: 400 }
-    );
-  }
-  
-  // TODO: Implement status lookup from database
-  
-  return NextResponse.json({
-    success: true,
-    checkId,
-    status: 'pending',
-    message: 'Eligibility check is being processed. Results will be emailed within 1 business day.'
-  });
 }

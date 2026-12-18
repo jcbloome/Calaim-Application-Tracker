@@ -24,12 +24,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Allow password reset in development mode for testing
-    if (process.env.NODE_ENV === 'development') {
-      console.log('🔧 Development mode: Allowing password reset for testing');
-      // Continue with normal flow instead of simulating
-    }
-
     // Validate token (in-memory first, then Firestore — required for multi-instance App Hosting).
     let tokenData = resetTokenStore.get(token);
     if (!tokenData) {

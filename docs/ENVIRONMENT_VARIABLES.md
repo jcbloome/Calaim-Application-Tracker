@@ -21,7 +21,6 @@ This document is the operational source of truth for environment variables and s
 - `required` `NEXT_PUBLIC_APP_URL`
 - `required` `NEXT_PUBLIC_BASE_URL`
 - `required` `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
-- `optional` `NEXT_PUBLIC_GOOGLE_TRANSLATE_API_KEY`
 - `optional` `NEXT_PUBLIC_CASPIO_BASE_URL` (prefer server-side Caspio vars)
 - `optional` `NEXT_PUBLIC_DESKTOP_INSTALLER_URL`
 - `optional` `NEXT_PUBLIC_DESKTOP_INSTALLER_VERSION`

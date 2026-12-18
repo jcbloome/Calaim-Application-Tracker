@@ -106,8 +106,6 @@ async function getCaspioAccessToken(): Promise<string> {
   console.log('🔍 DETAILED CASPIO DEBUG INFO:');
   console.log('  📍 Full token URL:', tokenUrl);
   console.log('  🔑 Client ID (first 10 chars):', clientId.substring(0, 10) + '...');
-  console.log('  🔐 Client Secret (first 10 chars):', clientSecret.substring(0, 10) + '...');
-  console.log('  📝 Base64 credentials (first 20 chars):', credentials.substring(0, 20) + '...');
   console.log('  🌐 Base URL breakdown:', {
     original: baseUrl,
     hasRestV2: baseUrl.includes('/rest/v2'),

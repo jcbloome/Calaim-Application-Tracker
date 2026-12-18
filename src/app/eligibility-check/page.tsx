@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -185,6 +185,7 @@ type EligibilityCheckForm = z.infer<typeof eligibilityCheckSchema>;
 export default function EligibilityCheckPage() {
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const honeypotRef = useRef<HTMLInputElement>(null);
   const [selectedHealthPlan, setSelectedHealthPlan] = useState<string>('');
   const [selectedCounty, setSelectedCounty] = useState<string>('');
   const [submitted, setSubmitted] = useState<{ checkId: string; email: string } | null>(null);
@@ -232,7 +233,7 @@ export default function EligibilityCheckPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, website: honeypotRef.current?.value || '' }),
       });
       
       const result = await response.json();
@@ -854,6 +855,11 @@ export default function EligibilityCheckPage() {
                     rows={3}
                   />
                 </div>
+              </div>
+
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+                <label htmlFor="website">Website</label>
+                <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" ref={honeypotRef} />
               </div>
 
               {/* Submit Button */}
