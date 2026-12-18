@@ -65,9 +65,7 @@ export default function Step2({ isAdminView = false }: { isAdminView?: boolean }
   const customaryLocationType = watch('customaryLocationType');
   const customaryAddress = watch('customaryAddress');
   const customaryCity = watch('customaryCity');
-  const customaryState = watch('customaryState');
   const customaryZip = watch('customaryZip');
-  const customaryCounty = watch('customaryCounty');
   const customaryLocationName = watch('customaryLocationName');
   const currentCity = watch('currentCity');
   const currentSubacuteSelected = String(currentLocation || '').toLowerCase().replace(/[^a-z0-9]/g, '') === 'subacute';

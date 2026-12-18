@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { fetchAllCalAIMMembers, getCaspioCredentialsFromEnv, getCaspioToken } from '@/lib/caspio-api-utils';
-import { isKaiserPlan, T2038_CLAIM_SUBMIT_TABLE } from '@/lib/t2038-claims';
+import { T2038_CLAIM_SUBMIT_TABLE } from '@/lib/t2038-claims';
 import {
   applyActionableGapMonthPolicy,
   applyMemberNoteEvidenceToAuditRows,

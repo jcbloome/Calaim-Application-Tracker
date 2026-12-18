@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 export const T2038_CLAIMS_SETTINGS_DOC = 'admin-settings/t2038-claimmd';
 export const T2038_PROC_CODE = 'T2038';
 export const T2038_CLAIM_SUBMIT_TABLE = 'CalAIM_Claim_Submit_T2038';
@@ -652,7 +650,9 @@ export function buildT2038ClaimMdCsv(
   return { csv: `${lines.join('\r\n')}\r\n`, included: lines.length - 1, skipped };
 }
 
-export function buildT2038TrackerWorkbook(rows: T2038ClaimMemberRow[]): Buffer {
+export async function buildT2038TrackerWorkbook(rows: T2038ClaimMemberRow[]): Promise<ArrayBuffer> {
+  // Loaded on demand: many pages import this module only for plan helpers like isKaiserPlan.
+  const XLSX = await import('xlsx');
   const sheetRows = rows.map((row) => ({
     Plan: row.plan,
     Member: row.memberName,
@@ -673,5 +673,5 @@ export function buildT2038TrackerWorkbook(rows: T2038ClaimMemberRow[]): Buffer {
   const sheet = XLSX.utils.json_to_sheet(sheetRows);
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, 'T2038 authorizations');
-  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  return XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
 }

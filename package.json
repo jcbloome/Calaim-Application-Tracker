@@ -18,7 +18,7 @@
     "setup-hooks": "git config core.hooksPath .githooks"
   },
   "dependencies": {
-    "@genkit-ai/google-genai": "*",
+    "@genkit-ai/google-genai": "1.27.0",
     "@google-cloud/firestore": "^7.11.6",
     "@google/generative-ai": "^0.24.1",
     "@hookform/resolvers": "^3.4.0",
@@ -53,12 +53,12 @@
     "embla-carousel-react": "^8.1.3",
     "firebase": "^12.18.0",
     "firebase-admin": "^12.7.0",
-    "genkit": "*",
+    "genkit": "1.27.0",
     "genkitx-anthropic": "^0.29.0",
     "html2pdf.js": "^0.14.0",
     "jszip": "^3.10.1",
     "lucide-react": "^0.378.0",
-    "next": "15.0.7",
+    "next": "15.5.31",
     "pdf-lib": "^1.17.1",
     "pdf-poppler": "^0.2.3",
     "pdf2pic": "^3.2.0",
@@ -76,7 +76,7 @@
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",
     "winston": "^3.19.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -85,7 +85,7 @@
     "@types/react-dom": "^18",
     "@types/recharts": "^2.0.0",
     "eslint": "^8",
-    "eslint-config-next": "15.0.5",
+    "eslint-config-next": "15.5.31",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "tsx": "^4.23.11",

@@ -348,7 +348,7 @@ function KaiserT2038ClaimAuditPageInner() {
   const [sdsResubmitRows, setSdsResubmitRows] = useState<UnsubmittedSdsRow[]>([]);
   const [selectedSdsResubmitPkIds, setSelectedSdsResubmitPkIds] = useState<Set<string>>(new Set());
   const [isReopeningSds, setIsReopeningSds] = useState(false);
-  const [sdsSubmitDate, setSdsSubmitDate] = useState(todayIsoDate);
+  const [, setSdsSubmitDate] = useState(todayIsoDate);
   const [isMarkingSdsSubmitted, setIsMarkingSdsSubmitted] = useState(false);
   /** PK ids from the last SDS EDI batch download — Step 3 marks this whole batch in Caspio. */
   const [lastSdsBatchPkIds, setLastSdsBatchPkIds] = useState<string[]>([]);

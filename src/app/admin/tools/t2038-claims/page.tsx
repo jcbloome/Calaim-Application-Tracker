@@ -202,8 +202,8 @@ export default function T2038ClaimsPage() {
     });
   };
 
-  const downloadTracker = () => {
-    const bytes = buildT2038TrackerWorkbook(rows);
+  const downloadTracker = async () => {
+    const bytes = await buildT2038TrackerWorkbook(rows);
     const blob = new Blob([bytes], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });

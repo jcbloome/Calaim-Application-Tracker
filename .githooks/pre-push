@@ -9,7 +9,14 @@ if ! npx tsc --noEmit -p . ; then
   echo "[pre-push] Fix them, or bypass with: git push --no-verify"
   exit 1
 fi
-echo "[pre-push] Type check passed. Running unit tests..."
+echo "[pre-push] Type check passed. Linting (errors only)..."
+if ! npx next lint --dir src --quiet ; then
+  echo ""
+  echo "[pre-push] PUSH BLOCKED: ESLint errors above (next build skips lint, so nothing else catches them)."
+  echo "[pre-push] Fix them, or bypass with: git push --no-verify"
+  exit 1
+fi
+echo "[pre-push] Lint passed. Running unit tests..."
 if ! node scripts/run-unit-tests.mjs ; then
   echo ""
   echo "[pre-push] PUSH BLOCKED: unit tests failed (npm test)."
