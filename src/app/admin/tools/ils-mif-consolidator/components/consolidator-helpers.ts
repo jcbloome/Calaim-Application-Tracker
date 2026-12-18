@@ -183,3 +183,54 @@ export const stubMasterRowFromDeclinedIdentity = (input: {
     statusNote: '',
   };
 };
+
+export /** Parse Firestore Timestamp / ISO / Date into an ISO string (avoids String(Timestamp) → "[object Object]"). */
+function firestoreValueToIso(value: unknown): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if (!s || s === '[object Object]') return '';
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
+  }
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value.toISOString() : '';
+  }
+  if (typeof value === 'object') {
+    const v = value as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof v.toDate === 'function') {
+      try {
+        const d = v.toDate();
+        if (d && Number.isFinite(d.getTime())) return d.toISOString();
+      } catch {
+        /* ignore */
+      }
+    }
+    const seconds = Number(v._seconds ?? v.seconds ?? 0);
+    if (Number.isFinite(seconds) && seconds > 0) return new Date(seconds * 1000).toISOString();
+  }
+  return '';
+}
+
+export function pickLatestIso(...values: unknown[]): string {
+  let best = '';
+  let bestMs = 0;
+  for (const value of values) {
+    const iso = firestoreValueToIso(value);
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < bestMs) continue;
+    bestMs = ms;
+    best = iso;
+  }
+  return best;
+}
+
+export function formatIsoLocal(iso: string): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
