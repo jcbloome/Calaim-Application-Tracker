@@ -132,7 +132,7 @@ Storage bucket: `studio-2881432245-f1d94.firebasestorage.app`
 ├── functions/
 │   └── src/                    # Firebase Cloud Functions source (~40 modules)
 ├── public/                     # Static assets (logos, icons)
-├── scripts/ / tools/           # One-off scripts (ERA parser, PDF tooling)
+├── scripts/                    # One-off scripts (PDF tooling)
 ├── firebase.json               # Firebase project configuration
 ├── apphosting.yaml             # App Hosting backend + secrets
 ├── firestore.rules             # Firestore security rules
@@ -268,7 +268,6 @@ npm run dev          # Next.js dev server
 | `eligibilityChecks` | Eligibility check records |
 | `eligibilityVerifications` | Eligibility verification docs |
 | `emailLogs` | Email send logs |
-| `era_parser_cache` + `chunks` subcollection | Health Net ERA PDF parse cache |
 | `room_board_agreement_requests` | Room & board agreement signature requests |
 | `caspio_note_logs` / `caspio_notes` | Caspio note webhook logs |
 | `caspio_api_usage_daily` | Caspio API usage tracking |
@@ -341,7 +340,6 @@ All routes are under `/admin`. Accessible to users with `roles_admin` or `roles_
 | `/admin/reports` | Reports hub |
 | `/admin/reports/ils` | ILS-specific reports |
 | `/admin/ils-report-editor` | ILS report editor |
-| `/admin/era-parser` | Health Net ERA PDF parser |
 | `/admin/managerial-overview` | Managerial overview |
 | `/admin/progress-tracker` | Progress tracker |
 | `/admin/tools` | Admin tools index |
@@ -461,7 +459,6 @@ All cron routes require `Authorization: Bearer {CRON_SECRET}` header.
 
 | Route | Purpose |
 |---|---|
-| `/api/admin/era/parse` | Health Net ERA PDF parsing |
 | `/api/admin/staff/create` | Create Firebase user + admin roles |
 | `/api/admin/sw-claims/*` | Claims admin operations |
 | `/api/admin/sw-visits/*` | Visit admin operations |
@@ -521,12 +518,6 @@ All functions exported from `functions/src/index.ts`. Deployed with `firebase de
 | `getMemberNotes` | Fetch member notes |
 | `createMemberTask` | Create task in `memberTasks` |
 | `getDailyTasks` | Get daily task list |
-
-### ERA
-
-| Function | Purpose |
-|---|---|
-| `parseEraPdfFromStorage` | Parse Health Net ERA PDF from Storage |
 
 ---
 
@@ -615,11 +606,6 @@ All functions exported from `functions/src/index.ts`. Deployed with `firebase de
 
 - **API key:** `GEMINI_API_KEY` / `GOOGLE_API_KEY`
 - **Used for:** Service request document parsing (`/api/admin/parse-service-request-vision`), Drive matching scripts
-
-### Health Net ERA Parser
-
-- **Flow:** Upload ERA PDF → `functions/src/era-parser.ts` → cached in `era_parser_cache` (Firestore) with `chunks` subcollection
-- **UI:** `/admin/era-parser`
 
 ### CCL / RCFE Data
 

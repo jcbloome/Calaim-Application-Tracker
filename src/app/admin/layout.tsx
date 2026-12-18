@@ -261,7 +261,6 @@ const superAdminNavLinks: AdminNavLink[] = [
       { href: '/admin/sw-claims-management', label: 'Claims Management', icon: FileBarChart },
       { href: '/admin/system-configuration', label: 'System Configuration', icon: Settings },
       { href: '/admin/data-integration', label: 'Data & Integration Tools', icon: Database },
-      { href: '/admin/era-parser', label: 'ERA Parser', icon: Receipt },
       { href: '/admin/communication-notes', label: 'Communication & Notes', icon: MessageSquareText },
       { href: '/admin/development-testing', label: 'Development & Testing', icon: TestTube2 }
     ]

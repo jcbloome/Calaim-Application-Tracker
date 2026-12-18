@@ -5,7 +5,7 @@ import { useAdmin } from '@/hooks/use-admin';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, Settings, TestTube, FileText, HardDrive, Zap, Wrench, Mail, Receipt, Users, Activity, DollarSign } from 'lucide-react';
+import { Loader2, Settings, TestTube, FileText, HardDrive, Zap, Wrench, Mail, Users, Activity, DollarSign } from 'lucide-react';
 import Link from 'next/link';
 
 interface ToolCard {
@@ -69,14 +69,6 @@ const tools: ToolCard[] = [
     },
 
     // System Tools
-    {
-        title: 'ERA Parser (Health Net)',
-        description: 'Upload remittance PDFs and export T2038/H2022 payments for Caspio',
-        icon: <Receipt className="h-6 w-6" />,
-        href: '/admin/era-parser',
-        category: 'system',
-        status: 'beta'
-    },
     {
         title: 'Kaiser Daily Logs',
         description: 'Review end-of-day staff productivity logs and note/status timelines',
