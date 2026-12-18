@@ -17,11 +17,12 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { type JSX, type Dispatch, type SetStateAction } from 'react';
+import { type Dispatch, type SetStateAction } from 'react';
+import { MemberFilesTriggerButton } from './MemberFilesDialog';
 import { type Application } from '@/lib/definitions';
 
 export interface MemberDocumentsQuickActionsProps {
-  MemberFilesDialog: ({ triggerLabel, triggerClassName, triggerVariant, }: { triggerLabel: string; triggerClassName?: string | undefined; triggerVariant?: "link" | "default" | "destructive" | "outline" | "secondary" | "ghost" | undefined; }) => JSX.Element;
+  onOpenMemberFiles: () => void;
   isKaiserAuthReceivedIntake: boolean;
   application: Application;
   effectiveCaspioCalAIMStatus: string;
@@ -38,7 +39,7 @@ export interface MemberDocumentsQuickActionsProps {
 }
 
 export function MemberDocumentsQuickActions({
-  MemberFilesDialog,
+  onOpenMemberFiles,
   isKaiserAuthReceivedIntake,
   application,
   effectiveCaspioCalAIMStatus,
@@ -55,7 +56,7 @@ export function MemberDocumentsQuickActions({
 }: MemberDocumentsQuickActionsProps) {
   return (
     <div className="order-[12] space-y-2">
-      <MemberFilesDialog triggerLabel="See Files" triggerClassName="qa-trigger" />
+      <MemberFilesTriggerButton label="See Files" className="qa-trigger" onOpen={onOpenMemberFiles} />
       {(() => {
         const isAuthorizedMember =
           isKaiserAuthReceivedIntake ||

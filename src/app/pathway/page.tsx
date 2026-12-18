@@ -1,7 +1,7 @@
 
 'use client';
 
-import { Suspense, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { format } from 'date-fns';
@@ -52,14 +52,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import {
   SNF_RESIDENCY_NOTE,
   SNF_RESIDENCY_REQUIRED_DAYS,
   buildSnfResidencyFormFields,
@@ -68,7 +60,7 @@ import {
 } from '@/lib/snf-residency';
 import { applicationInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
-import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
+import { ApplicationQuickViewDialog } from '@/components/admin/ApplicationQuickView';
 
 const SNF_FACESHEET_REQUIREMENT = {
   id: 'snf-facesheet',
@@ -345,33 +337,6 @@ function getRequirementMissingGuidance(req: { id: string; type: string }, state:
     return ['Complete all required CS Summary sections and save before returning here.'];
   }
   return ['Complete this card to continue your application.'];
-}
-
-function QuickViewField({
-  label,
-  value,
-  fullWidth = false,
-}: {
-  label: string;
-  value: unknown;
-  fullWidth?: boolean;
-}) {
-  const text = String(value ?? '').trim();
-  return (
-    <div className={cn('space-y-1', fullWidth ? 'sm:col-span-2' : '')}>
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="text-sm font-medium break-words">{text || 'N/A'}</p>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-3">
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
-    </section>
-  );
 }
 
 function parseCurrencyAmount(value: unknown): number | null {
@@ -1953,69 +1918,13 @@ function PathwayPageContent() {
             <Button asChild variant="outline" className="bg-slate-50">
                  <Link href={href}>View</Link>
              </Button>
-             <Dialog>
-               <DialogTrigger asChild>
-                <Button variant="secondary">
-                   Quick View
-                 </Button>
-               </DialogTrigger>
-               <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto">
-                 <DialogHeader>
-                   <DialogTitle>CS Summary: {application.memberFirstName} {application.memberLastName}</DialogTitle>
-                   <DialogDescription>
-                     Quick view of CS Summary details.
-                   </DialogDescription>
-                 </DialogHeader>
-                 <div className="space-y-6 py-2">
-                   <Section title="Member Information">
-                     <QuickViewField label="First Name" value={application.memberFirstName} />
-                     <QuickViewField label="Last Name" value={application.memberLastName} />
-                     <QuickViewField label="Date of Birth" value={formatBirthDate(application.memberDob)} />
-                     <QuickViewField label="MRN" value={application.memberMrn} />
-                     <QuickViewField label="Medi-Cal Number" value={application.memberMediCalNum} />
-                     <QuickViewField label="Preferred Language" value={application.memberLanguage} />
-                   </Section>
-
-                   <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
-
-                  <Section title="Submitting User Information">
-                    <QuickViewField label="Submitting User Name" value={`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`} />
-                    <QuickViewField label="Agency" value={application.agency} />
-                    <QuickViewField label="Submitting Placement Agency" value={(application as any).placementAgency} />
-                    <QuickViewField label="Placement Agency Contact" value={(application as any).placementAgencyContact} />
-                    <QuickViewField label="Placement Agency Phone" value={(application as any).placementAgencyPhone} />
-                    <QuickViewField label="Placement Agency Email" value={(application as any).placementAgencyEmail} />
-                    <QuickViewField label="Submitting User Email" value={application.referrerEmail} />
-                    <QuickViewField label="Submitting User Phone" value={application.referrerPhone} />
-                   </Section>
-
-                   <Section title="Health Plan & Pathway">
-                    <QuickViewField label="Health Plan" value={healthPlanWithRegion} />
-                    {kaiserRegion ? <QuickViewField label="Kaiser Region" value={kaiserRegion} /> : null}
-                     <QuickViewField label="Pathway" value={application.pathway} />
-                   </Section>
-
-                   <Section title="Current Location">
-                     <QuickViewField label="Current Location Type" value={application.currentLocation} />
-                     <QuickViewField label="Current Location Name" value={application.currentLocationName} />
-                     <QuickViewField
-                       label="Current Address"
-                       value={[
-                         String(application.currentAddress || '').trim(),
-                         String(application.currentCity || '').trim(),
-                         [String(application.currentState || '').trim(), String(application.currentZip || '').trim()]
-                           .filter(Boolean)
-                           .join(' '),
-                         String(application.currentCounty || '').trim(),
-                       ]
-                         .filter(Boolean)
-                         .join(', ')}
-                       fullWidth
-                     />
-                   </Section>
-                 </div>
-               </DialogContent>
-             </Dialog>
+             <ApplicationQuickViewDialog
+               application={application}
+               variant="portal"
+               healthPlanLabel={healthPlanWithRegion}
+               kaiserRegion={kaiserRegion}
+               trigger={<Button variant="secondary">Quick View</Button>}
+             />
             <Button asChild variant="outline" className="bg-slate-50">
               <Link href={csSummaryPdfHref} target="_blank" rel="noopener noreferrer">
                 Download PDF
@@ -2165,67 +2074,13 @@ function PathwayPageContent() {
                           <Button asChild variant="outline" className="bg-slate-50 hover:bg-slate-100">
                               <Link href={href}>{isCompleted ? 'View/Edit' : 'Start'} &rarr;</Link>
                           </Button>
-                          <Dialog>
-                            <DialogTrigger asChild>
-                              <Button variant="secondary">Quick View</Button>
-                            </DialogTrigger>
-                            <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto">
-                              <DialogHeader>
-                                <DialogTitle>CS Summary: {application.memberFirstName} {application.memberLastName}</DialogTitle>
-                                <DialogDescription>
-                                  Quick view of CS Summary details.
-                                </DialogDescription>
-                              </DialogHeader>
-                              <div className="space-y-6 py-2">
-                              <Section title="Member Information">
-                                <QuickViewField label="First Name" value={application.memberFirstName} />
-                                <QuickViewField label="Last Name" value={application.memberLastName} />
-                                <QuickViewField label="Date of Birth" value={formatBirthDate(application.memberDob)} />
-                                <QuickViewField label="MRN" value={application.memberMrn} />
-                                <QuickViewField label="Medi-Cal Number" value={application.memberMediCalNum} />
-                                <QuickViewField label="Preferred Language" value={application.memberLanguage} />
-                              </Section>
-
-                              <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
-
-                              <Section title="Submitting User Information">
-                                <QuickViewField label="Submitting User Name" value={`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`} />
-                                <QuickViewField label="Agency" value={application.agency} />
-                    <QuickViewField label="Submitting Placement Agency" value={(application as any).placementAgency} />
-                    <QuickViewField label="Placement Agency Contact" value={(application as any).placementAgencyContact} />
-                    <QuickViewField label="Placement Agency Phone" value={(application as any).placementAgencyPhone} />
-                    <QuickViewField label="Placement Agency Email" value={(application as any).placementAgencyEmail} />
-                                <QuickViewField label="Submitting User Email" value={application.referrerEmail} />
-                                <QuickViewField label="Submitting User Phone" value={application.referrerPhone} />
-                              </Section>
-
-                              <Section title="Health Plan & Pathway">
-                                <QuickViewField label="Health Plan" value={healthPlanWithRegion} />
-                                {kaiserRegion ? <QuickViewField label="Kaiser Region" value={kaiserRegion} /> : null}
-                                <QuickViewField label="Pathway" value={application.pathway} />
-                              </Section>
-
-                              <Section title="Current Location">
-                                <QuickViewField label="Current Location Type" value={application.currentLocation} />
-                                <QuickViewField label="Current Location Name" value={application.currentLocationName} />
-                                <QuickViewField
-                                  label="Current Address"
-                                  value={[
-                                    String(application.currentAddress || '').trim(),
-                                    String(application.currentCity || '').trim(),
-                                    [String(application.currentState || '').trim(), String(application.currentZip || '').trim()]
-                                      .filter(Boolean)
-                                      .join(' '),
-                                    String(application.currentCounty || '').trim(),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(', ')}
-                                  fullWidth
-                                />
-                              </Section>
-                              </div>
-                            </DialogContent>
-                          </Dialog>
+                          <ApplicationQuickViewDialog
+                            application={application}
+                            variant="portal"
+                            healthPlanLabel={healthPlanWithRegion}
+                            kaiserRegion={kaiserRegion}
+                            trigger={<Button variant="secondary">Quick View</Button>}
+                          />
                           <Button asChild variant="outline" className="bg-slate-50 hover:bg-slate-100">
                             <Link href={csSummaryPdfHref} target="_blank" rel="noopener noreferrer">
                               Download PDF

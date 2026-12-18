@@ -9,5 +9,11 @@ if ! npx tsc --noEmit -p . ; then
   echo "[pre-push] Fix them, or bypass with: git push --no-verify"
   exit 1
 fi
-echo "[pre-push] Type check passed."
+echo "[pre-push] Type check passed. Running unit tests..."
+if ! node scripts/run-unit-tests.mjs ; then
+  echo ""
+  echo "[pre-push] PUSH BLOCKED: unit tests failed (npm test)."
+  echo "[pre-push] Fix them, or bypass with: git push --no-verify"
+  exit 1
+fi
 exit 0

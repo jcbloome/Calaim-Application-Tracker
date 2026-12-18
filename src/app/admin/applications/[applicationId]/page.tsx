@@ -31,7 +31,6 @@ import {
   Link as LinkIcon,
   Download,
   Bell,
-  Eye,
   ChevronDown,
   Target,
   Wrench,
@@ -52,13 +51,24 @@ import {
   resolveKaiserReferralMailingAddress,
 } from '@/lib/kaiser-referral-addresses';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
-import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
+import { ApplicationQuickViewDialog } from '@/components/admin/ApplicationQuickView';
+import { MemberFilesDialog, MemberFilesTriggerButton } from './components/MemberFilesDialog';
+import { buildMemberFileEntries } from './member-file-entries';
+import {
+  buildDistinctMemberFileDownloadName as buildDistinctMemberFileDownloadNameFor,
+  buildMemberLabeledDownloadName as buildMemberLabeledDownloadNameFor,
+  buildStandardFileName as buildStandardFileNameFor,
+  buildUniqueFileName as buildUniqueFileNameFor,
+  getFileExtension,
+  getMemberDownloadIdentity as getMemberDownloadIdentityFor,
+  getMemberFileIdentityParts as getMemberFileIdentityPartsFor,
+  sanitizeMemberFileName as sanitizeMemberFileNameBase,
+  type MemberFileEntryNameInput,
+} from '@/lib/member-file-names';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
 import { classifyProofIncomeDocumentDate } from '@/lib/proof-income-age';
 import {
   buildProofOfIncomeDisplayTitle,
-  buildProofOfIncomeFileLabel,
-  uniquifyProofOfIncomeDisplayTitles,
 } from '@/lib/proof-of-income-file-names';
 import {
   dedupeIlsNotesBlocks,
@@ -122,7 +132,6 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Separator } from '@/components/ui/separator';
 import {
   Select,
   SelectContent,
@@ -3760,84 +3769,12 @@ function ApplicationDetailPageContent() {
     return 'Member';
   };
 
-  const getDocumentLabel = (formName: string) => {
-    const labels: Record<string, string> = {
-      'CS Member Summary': 'CS Summary Form',
-      'CS Summary': 'CS Summary Form',
-      'Waivers & Authorizations': 'Waivers',
-      'Room and Board Commitment': 'Room and Board Commitment',
-      'Room and Board/Tier Level Agreement': 'Room and Board Tier Level Agreement',
-      'Proof of Income': 'Proof of Income',
-      "LIC 602A - Physician's Report": 'LIC 602A Physician Report',
-      'Medicine List': 'Med List',
-      'SNF Facesheet': 'SNF Facesheet',
-      'Eligibility Screenshot': 'Eligibility Screenshot',
-      'Declaration of Eligibility': 'Declaration of Eligibility',
-      consolidated_medical: 'Medical Documents'
-    };
-    return labels[formName] || formName;
-  };
-
-  const getFileExtension = (fileName: string) => {
-    const idx = fileName.lastIndexOf('.');
-    if (idx <= 0) return '';
-    return fileName.slice(idx).toLowerCase();
-  };
-
-  const sanitizeFileComponent = (value: string) =>
-    value.replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, ' ');
-
-  const getMemberFileIdentityParts = () => {
-    const lastName = sanitizeFileComponent(String(application?.memberLastName || '').trim()) || 'UnknownLast';
-    const firstName = sanitizeFileComponent(String(application?.memberFirstName || '').trim()) || 'UnknownFirst';
-    const mrn =
-      sanitizeFileComponent(
-        String(
-          (application as any)?.memberMrn ||
-            (application as any)?.memberMRN ||
-            (application as any)?.medicalRecordNumber ||
-            (application as any)?.mrn ||
-            (application as any)?.Member_MRN ||
-            ''
-        ).trim()
-      ) || 'UnknownMRN';
-    return { lastName, firstName, mrn, memberName: `${lastName}, ${firstName}` };
-  };
-
-  const buildStandardFileName = (
-    formName: string,
-    originalFileName: string,
-    options?: { sequence?: number }
-  ) => {
-    const { memberName, mrn } = getMemberFileIdentityParts();
-    const sequence = Number(options?.sequence || 0);
-    const label =
-      formName === 'Proof of Income' && sequence > 0
-        ? sanitizeFileComponent(buildProofOfIncomeFileLabel({ sequence: Math.floor(sequence) }))
-        : sanitizeFileComponent(getDocumentLabel(formName));
-    const ext = getFileExtension(originalFileName);
-    const sequencedLabel =
-      formName === 'Proof of Income'
-        ? label
-        : Number.isFinite(sequence) && sequence > 0
-          ? `${label} ${Math.floor(sequence)}`
-          : label;
-    return `${memberName} - ${mrn} - ${sequencedLabel}${ext}`;
-  };
-
-  const buildUniqueFileName = (
-    formName: string,
-    originalFileName: string,
-    options?: { sequence?: number }
-  ) => {
-    const standardFileName = buildStandardFileName(formName, originalFileName, options);
-    const ext = getFileExtension(standardFileName);
-    const baseName = ext ? standardFileName.slice(0, -ext.length) : standardFileName;
-    // When sequence is provided (Proof of Income 1/2/3), keep that as the stable display name.
-    if (Number(options?.sequence || 0) > 0) return standardFileName;
-    const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    return `${baseName} - ${uniqueSuffix}${ext}`;
-  };
+  const getMemberFileIdentityParts = () => getMemberFileIdentityPartsFor(application);
+  const getMemberDownloadIdentity = () => getMemberDownloadIdentityFor(application);
+  const buildStandardFileName = (formName: string, originalFileName: string, options?: { sequence?: number }) =>
+    buildStandardFileNameFor(application, formName, originalFileName, options);
+  const buildUniqueFileName = (formName: string, originalFileName: string, options?: { sequence?: number }) =>
+    buildUniqueFileNameFor(application, formName, originalFileName, options);
 
   const loadMemberStandaloneIntakes = async () => {
     if (!firestore || !application) return;
@@ -5726,599 +5663,19 @@ function ApplicationDetailPageContent() {
       t2038AuthStart: t2038AuthStartDisplay || (application as any)?.t2038AuthStart,
       t2038AuthEnd: t2038AuthEndDisplay || (application as any)?.t2038AuthEnd,
     });
-  const memberFileEntries = (() => {
-    const toIso = (value: unknown): string => {
-      if (!value) return '';
-      try {
-        if (typeof (value as any)?.toDate === 'function') {
-          return (value as any).toDate().toISOString();
-        }
-        if (typeof (value as any)?.seconds === 'number') {
-          return new Date((value as any).seconds * 1000).toISOString();
-        }
-        const raw = String(value || '').trim();
-        if (!raw) return '';
-        const parsed = new Date(raw);
-        return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
-      } catch {
-        return '';
-      }
-    };
-
-    const PATHWAY_UPLOAD_FORM_NAMES = new Set([
-      'Proof of Income',
-      "LIC 602A - Physician's Report",
-      'Medicine List',
-      'SNF Facesheet',
-      'Waivers & Authorizations',
-      'Room and Board/Tier Level Agreement',
-      'Room and Board Commitment',
-      'Declaration of Eligibility',
-      'CS Member Summary',
-      'CS Summary',
-      'Eligibility Screenshot',
-      'Consolidated Medical Documents',
-    ]);
-
-    const rawForms = Array.isArray((application as any)?.forms) ? ((application as any).forms as any[]) : [];
-    const formEntries = rawForms.flatMap((form, idx) => {
-      const documentName = String(form?.name || '').trim() || 'Application File';
-      const category = PATHWAY_UPLOAD_FORM_NAMES.has(documentName) ? 'Pathway upload' : 'Application form';
-      const uploadedAtIso = toIso(form?.dateCompleted || form?.uploadedAt || form?.createdAt);
-      const rawUploadedFiles = Array.isArray(form?.uploadedFiles) ? form.uploadedFiles : [];
-      const titledUploads =
-        documentName === 'Proof of Income'
-          ? uniquifyProofOfIncomeDisplayTitles(rawUploadedFiles)
-          : rawUploadedFiles.map((item: any) => ({
-              ...item,
-              displayTitle:
-                String(item?.displayTitle || '').trim() ||
-                (String(item?.incomeMonth || '').trim()
-                  ? `Proof of Income - ${String(item.incomeMonth).trim()}`
-                  : '') ||
-                documentName,
-            }));
-      const perFileEntries = titledUploads
-        .map((item: any, fileIdx: number) => {
-          const fileName = String(item?.fileName || '').trim() || String(form?.fileName || '').trim() || `${documentName} ${fileIdx + 1}`;
-          const downloadURL = String(item?.downloadURL || item?.url || item?.uploadUrl || '').trim();
-          const filePath = String(item?.filePath || item?.storagePath || item?.path || '').trim();
-          if (!downloadURL && !filePath) return null;
-          const titledDocumentName = String(item?.displayTitle || '').trim() || documentName;
-          return {
-            id: `form-uploaded-file-${idx}-${fileIdx}-${titledDocumentName}-${fileName}`,
-            category,
-            documentName: titledDocumentName,
-            fileName,
-            downloadURL,
-            filePath,
-            uploadedAtIso: toIso(item?.uploadedAtIso || item?.uploadedAt || item?.createdAt) || uploadedAtIso,
-          };
-        })
-        .filter(Boolean);
-
-      if (perFileEntries.length > 0) {
-        return perFileEntries as Array<{
-          id: string;
-          category: string;
-          documentName: string;
-          fileName: string;
-          downloadURL: string;
-          filePath: string;
-          uploadedAtIso: string;
-        }>;
-      }
-
-      const fallbackFileName = String(form?.fileName || '').trim() || documentName;
-      const fallbackDownloadURL = String(form?.downloadURL || form?.uploadUrl || form?.url || '').trim();
-      const fallbackFilePath = String(form?.filePath || form?.storagePath || form?.path || '').trim();
-      if (!fallbackDownloadURL && !fallbackFilePath) return [];
-      // Comma-joined multi-file names without uploadedFiles still expose the primary path/url.
-      return [{
-        id: `form-file-${idx}-${documentName}-${fallbackFileName}`,
-        category,
-        documentName,
-        fileName: fallbackFileName.includes(',')
-          ? `${documentName}${getFileExtension(fallbackFileName.split(',')[0] || '') || ''}`
-          : fallbackFileName,
-        downloadURL: fallbackDownloadURL,
-        filePath: fallbackFilePath,
-        uploadedAtIso,
-      }];
-    }) as Array<{
-      id: string;
-      category: string;
-      documentName: string;
-      fileName: string;
-      downloadURL: string;
-      filePath: string;
-      uploadedAtIso: string;
-    }>;
-
-    const rawEligibility = Array.isArray((application as any)?.eligibilityScreenshotUploads)
-      ? ((application as any).eligibilityScreenshotUploads as any[])
-      : [];
-    const eligibilityEntries = rawEligibility
-      .map((upload, idx) => {
-        const assetType = String(upload?.assetType || '').trim() === 'pdf_packet' ? 'pdf_packet' : 'screenshot';
-        const fileName = String(upload?.fileName || '').trim() || `Eligibility Screenshot ${idx + 1}`;
-        const downloadURL = String(upload?.downloadURL || upload?.url || upload?.uploadUrl || '').trim();
-        const filePath = String(upload?.filePath || upload?.storagePath || upload?.path || '').trim();
-        if (!downloadURL && !filePath) return null;
-        return {
-          id: `elig-file-${idx}-${fileName}`,
-          category: 'Eligibility check',
-          documentName: assetType === 'pdf_packet' ? 'Eligibility Screenshot Packet PDF' : 'Eligibility Screenshot',
-          fileName,
-          downloadURL,
-          filePath,
-          uploadedAtIso: toIso(upload?.uploadedAtIso || upload?.uploadedAt || upload?.createdAt),
-        };
-      })
-      .filter(Boolean) as Array<{
-      id: string;
-      category: string;
-      documentName: string;
-      fileName: string;
-      downloadURL: string;
-      filePath: string;
-      uploadedAtIso: string;
-    }>;
-
-    const rawAuthorization = Array.isArray((application as any)?.authorizationRecords)
-      ? ((application as any).authorizationRecords as any[])
-      : [];
-    const authorizationEntries = rawAuthorization
-      .map((record, idx) => {
-        const fileName = String(record?.fileName || '').trim() || `Authorization ${idx + 1}`;
-        const downloadURL = String(record?.downloadURL || record?.url || record?.uploadUrl || '').trim();
-        const filePath = String(record?.filePath || record?.storagePath || record?.path || '').trim();
-        if (!downloadURL && !filePath) return null;
-        const authType = String(record?.type || '').trim() || 'Authorization';
-        return {
-          id: `auth-file-${idx}-${authType}-${fileName}`,
-          category: 'Authorization upload',
-          documentName: authType,
-          fileName,
-          downloadURL,
-          filePath,
-          uploadedAtIso: toIso(record?.uploadedAt || record?.createdAt),
-        };
-      })
-      .filter(Boolean) as Array<{
-      id: string;
-      category: string;
-      documentName: string;
-      fileName: string;
-      downloadURL: string;
-      filePath: string;
-      uploadedAtIso: string;
-    }>;
-
-    const rawIsp = Array.isArray((application as any)?.ispRecords)
-      ? ((application as any).ispRecords as any[])
-      : [];
-    const ispEntries = rawIsp
-      .map((record, idx) => {
-        const fileName = String(record?.fileName || '').trim() || `ISP ${idx + 1}`;
-        const downloadURL = String(record?.downloadURL || record?.url || record?.uploadUrl || '').trim();
-        const filePath = String(record?.filePath || record?.storagePath || record?.path || '').trim();
-        if (!downloadURL && !filePath) return null;
-        const planDate = String(record?.planDate || '').trim();
-        return {
-          id: `isp-file-${idx}-${fileName}`,
-          category: 'ISP upload',
-          documentName: planDate ? `Individual Service Plan (${planDate})` : 'Individual Service Plan',
-          fileName,
-          downloadURL,
-          filePath,
-          uploadedAtIso: toIso(record?.uploadedAt || record?.createdAt),
-        };
-      })
-      .filter(Boolean) as Array<{
-      id: string;
-      category: string;
-      documentName: string;
-      fileName: string;
-      downloadURL: string;
-      filePath: string;
-      uploadedAtIso: string;
-    }>;
-
-    const authorizationRequestSheetEntry = (() => {
-      if (!isKaiserPlan) return null;
-      const kaiserAuthorizationModeLocal = String((application as any)?.kaiserAuthorizationMode || '').trim().toLowerCase();
-      const isKaiserAuthReceivedIntakeLocal =
-        kaiserAuthorizationModeLocal === 'authorization_received'
-          ? true
-          : kaiserAuthorizationModeLocal === 'authorization_needed'
-            ? false
-            : Boolean((application as any)?.kaiserAuthReceivedViaIls) ||
-              String((application as any)?.intakeType || '').trim().toLowerCase() === 'kaiser_auth_received_via_ils' ||
-              String((application as any)?.status || '').trim().toLowerCase() === 'authorization received (doc collection)';
-      if (isKaiserAuthReceivedIntakeLocal) return null;
-
-      // Only list a referral file after it was actually generated/sent — never the printable HTML page.
-      const referral = (application as any)?.kaiserReferralSubmission || {};
-      const wasGenerated = Boolean(
-        referral?.submitted ||
-          referral?.submittedAt ||
-          referral?.submittedAtIso ||
-          referral?.providerMessageId ||
-          referral?.pdfStoragePath
-      );
-      if (!wasGenerated) return null;
-
-      const pdfStoragePath = String(referral?.pdfStoragePath || '').trim();
-      const pdfDownloadUrl = String(referral?.pdfStorageSignedUrl || '').trim();
-      const submittedIso = toIso(referral?.submittedAt || referral?.submittedAtIso);
-
-      if (pdfStoragePath || pdfDownloadUrl) {
-        return {
-          id: 'kaiser-authorization-request-sheet',
-          category: 'Authorization request sheet',
-          documentName: 'Kaiser Referral Form',
-          fileName: 'Kaiser Referral Form.pdf',
-          downloadURL: pdfDownloadUrl,
-          filePath: pdfStoragePath,
-          uploadedAtIso: submittedIso,
-        };
-      }
-
-      // Submission exists but PDF wasn't persisted — do not invent an unreadable HTML "file".
-      return null;
-    })();
-
-    const serviceDeliveryRoot = (application as any)?.serviceDeliveryForm || {};
-    const serviceDeliveryRootUrl = String(serviceDeliveryRoot?.downloadURL || '').trim();
-    const serviceDeliveryRootPath = String(serviceDeliveryRoot?.filePath || '').trim();
-    const serviceDeliveryRootEntry =
-      serviceDeliveryRootUrl || serviceDeliveryRootPath
-        ? {
-            id: 'service-delivery-form-root',
-            category: 'Application form',
-            documentName: MIF_SERVICE_DELIVERY_FORM_NAME,
-            fileName: String(serviceDeliveryRoot?.fileName || '').trim() || `${MIF_SERVICE_DELIVERY_FORM_NAME}.pdf`,
-            downloadURL: serviceDeliveryRootUrl,
-            filePath: serviceDeliveryRootPath,
-            uploadedAtIso: toIso(serviceDeliveryRoot?.generatedAtIso || serviceDeliveryRoot?.dateCompleted),
-          }
-        : null;
-
-    const waiversAuthorizationsFileEntry = (() => {
-      const waiverForm = rawForms.find((form) => {
-        const name = String(form?.name || '').trim().toLowerCase();
-        return name === 'waivers & authorizations' || name === 'waivers';
-      });
-      if (!waiverForm) return null;
-      const status = String(waiverForm?.status || '').trim().toLowerCase();
-      const signerName = String(waiverForm?.signerName || '').trim();
-      const signerType = String(waiverForm?.signerType || '').trim();
-      const choice = String(waiverForm?.choice || '').trim();
-      const ackHipaa = Boolean(waiverForm?.ackHipaa);
-      const ackLiability = Boolean(waiverForm?.ackLiability);
-      const ackFoc = Boolean(waiverForm?.ackFoc);
-      const ackRoomAndBoard = Boolean(
-        waiverForm?.ackRoomAndBoard ??
-          (application as any)?.ackRoomAndBoard ??
-          waiverForm?.ackSocDetermination ??
-          (application as any)?.ackSocDetermination
-      );
-      const monthlyIncome = String(waiverForm?.monthlyIncome || (application as any)?.monthlyIncome || '').trim();
-      const incomeSource = Array.isArray(waiverForm?.incomeSource)
-        ? waiverForm.incomeSource.map((value: unknown) => String(value || '').trim()).filter(Boolean).join(', ')
-        : String(waiverForm?.incomeSource || (application as any)?.incomeSource || '').trim();
-      const isComplete =
-        status === 'completed' ||
-        Boolean(
-          signerName &&
-            signerType &&
-            choice &&
-            ackHipaa &&
-            ackLiability &&
-            ackFoc &&
-            ackRoomAndBoard &&
-            monthlyIncome
-        );
-      if (!isComplete) return null;
-
-      const memberName = [
-        String((application as any)?.memberFirstName || '').trim(),
-        String((application as any)?.memberLastName || '').trim(),
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const memberMrn = String(
-        (application as any)?.memberMrn ||
-          (application as any)?.memberMRN ||
-          (application as any)?.mrn ||
-          ''
-      ).trim();
-      const yesNo = (value: unknown) => (value ? 'Yes' : 'No');
-      const choiceLabel =
-        choice === 'accept' ? 'Accept Community Supports' : choice === 'decline' ? 'Decline Community Supports' : choice;
-
-      const waiversFileName = (() => {
-        const clean = (value: unknown, fallback: string) => {
-          const cleaned = String(value || '')
-            .trim()
-            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
-            .replace(/\s+/g, ' ');
-          return cleaned || fallback;
-        };
-        const lastName = clean((application as any)?.memberLastName, 'UnknownLast');
-        const firstName = clean((application as any)?.memberFirstName, 'UnknownFirst');
-        const mrn = clean(memberMrn, 'UnknownMRN');
-        return `${lastName}, ${firstName} - ${mrn} - Waivers & Authorizations.pdf`;
-      })();
-
-      return {
-        id: 'waivers-authorizations-completed',
-        category: 'Pathway upload',
-        documentName: 'Waivers & Authorizations',
-        fileName: waiversFileName,
-        downloadURL: '',
-        filePath: '',
-        uploadedAtIso: toIso(waiverForm?.dateCompleted || (application as any)?.lastUpdated),
-        inlineMode: 'waivers-pdf',
-        inlineSections: [
-          {
-            title: 'Member',
-            rows: [
-              { label: 'Member Name', value: memberName },
-              { label: 'MRN', value: memberMrn },
-            ].filter((row) => row.value),
-          },
-          {
-            title: 'Acknowledgments',
-            rows: [
-              { label: 'HIPAA Authorization', value: yesNo(ackHipaa) },
-              { label: 'Liability Waiver', value: yesNo(ackLiability) },
-              { label: 'Freedom of Choice', value: yesNo(ackFoc) },
-              { label: 'Room & Board Commitment', value: yesNo(ackRoomAndBoard) },
-              { label: 'Choice', value: choiceLabel },
-            ],
-          },
-          {
-            title: 'Income',
-            rows: [
-              { label: 'Monthly Income', value: monthlyIncome },
-              { label: 'Income Source', value: incomeSource },
-            ].filter((row) => row.value),
-          },
-          {
-            title: 'Electronic Signature',
-            rows: [
-              { label: 'Signer', value: signerType === 'representative' ? 'Authorized Representative (POA)' : signerType === 'member' ? 'Member' : signerType },
-              { label: 'Signature', value: signerName },
-              { label: 'Relationship', value: String(waiverForm?.signerRelationship || '').trim() },
-            ].filter((row) => row.value),
-          },
-        ],
-      };
-    })();
-
-    const csSummaryPrintableEntry = (() => {
-      const sections = buildCsSummaryPrintableSections();
-      if (!sections.length) return null;
-
-      const csForm = rawForms.find((form) => {
-        const name = String(form?.name || '').trim().toLowerCase();
-        return name === 'cs member summary' || name === 'cs summary' || name.includes('cs member summary');
-      });
-      const status = String(csForm?.status || '').trim().toLowerCase();
-      const isCompleted =
-        status === 'completed' ||
-        Boolean(csForm?.dateCompleted) ||
-        Boolean((application as any)?.caspioSent) ||
-        Boolean((application as any)?.csSummarySubmittedAt);
-      // Always offer a downloadable filled CS Summary when we have printable content.
-      // Prefer completed/pushed apps, but still show when member CS data exists.
-      if (!isCompleted && sections.every((section) => section.rows.length === 0)) return null;
-
-      const identity = (() => {
-        const clean = (value: unknown, fallback: string) => {
-          const cleaned = String(value || '')
-            .trim()
-            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
-            .replace(/\s+/g, ' ');
-          return cleaned || fallback;
-        };
-        const lastName = clean((application as any)?.memberLastName, 'UnknownLast');
-        const firstName = clean((application as any)?.memberFirstName, 'UnknownFirst');
-        const mrn = clean(
-          (application as any)?.memberMrn ||
-            (application as any)?.memberMRN ||
-            (application as any)?.medicalRecordNumber ||
-            (application as any)?.mrn ||
-            (application as any)?.Member_MRN,
-          'UnknownMRN'
-        );
-        return `${lastName}, ${firstName} - ${mrn} - CS Summary.pdf`;
-      })();
-
-      return {
-        id: 'cs-summary-generated-pdf',
-        category: 'Application form',
-        documentName: 'CS Summary',
-        fileName: identity,
-        downloadURL: '',
-        filePath: '',
-        uploadedAtIso: toIso(csForm?.dateCompleted || (application as any)?.lastUpdated || (application as any)?.updatedAt),
-        inlineMode: 'cs-summary-pdf',
-        inlineSections: sections,
-      };
-    })();
-
-    const deduped = new Map<string, (typeof formEntries)[number]>();
-    [
-      ...(csSummaryPrintableEntry ? [csSummaryPrintableEntry as any] : []),
-      ...(waiversAuthorizationsFileEntry ? [waiversAuthorizationsFileEntry as any] : []),
-      ...(serviceDeliveryRootEntry ? [serviceDeliveryRootEntry] : []),
-      ...formEntries,
-      ...eligibilityEntries,
-      ...authorizationEntries,
-      ...ispEntries,
-      ...alftCompletionFileEntries,
-      ...(authorizationRequestSheetEntry ? [authorizationRequestSheetEntry] : []),
-    ].forEach((entry) => {
-      const key = `${entry.documentName}::${entry.fileName}::${entry.downloadURL || entry.filePath || entry.id || ''}`;
-      if (!deduped.has(key)) deduped.set(key, entry);
-    });
-
-    return Array.from(deduped.values()).sort((a, b) => {
-      const aMs = a.uploadedAtIso ? new Date(a.uploadedAtIso).getTime() : 0;
-      const bMs = b.uploadedAtIso ? new Date(b.uploadedAtIso).getTime() : 0;
-      return bMs - aMs;
-    });
-  })();
-  const sanitizeMemberFileName = (name: string, fallback = 'file'): string => {
-    const cleaned = String(name || '')
-      .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return cleaned || fallback;
-  };
-  const getMemberDownloadIdentity = () => {
-    const lastName = sanitizeMemberFileName(
-      String((application as any)?.memberLastName || '').trim(),
-      'UnknownLast'
-    );
-    const firstName = sanitizeMemberFileName(
-      String((application as any)?.memberFirstName || '').trim(),
-      'UnknownFirst'
-    );
-    const mrn = sanitizeMemberFileName(
-      String(
-        (application as any)?.memberMrn ||
-          (application as any)?.memberMRN ||
-          (application as any)?.medicalRecordNumber ||
-          (application as any)?.mrn ||
-          (application as any)?.Member_MRN ||
-          ''
-      ).trim(),
-      'UnknownMRN'
-    );
-    return { lastName, firstName, mrn, label: `${lastName}, ${firstName} - ${mrn}` };
-  };
-  const buildMemberLabeledDownloadName = (rawName: string, fallback = 'file'): string => {
-    const { label } = getMemberDownloadIdentity();
-    const base = sanitizeMemberFileName(rawName, fallback);
-    const extMatch = base.match(/(\.[a-z0-9]{2,8})$/i);
-    const extension = extMatch?.[1] || '';
-    const stem = extension ? base.slice(0, -extension.length) : base;
-    const labelLower = label.toLowerCase();
-    const stemLower = stem.toLowerCase();
-    if (stemLower === labelLower || stemLower.startsWith(`${labelLower} - `) || stemLower.startsWith(`${labelLower}_`)) {
-      return sanitizeMemberFileName(`${stem}${extension}`, fallback);
-    }
-    return sanitizeMemberFileName(`${label} - ${stem}${extension}`, fallback);
-  };
-  const buildMemberFileEntryDownloadName = (entry: {
-    documentName?: string;
-    fileName?: string;
-    category?: string;
-  }): string => {
-    const documentName = String(entry.documentName || '').trim();
-    const fileName = String(entry.fileName || '').trim();
-    const category = String(entry.category || '').trim().toLowerCase();
-    const ext =
-      getFileExtension(fileName) ||
-      getFileExtension(documentName) ||
-      '';
-    const { label: memberLabel } = getMemberDownloadIdentity();
-    const memberLabelLower = memberLabel.toLowerCase();
-    const fileNameLower = fileName.toLowerCase();
-    // Pathway uploads already store "Last, First - MRN - Proof of Income N - …" — do not re-prefix.
-    if (
-      fileName &&
-      (fileNameLower === memberLabelLower ||
-        fileNameLower.startsWith(`${memberLabelLower} - `) ||
-        fileNameLower.startsWith(`${memberLabelLower}_`))
-    ) {
-      return buildMemberLabeledDownloadName(fileName);
-    }
-    const docLabel = sanitizeMemberFileName(
-      documentName ? getDocumentLabel(documentName) : '',
-      'Document'
-    );
-    const originalStem = sanitizeMemberFileName(
-      fileName ? fileName.replace(/\.[a-z0-9]{2,8}$/i, '') : '',
-      ''
-    );
-    const looksGenericSourceName =
-      !originalStem ||
-      originalStem.toLowerCase() === docLabel.toLowerCase() ||
-      /^screen.?shot/i.test(originalStem) ||
-      /^image\b/i.test(originalStem) ||
-      /^img[_-]?\d+/i.test(originalStem) ||
-      /^photo/i.test(originalStem) ||
-      /^document$/i.test(originalStem);
-    const preferDocumentLabel =
-      category === 'pathway upload' ||
-      looksGenericSourceName ||
-      (Boolean(documentName) && !fileName.toLowerCase().includes(docLabel.toLowerCase().slice(0, 8)));
-
-    let baseName = fileName || `${docLabel}${ext || ''}` || 'file';
-    if (preferDocumentLabel) {
-      baseName =
-        !looksGenericSourceName && originalStem
-          ? `${docLabel} - ${originalStem}${ext || ''}`
-          : `${docLabel}${ext || ''}`;
-    }
-    return buildMemberLabeledDownloadName(baseName);
-  };
-  /** Number same-document uploads: Proof of Income 1.pdf, Proof of Income 2.pdf, … */
+  const memberFileEntries = buildMemberFileEntries({
+    application,
+    alftCompletionFileEntries,
+    isKaiserPlan,
+    buildCsSummaryPrintableSections,
+  });
+  const sanitizeMemberFileName = sanitizeMemberFileNameBase;
+  const buildMemberLabeledDownloadName = (rawName: string, fallback = 'file'): string =>
+    buildMemberLabeledDownloadNameFor(application, rawName, fallback);
   const buildDistinctMemberFileDownloadName = (
-    entry: { id?: string; documentName?: string; fileName?: string; category?: string; filePath?: string },
-    allEntries: Array<{ id?: string; documentName?: string; fileName?: string; category?: string; filePath?: string }>
-  ): string => {
-    const documentName = String(entry.documentName || '').trim();
-    const isProofIncome = /^proof\s+of\s+income\b/i.test(documentName);
-    // Group all Proof of Income variants together so multi-uploads stay uniquely numbered.
-    const siblings = isProofIncome
-      ? allEntries.filter((row) => /^proof\s+of\s+income\b/i.test(String(row.documentName || '').trim()))
-      : documentName
-        ? allEntries.filter(
-            (row) => String(row.documentName || '').trim().toLowerCase() === documentName.toLowerCase()
-          )
-        : [entry];
-    const sourceExt =
-      getFileExtension(String(entry.fileName || '')) ||
-      getFileExtension(String(entry.filePath || '').split('/').pop() || '') ||
-      '.pdf';
-    const foundIdx = siblings.findIndex((row) => Boolean(entry.id) && row.id === entry.id);
-    const index = foundIdx >= 0 ? foundIdx + 1 : 1;
-
-    if (isProofIncome) {
-      const monthMatch = documentName.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-      const incomeMonth =
-        monthMatch?.[1] ||
-        documentName.replace(/^proof\s+of\s+income\s*\d*\s*[-–—:]?\s*/i, '').trim() ||
-        '';
-      const label = buildProofOfIncomeFileLabel({
-        sequence: siblings.length > 1 ? index : Math.max(1, index),
-        incomeMonth: incomeMonth || undefined,
-      });
-      return buildMemberLabeledDownloadName(`${label}${sourceExt}`);
-    }
-
-    const labeled = buildMemberFileEntryDownloadName(entry);
-    if (siblings.length <= 1) {
-      if (/\.[a-z0-9]{2,8}$/i.test(labeled)) return labeled;
-      return `${labeled}${sourceExt}`;
-    }
-    const extMatch = labeled.match(/(\.[a-z0-9]{2,8})$/i);
-    const extension = extMatch?.[1] || sourceExt;
-    const stem = extension && labeled.toLowerCase().endsWith(extension.toLowerCase())
-      ? labeled.slice(0, -extension.length)
-      : labeled;
-    const cleanStem = stem
-      .replace(/\s+\d+$/, '')
-      .replace(/(Proof of Income|Med List|Eligibility Screenshot|Medicine List)\d+$/i, '$1')
-      .trim();
-    return `${cleanStem} ${index}${extension}`;
-  };
+    entry: MemberFileEntryNameInput,
+    allEntries: MemberFileEntryNameInput[]
+  ): string => buildDistinctMemberFileDownloadNameFor(application, entry, allEntries);
   const parseStoragePathFromUrl = (url: string): string => {
     try {
       const input = String(url || '').trim();
@@ -6816,122 +6173,7 @@ function ApplicationDetailPageContent() {
       memberFilesDownloadAbortRef.current = null;
     }
   };
-  const MemberFilesDialog = ({
-    triggerLabel,
-    triggerClassName,
-    triggerVariant = 'outline',
-  }: {
-    triggerLabel: string;
-    triggerClassName?: string;
-    triggerVariant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
-  }) => (
-    <Dialog open={isMemberFilesDialogOpen} onOpenChange={setIsMemberFilesDialogOpen}>
-      <DialogTrigger asChild>
-        <Button variant={triggerVariant} className={triggerClassName || 'w-full justify-start gap-2'}>
-          <File className="h-4 w-4" />
-          {triggerLabel}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-auto">
-        <DialogHeader>
-          <DialogTitle>Files in Application</DialogTitle>
-          <DialogDescription>
-            All member files in this application, including the completed CS Summary, eligibility, authorization, and ISP
-            uploads.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex items-center justify-end gap-2">
-          {isDownloadingAllMemberFiles ? (
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={cancelDownloadAllMemberFiles}
-            >
-              Cancel download
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void downloadAllMemberFiles()}
-            disabled={isDownloadingAllMemberFiles || memberFileEntries.length === 0}
-          >
-            {isDownloadingAllMemberFiles ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Downloading...
-              </>
-            ) : (
-              <>
-                <Download className="mr-2 h-4 w-4" />
-                Download all files (ZIP)
-              </>
-            )}
-          </Button>
-        </div>
-        {isDownloadingAllMemberFiles ? (
-          <div className="space-y-2">
-            <Progress value={memberFilesDownloadProgress} className="h-2 w-full" />
-            <div className="text-xs text-muted-foreground">
-              {memberFilesDownloadStatusLabel || `Preparing files... ${memberFilesDownloadProgress}%`}
-            </div>
-          </div>
-        ) : null}
-        {memberFileEntries.length === 0 ? (
-          <div className="rounded-md border p-3 text-sm text-muted-foreground">No uploaded files found yet.</div>
-        ) : (
-          <div className="space-y-2">
-            {memberFileEntries.map((entry) => (
-              <div key={entry.id} className="rounded-md border p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs text-muted-foreground">{entry.category}</div>
-                  {entry.uploadedAtIso ? (
-                    <div className="text-xs text-muted-foreground">{format(new Date(entry.uploadedAtIso), 'MMM d, yyyy h:mm a')}</div>
-                  ) : null}
-                </div>
-                <div className="text-sm font-medium">{entry.documentName}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {buildDistinctMemberFileDownloadName(entry, memberFileEntries)}
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleViewMemberFile(entry)}
-                    disabled={Boolean(memberFileUrlLoading[entry.id])}
-                  >
-                    {memberFileUrlLoading[entry.id] ? (
-                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Eye className="mr-2 h-3.5 w-3.5" />
-                    )}
-                    View
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleDownloadMemberFile(entry)}
-                    disabled={Boolean(memberFileUrlLoading[entry.id])}
-                  >
-                    {memberFileUrlLoading[entry.id] ? (
-                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="mr-2 h-3.5 w-3.5" />
-                    )}
-                    Download
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
+  const openMemberFilesDialog = () => setIsMemberFilesDialogOpen(true);
   const parseCurrencyAmount = (value: unknown): number | null => {
     if (value == null) return null;
     const normalized = String(value).replace(/[^0-9.]/g, '').trim();
@@ -10260,207 +9502,10 @@ function ApplicationDetailPageContent() {
                       </Button>
                     )}
                     {isCsSummaryReq && (
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <Button variant="secondary" className="flex-1">
-                            Quick View
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[90vh] overflow-y-auto">
-                          <DialogHeader>
-                            <DialogTitle className="text-xl">
-                              CS Summary: {application.memberFirstName} {application.memberLastName}
-                            </DialogTitle>
-                            <DialogDescription>
-                              Complete CS Member Summary form data • {application.healthPlan} • {application.pathway}
-                            </DialogDescription>
-                          </DialogHeader>
-                          <div className="space-y-6 py-4 px-2">
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Member Information</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">First Name</p><p className="font-semibold">{application.memberFirstName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Last Name</p><p className="font-semibold">{application.memberLastName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Date of Birth</p><p className="font-semibold">{application.memberDob ? format(new Date(String(application.memberDob)), 'PPP') : <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Age</p><p className="font-semibold">{(application as any).memberAge || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Medi-Cal Number</p><p className="font-semibold">{application.memberMediCalNum || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Medical Record Number (MRN)</p><p className="font-semibold">{application.memberMrn || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Preferred Language</p><p className="font-semibold">{application.memberLanguage || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">County</p><p className="font-semibold">{application.currentCounty || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <QuickViewMcpAddressSection application={application as any} />
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Referrer Information</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Name</p><p className="font-semibold">{`${application.referrerFirstName || ''} ${application.referrerLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Email</p><p className="font-semibold">{application.referrerEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Phone</p><p className="font-semibold">{application.referrerPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Relationship</p><p className="font-semibold">{application.referrerRelationship || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Agency</p><p className="font-semibold">{application.agency || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Submitting Placement Agency</p><p className="font-semibold">{(application as any).placementAgency || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Placement Agency Contact</p><p className="font-semibold">{(application as any).placementAgencyContact || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Placement Agency Phone</p><p className="font-semibold">{(application as any).placementAgencyPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Placement Agency Email</p><p className="font-semibold">{(application as any).placementAgencyEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Primary Contact</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Name</p><p className="font-semibold">{`${application.bestContactFirstName || ''} ${application.bestContactLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Relationship</p><p className="font-semibold">{application.bestContactRelationship || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Phone</p><p className="font-semibold">{application.bestContactPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Email</p><p className="font-semibold">{application.bestContactEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Language</p><p className="font-semibold">{application.bestContactLanguage || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Legal Representative</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Member Has Capacity</p><p className="font-semibold">{(['notApplicable', 'capacity_has_poa', 'same_as_primary', 'same_as_submitter', 'different'].includes(String(application.hasLegalRep || '')) ? 'Yes, member has capacity' : ['no_has_rep', 'no_capacity_has_rep'].includes(String(application.hasLegalRep || '')) ? 'No, member lacks capacity' : 'Unknown')}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Has Legal Representative</p><p className="font-semibold">{String(application.hasLegalRep || '') || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Rep Name</p><p className="font-semibold">{`${application.repFirstName || ''} ${application.repLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Rep Relationship</p><p className="font-semibold">{application.repRelationship || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Rep Phone</p><p className="font-semibold">{application.repPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Rep Email</p><p className="font-semibold">{application.repEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Current Location</h3>
-                              <p className="mb-2 text-xs text-muted-foreground">
-                                Where the member is living now (facility / SNF / home) — separate from MCP Address for Member above.
-                              </p>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Current Location Type</p><p className="font-semibold">{application.currentLocation || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Current Location Name</p><p className="font-semibold">{application.currentLocationName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Current Address</p><p className="font-semibold">{[
-                                  String(application.currentAddress || '').trim(),
-                                  String(application.currentCity || '').trim(),
-                                  [String(application.currentState || '').trim(), String(application.currentZip || '').trim()].filter(Boolean).join(' '),
-                                  String(application.currentCounty || '').trim(),
-                                ].filter(Boolean).join(', ').replace(/,\s*,/g, ', ').trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Health Plan & Pathway</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Health Plan</p><p className="font-semibold">{application.healthPlan || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Pathway</p><p className="font-semibold">{application.pathway || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                {application.pathway === 'SNF Diversion' ? (
-                                  <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Reason for Diversion</p><p className="font-semibold">{application.snfDiversionReason || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                ) : null}
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">ISP Information</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">ISP Contact Name</p><p className="font-semibold">{`${application.ispFirstName || ''} ${application.ispLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">ISP Contact Phone</p><p className="font-semibold">{application.ispPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Also Contact Primary for ISP</p><p className="font-semibold">{application.ispSecondaryContactSameAsPrimary ? 'Yes' : 'No'}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Secondary ISP Contact Name</p><p className="font-semibold">{`${application.ispSecondaryFirstName || ''} ${application.ispSecondaryLastName || ''}`.trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Secondary ISP Contact Phone</p><p className="font-semibold">{application.ispSecondaryPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Secondary ISP Contact Email</p><p className="font-semibold">{application.ispSecondaryEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Secondary ISP Relationship</p><p className="font-semibold">{application.ispSecondaryRelationship || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">ISP Assessment Location</p><p className="font-semibold">{[
-                                  String(application.ispAddress || '').trim(),
-                                  String(application.ispCity || '').trim(),
-                                  [String(application.ispState || '').trim(), String(application.ispZip || '').trim()].filter(Boolean).join(' '),
-                                ].filter(Boolean).join(', ').replace(/,\s*,/g, ', ').trim() || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">RCFE Information</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">On ALW Waitlist?</p><p className="font-semibold">{application.onALWWaitlist || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Has Preferred RCFE?</p><p className="font-semibold">{application.hasPrefRCFE || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">RCFE Name</p><p className="font-semibold">{application.rcfeName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">RCFE Address</p><p className="font-semibold">{application.rcfeAddress || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Preferred RCFE Cities</p><p className="font-semibold">{application.rcfePreferredCities || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">RCFE Admin First Name</p><p className="font-semibold">{application.rcfeAdminFirstName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">RCFE Admin Last Name</p><p className="font-semibold">{application.rcfeAdminLastName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">RCFE Admin Phone</p><p className="font-semibold">{application.rcfeAdminPhone || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">RCFE Admin Email</p><p className="font-semibold">{application.rcfeAdminEmail || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Financial Information</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Income Source</p><p className="font-semibold">{application.incomeSource || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Has Medi-Cal</p><p className="font-semibold">{application.hasMediCal ? 'Yes' : 'No'}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Medi-Cal Number</p><p className="font-semibold">{application.memberMediCalNum || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Share of Cost</p><p className="font-semibold">{application.shareOfCost || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Room & Board Agreement</p><p className="font-semibold">{(() => {
-                                  const forms = (application as any)?.forms || [];
-                                  const form = forms.find((f: any) => {
-                                    const name = String(f?.name || '').trim();
-                                    return name === 'Room and Board/Tier Level Agreement' || name === 'Room and Board/Tier Level Commitment' || name === 'Room and Board Commitment';
-                                  });
-                                  const ack = form?.ackRoomAndBoard ?? (application as any)?.ackRoomAndBoard;
-                                  if (ack === true) return 'Agrees';
-                                  if (ack === false) return 'Does not agree';
-                                  return 'Not provided';
-                                })()}</p></div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            <div>
-                              <h3 className="text-lg font-semibold mb-2 text-primary">Application Status & Tracking</h3>
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                <div><p className="text-sm text-muted-foreground">Submission Status</p><p className="font-semibold">{application.status || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Submitted Date</p><p className="font-semibold">{formatDateTimeValue(application.submissionDate) || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Last Updated</p><p className="font-semibold">{formatDateTimeValue(application.lastUpdated) || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div><p className="text-sm text-muted-foreground">Submitted By</p><p className="font-semibold">{application.referrerName || <span className="font-normal text-gray-400">N/A</span>}</p></div>
-                                <div className="md:col-span-2">
-                                  <p className="text-sm text-muted-foreground">Application ID</p>
-                                  <p className="font-semibold">{application.id || <span className="font-normal text-gray-400">N/A</span>}</p>
-                                  <p className="mt-1 text-sm text-muted-foreground">
-                                    Client_ID2:{' '}
-                                    <span className="font-semibold text-foreground">
-                                      {String((application as any)?.client_ID2 || (application as any)?.clientId2 || '').trim() || 'Pending (set after Caspio push)'}
-                                    </span>
-                                  </p>
-                                </div>
-                              </div>
-                              <Separator className="my-6" />
-                            </div>
-
-                            {(application.additionalNotes || application.specialInstructions) ? (
-                              <div>
-                                <h3 className="text-lg font-semibold mb-2 text-primary">Additional Information</h3>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-                                  {application.additionalNotes ? (
-                                    <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Additional Notes</p><p className="font-semibold whitespace-pre-wrap">{application.additionalNotes}</p></div>
-                                  ) : null}
-                                  {application.specialInstructions ? (
-                                    <div className="md:col-span-2"><p className="text-sm text-muted-foreground">Special Instructions</p><p className="font-semibold whitespace-pre-wrap">{application.specialInstructions}</p></div>
-                                  ) : null}
-                                </div>
-                              </div>
-                            ) : null}
-                          </div>
-                        </DialogContent>
-                      </Dialog>
+                      <ApplicationQuickViewDialog
+                        application={application}
+                        trigger={<Button variant="secondary" className="flex-1">Quick View</Button>}
+                      />
                     )}
                 </div>
             );
@@ -11343,11 +10388,26 @@ function ApplicationDetailPageContent() {
         </Card>
 
         <div className="flex justify-end">
-          <MemberFilesDialog
-            triggerLabel="View Files in Application"
-            triggerClassName="justify-start gap-2"
+          <MemberFilesTriggerButton
+            label="View Files in Application"
+            className="justify-start gap-2"
+            onOpen={openMemberFilesDialog}
           />
         </div>
+        <MemberFilesDialog
+          open={isMemberFilesDialogOpen}
+          onOpenChange={setIsMemberFilesDialogOpen}
+          entries={memberFileEntries}
+          getDownloadName={(entry) => buildDistinctMemberFileDownloadName(entry, memberFileEntries)}
+          urlLoadingById={memberFileUrlLoading}
+          onView={(entry) => void handleViewMemberFile(entry)}
+          onDownload={(entry) => void handleDownloadMemberFile(entry)}
+          isDownloadingAll={isDownloadingAllMemberFiles}
+          downloadProgress={memberFilesDownloadProgress}
+          downloadStatusLabel={memberFilesDownloadStatusLabel}
+          onDownloadAll={() => void downloadAllMemberFiles()}
+          onCancelDownloadAll={cancelDownloadAllMemberFiles}
+        />
         <DocumentPreviewDialog
           documentPreview={documentPreview}
           setDocumentPreview={setDocumentPreview}
@@ -11440,7 +10500,7 @@ function ApplicationDetailPageContent() {
               isLoadingMemberPortalLoginLog={isLoadingMemberPortalLoginLog}
             />
             <MemberDocumentsQuickActions
-              MemberFilesDialog={MemberFilesDialog}
+              onOpenMemberFiles={openMemberFilesDialog}
               isKaiserAuthReceivedIntake={isKaiserAuthReceivedIntake}
               application={application}
               effectiveCaspioCalAIMStatus={effectiveCaspioCalAIMStatus}

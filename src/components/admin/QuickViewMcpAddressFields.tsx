@@ -57,13 +57,3 @@ export function QuickViewMcpAddressSection({
     </div>
   );
 }
-
-/** @deprecated Use QuickViewMcpAddressSection — kept so older imports keep typechecking during edit. */
-export function QuickViewMcpAddressFields({
-  application,
-}: {
-  application: Record<string, unknown> | null | undefined;
-  Field?: unknown;
-}) {
-  return <QuickViewMcpAddressSection application={application} />;
-}

@@ -15,7 +15,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { format, parse, differenceInHours } from 'date-fns';
 import { Timestamp } from 'firebase/firestore';
-import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AlertTriangle, Sparkles, FileText, ExternalLink, CheckCircle2, Mail, Bell, Download, Loader2 } from 'lucide-react';
 import type { Application } from '@/lib/definitions';
@@ -45,7 +44,7 @@ import {
   buildMemberLabeledPdfFileName,
   buildWaiversPdfSectionsFromApplication,
 } from '@/lib/waivers-pdf-sections';
-import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
+import { ApplicationQuickViewDialog } from '@/components/admin/ApplicationQuickView';
 import {
   getFormerlyHealthNetLabel,
   getHealthNetTransitionBadgeText,
@@ -399,13 +398,6 @@ const isKaiserNotInterestedStatus = (value: unknown) => {
   );
 };
 
-const QuickViewField = ({ label, value, fullWidth = false }: { label: string, value?: string | number | boolean | null | readonly string[], fullWidth?: boolean }) => (
-    <div className={fullWidth ? 'col-span-2' : ''}>
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="font-semibold">{String(value) || <span className="font-normal text-gray-400">N/A</span>}</p>
-    </div>
-);
-
 const formatDate = (date: any) => {
     if (!date) return 'N/A';
     if (typeof date === 'string') {
@@ -426,211 +418,25 @@ const formatDate = (date: any) => {
     return 'Invalid Date';
 };
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <div>
-        <h3 className="text-lg font-semibold mb-2 text-primary">{title}</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
-            {children}
-        </div>
-        <Separator className="my-6" />
-    </div>
-);
-
-const QuickViewDialog = ({ application }: { application: WithId<Application & FormValues> }) => {
-    
-    const getCapacityStatus = (hasLegalRepValue: Application['hasLegalRep']) => {
-        switch(hasLegalRepValue) {
-            case 'unknown':
-                return 'Unknown';
-            case 'notApplicable':
-            case 'capacity_has_poa':
-            case 'same_as_primary':
-            case 'same_as_submitter':
-            case 'different':
-                return 'Yes, member has capacity';
-            case 'no_capacity_has_rep':
-            case 'no_has_rep': 
-                return 'No, member lacks capacity';
-            default: 
-                return 'Unknown';
+const QuickViewDialog = ({ application }: { application: WithId<Application & FormValues> }) => (
+    <ApplicationQuickViewDialog
+        application={application}
+        trigger={
+            <Button variant="link" className="text-sm font-medium text-primary hover:underline p-0 h-auto">
+                <FileText className="h-3 w-3 mr-1" />
+                Quick View
+            </Button>
         }
-    }
-
-    const roomBoardAgreementLabel = (() => {
-        const forms = (application as any)?.forms || [];
-        const form = forms.find((f: any) => {
-          const name = String(f?.name || '').trim();
-          return (
-            name === 'Room and Board/Tier Level Agreement' ||
-            name === 'Room and Board/Tier Level Commitment' ||
-            name === 'Room and Board Commitment'
-          );
-        });
-        const ack = form?.ackRoomAndBoard ?? (application as any)?.ackRoomAndBoard;
-        if (ack === true) return 'Agrees';
-        if (ack === false) return 'Does not agree';
-        return 'Not provided';
-    })();
-    
-    return (
-         <Dialog>
-            <DialogTrigger asChild>
-                <Button variant="link" className="text-sm font-medium text-primary hover:underline p-0 h-auto">
-                    <FileText className="h-3 w-3 mr-1" />
-                    Quick View
-                </Button>
-            </DialogTrigger>
-            <DialogContent className="w-[95vw] sm:max-w-5xl max-h-[90vh] flex flex-col">
-                <DialogHeader className="flex-shrink-0">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <DialogTitle className="text-xl">CS Summary: {application.memberFirstName} {application.memberLastName}</DialogTitle>
-                            <DialogDescription>
-                                Complete CS Member Summary form data • {application.healthPlan} • {application.pathway}
-                            </DialogDescription>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="outline" size="sm" asChild>
-                                <Link href={buildAdminApplicationHref(application)}>
-                                    <ExternalLink className="h-4 w-4 mr-2" />
-                                    Full Details
-                                </Link>
-                            </Button>
-                        </div>
-                    </div>
-                </DialogHeader>
-                <div className="flex-grow overflow-y-auto">
-                    <div className="space-y-6 py-4 px-2">
-                    <Section title="Member Information">
-                        <QuickViewField label="First Name" value={application.memberFirstName} />
-                        <QuickViewField label="Last Name" value={application.memberLastName} />
-                        <QuickViewField label="Date of Birth" value={formatDate(application.memberDob)} />
-                        <QuickViewField label="Age" value={application.memberAge} />
-                        <QuickViewField label="Medi-Cal Number" value={application.memberMediCalNum} />
-                        <QuickViewField label="Medical Record Number (MRN)" value={application.memberMrn} />
-                        <QuickViewField label="Preferred Language" value={application.memberLanguage} />
-                        <QuickViewField label="County" value={application.currentCounty} />
-                    </Section>
-
-                    <QuickViewMcpAddressSection application={application as Record<string, unknown>} />
-
-                    <Section title="Referrer Information">
-                        <QuickViewField label="Name" value={`${application.referrerFirstName} ${application.referrerLastName}`} />
-                        <QuickViewField label="Email" value={application.referrerEmail} />
-                        <QuickViewField label="Phone" value={application.referrerPhone} />
-                        <QuickViewField label="Relationship" value={application.referrerRelationship} />
-                        <QuickViewField label="Agency" value={application.agency} />
-                        <QuickViewField label="Submitting Placement Agency" value={(application as any).placementAgency} />
-                        <QuickViewField label="Placement Agency Contact" value={(application as any).placementAgencyContact} />
-                        <QuickViewField label="Placement Agency Phone" value={(application as any).placementAgencyPhone} />
-                        <QuickViewField label="Placement Agency Email" value={(application as any).placementAgencyEmail} />
-                    </Section>
-
-                    <Section title="Primary Contact">
-                        <QuickViewField label="Name" value={`${application.bestContactFirstName} ${application.bestContactLastName}`} />
-                        <QuickViewField label="Relationship" value={application.bestContactRelationship} />
-                        <QuickViewField label="Phone" value={application.bestContactPhone} />
-                        <QuickViewField label="Email" value={application.bestContactEmail} />
-                        <QuickViewField label="Language" value={application.bestContactLanguage} />
-                    </Section>
-
-                    <Section title="Legal Representative">
-                        <QuickViewField label="Member Has Capacity" value={getCapacityStatus(application.hasLegalRep)} />
-                        <QuickViewField label="Has Legal Representative" value={application.hasLegalRep} />
-                        <QuickViewField label="Rep Name" value={`${application.repFirstName || ''} ${application.repLastName || ''}`.trim() || 'N/A'} />
-                        <QuickViewField label="Rep Relationship" value={application.repRelationship} />
-                        <QuickViewField label="Rep Phone" value={application.repPhone} />
-                        <QuickViewField label="Rep Email" value={application.repEmail} />
-                    </Section>
-                    
-                    <Section title="Current Location">
-                        <QuickViewField label="Current Location Type" value={application.currentLocation} />
-                        <QuickViewField label="Current Location Name" value={application.currentLocationName} />
-                        <QuickViewField
-                          label="Current Address"
-                          value={[
-                            String(application.currentAddress || '').trim(),
-                            String(application.currentCity || '').trim(),
-                            [String(application.currentState || '').trim(), String(application.currentZip || '').trim()]
-                              .filter(Boolean)
-                              .join(' '),
-                            String(application.currentCounty || '').trim(),
-                          ]
-                            .filter(Boolean)
-                            .join(', ')
-                            .replace(/,\s*,/g, ', ')
-                            .trim()}
-                          fullWidth
-                        />
-                    </Section>
-                    
-                    <Section title="Health Plan & Pathway">
-                        <QuickViewField label="Health Plan" value={application.healthPlan} />
-                        <QuickViewField label="Pathway" value={application.pathway} />
-                        {application.pathway === 'SNF Diversion' && <QuickViewField label="Reason for Diversion" value={application.snfDiversionReason} fullWidth />}
-                    </Section>
-
-                     <Section title="ISP Information">
-                        <QuickViewField label="ISP Contact Name" value={`${application.ispFirstName} ${application.ispLastName}`} />
-                        <QuickViewField label="ISP Contact Phone" value={application.ispPhone} />
-                        <QuickViewField
-                          label="ISP Assessment Location"
-                          value={[
-                            String(application.ispAddress || '').trim(),
-                            String(application.ispCity || '').trim(),
-                            [String(application.ispState || '').trim(), String(application.ispZip || '').trim()]
-                              .filter(Boolean)
-                              .join(' '),
-                          ]
-                            .filter(Boolean)
-                            .join(', ')
-                            .replace(/,\s*,/g, ', ')
-                            .trim()}
-                          fullWidth
-                        />
-                    </Section>
-
-                    <Section title="RCFE Information">
-                        <QuickViewField label="On ALW Waitlist?" value={application.onALWWaitlist} />
-                        <QuickViewField label="Has Preferred RCFE?" value={application.hasPrefRCFE} />
-                        <QuickViewField label="RCFE Name" value={application.rcfeName} fullWidth />
-                        <QuickViewField label="RCFE Address" value={application.rcfeAddress} fullWidth />
-                        <QuickViewField label="Preferred RCFE Cities" value={application.rcfePreferredCities} fullWidth />
-                        <QuickViewField label="RCFE Admin First Name" value={application.rcfeAdminFirstName} />
-                        <QuickViewField label="RCFE Admin Last Name" value={application.rcfeAdminLastName} />
-                        <QuickViewField label="RCFE Admin Phone" value={application.rcfeAdminPhone} />
-                        <QuickViewField label="RCFE Admin Email" value={application.rcfeAdminEmail} />
-                    </Section>
-
-                    <Section title="Financial Information">
-                        <QuickViewField label="Income Source" value={application.incomeSource} />
-                        <QuickViewField label="Has Medi-Cal" value={application.hasMediCal ? 'Yes' : 'No'} />
-                        <QuickViewField label="Medi-Cal Number" value={application.memberMediCalNum} />
-                        <QuickViewField label="Share of Cost" value={application.shareOfCost} />
-                        <QuickViewField label="Room & Board Agreement" value={roomBoardAgreementLabel} />
-                    </Section>
-
-                    <Section title="Application Status & Tracking">
-                        <QuickViewField label="Submission Status" value={application.status} />
-                        <QuickViewField label="Submitted Date" value={application.submissionDate ? format((application.submissionDate as Timestamp).toDate(), 'PPP p') : 'N/A'} />
-                        <QuickViewField label="Last Updated" value={application.lastUpdated ? format((application.lastUpdated as Timestamp).toDate(), 'PPP p') : 'N/A'} />
-                        <QuickViewField label="Submitted By" value={application.referrerName || 'N/A'} />
-                        <QuickViewField label="Application ID" value={application.id} fullWidth />
-                    </Section>
-
-                    {/* Additional Notes Section */}
-                    {(application.additionalNotes || application.specialInstructions) && (
-                        <Section title="Additional Information">
-                            {application.additionalNotes && <QuickViewField label="Additional Notes" value={application.additionalNotes} fullWidth />}
-                            {application.specialInstructions && <QuickViewField label="Special Instructions" value={application.specialInstructions} fullWidth />}
-                        </Section>
-                    )}
-                    </div>
-                </div>
-            </DialogContent>
-        </Dialog>
-    )
-}
+        headerActions={
+            <Button variant="outline" size="sm" asChild>
+                <Link href={buildAdminApplicationHref(application)}>
+                    <ExternalLink className="h-4 w-4 mr-2" />
+                    Full Details
+                </Link>
+            </Button>
+        }
+    />
+);
 
 const FilesQuickViewDialog = ({ application }: { application: WithId<Application & FormValues> }) => {
   const { toast } = useToast();
