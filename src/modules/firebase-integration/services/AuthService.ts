@@ -13,6 +13,7 @@ import { auth, db } from '@/firebase';
 import { FirebaseErrorHandler } from '../utils/errorHandler';
 import { isHardcodedAdminEmail } from '@/lib/admin-emails';
 import type { FirebaseUser } from '../types';
+import { logger, maskEmail } from '@/lib/logger';
 
 export class AuthService {
   private auth: Auth;
@@ -217,7 +218,7 @@ export class AuthService {
   private async logLoginActivity(user: FirebaseUser): Promise<void> {
     try {
       // This would integrate with your activity logging system
-      console.log(`✅ User logged in: ${user.email}`);
+      logger.debug(`✅ User logged in: ${maskEmail(user.email)}`);
       
       // TODO: Implement actual activity logging
       // await this.firestoreService.createDocument('loginLogs', {

@@ -61,6 +61,7 @@ import {
 import { applicationInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { ApplicationQuickViewDialog } from '@/components/admin/ApplicationQuickView';
+import { logger, maskEmail, maskName } from '@/lib/logger';
 
 const SNF_FACESHEET_REQUIREMENT = {
   id: 'snf-facesheet',
@@ -920,7 +921,7 @@ function PathwayPageContent() {
     setUploadProgress((prev) => ({ ...prev, [requirementTitle]: 0 }));
 
     try {
-      console.log('Attempting upload with user:', user?.email, 'applicationId:', applicationId);
+      logger.debug('Attempting upload with user:', maskEmail(user?.email), 'applicationId:', applicationId);
       const existingFormInfoForCount =
         replaceExistingForm || (formStatusMap.get(requirementTitle) as FormStatusType | undefined);
       const existingUploadCount = Array.isArray((existingFormInfoForCount as any)?.uploadedFiles)
@@ -1363,7 +1364,7 @@ function PathwayPageContent() {
         // Trigger Health Net notifications if this is a Health Net application
         if (application?.healthPlan === 'Health Net') {
           try {
-            console.log('🏥 Triggering Health Net notifications for:', application.memberFirstName, application.memberLastName);
+            logger.debug('🏥 Triggering Health Net notifications for:', maskName(application.memberFirstName, application.memberLastName));
             
             const notificationData = {
               memberName: `${application.memberFirstName} ${application.memberLastName}`.trim(),

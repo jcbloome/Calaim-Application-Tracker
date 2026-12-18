@@ -34,6 +34,7 @@ import {
   applicationIdFromRedirectPath,
   claimAdminStartedApplicationsClient,
 } from '@/lib/claim-admin-started-client';
+import { logger } from '@/lib/logger';
 
 function LoginPageContent() {
   const auth = useAuth();
@@ -168,7 +169,7 @@ function LoginPageContent() {
     setError(null);
     isSigningInRef.current = true;
 
-    console.log('🔍 User Login Debug: Sign in attempt started', { email: normalizedEmail });
+    logger.debug('🔍 User Login Debug: Sign in attempt started', { email: normalizedEmail });
 
     if (!auth || !firestore) {
       const errorMsg = 'Firebase services are not available.';

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCaspioServerAccessToken, getCaspioServerConfig } from '@/lib/caspio-server-auth';
+import { logger, maskName } from '@/lib/logger';
 
 interface TestClient {
   firstName: string;
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
     console.log('🔑 Getting Caspio access token...');
     const accessToken = await getCaspioServerAccessToken(caspioConfig);
     
-    console.log(`👤 Testing client: ${testClient.firstName} ${testClient.lastName}`);
+    logger.debug(`👤 Testing client: ${maskName(testClient.firstName, testClient.lastName)}`);
 
     if (dryRun) {
       console.log('🧪 Dry run mode: building payload preview only.');
@@ -141,7 +142,7 @@ async function createClientRecord(accessToken: string, baseUrl: string, testClie
     Senior_Last: testClient.seniorLast || testClient.lastName
   };
   
-  console.log('📝 Creating client with data:', clientData);
+  logger.debug('📝 Creating client with data:', clientData);
   
   const response = await fetch(clientTableUrl, {
     method: 'POST',
@@ -192,7 +193,7 @@ async function findCreatedClientRecord(accessToken: string, baseUrl: string, tes
   // Query for the client we just created by First_Name and Last_Name
   const queryUrl = `${clientRecordUrl}?q.where=First_Name='${testClient.firstName}' AND Last_Name='${testClient.lastName}'&q.orderBy=client_ID2 DESC&q.limit=1`;
   
-  console.log(`🔍 Searching for created client: ${testClient.firstName} ${testClient.lastName}`);
+  logger.debug(`🔍 Searching for created client: ${maskName(testClient.firstName, testClient.lastName)}`);
   
   const response = await fetch(queryUrl, {
     method: 'GET',
@@ -516,7 +517,7 @@ async function createMemberRecord(
     ...mappedFields,
   };
   
-  console.log('📝 Creating member with enhanced data:', payload);
+  logger.debug('📝 Creating member with enhanced data:', payload);
 
   if (dryRun) {
     return {

@@ -3,6 +3,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { logger, maskEmail } from '@/lib/logger';
 
 interface ResetTokenData {
   email: string;
@@ -60,15 +61,15 @@ class ResetTokenStore {
   set(token: string, data: ResetTokenData): void {
     this.tokens.set(token, data);
     this.saveTokensToFile();
-    console.log(`💾 Stored reset token for: ${data.email} (expires: ${new Date(data.expires).toLocaleString()})`);
+    logger.debug(`💾 Stored reset token for: ${maskEmail(data.email)} (expires: ${new Date(data.expires).toLocaleString()})`);
   }
 
   get(token: string): ResetTokenData | undefined {
     const data = this.tokens.get(token);
     if (data) {
-      console.log(`🔍 Found reset token for: ${data.email}`);
+      logger.debug(`🔍 Found reset token for: ${maskEmail(data.email)}`);
     } else {
-      console.log(`❌ Reset token not found: ${token.substring(0, 8)}...`);
+      logger.debug('❌ Reset token not found');
     }
     return data;
   }

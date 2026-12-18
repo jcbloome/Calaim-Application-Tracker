@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logger, maskEmail } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,8 +20,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log('🗑️ Development mode: Manual user deletion required');
-    console.log('📧 Email to delete:', email);
+    logger.debug('🗑️ Development mode: Manual user deletion required');
+    logger.debug('📧 Email to delete:', maskEmail(email));
     
     return NextResponse.json({
       message: 'Development mode: Use Firebase Console to manually delete user',

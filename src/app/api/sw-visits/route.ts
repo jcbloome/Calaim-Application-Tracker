@@ -4,6 +4,7 @@ import {
   generateFlagReasons,
   getNotificationUrgency 
 } from '@/lib/visit-notifications';
+import { logger } from '@/lib/logger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -1063,7 +1064,7 @@ export async function POST(req: NextRequest) {
         geolocation: visitData.geolocation
       });
 
-      console.log('🚨 Visit flagged for immediate attention:', {
+      logger.info('🚨 Visit flagged for immediate attention:', {
         memberName: visitData.memberName,
         rcfeName: visitData.rcfeName,
         urgency,

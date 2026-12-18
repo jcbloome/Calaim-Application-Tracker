@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { sendStaffAssignmentEmail } from '@/app/actions/send-email';
 import { Resend } from 'resend';
+import { logger } from '@/lib/logger';
 
 let resendClient: Resend | null = null;
 function getResendClient(): Resend | null {
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
   try {
     const { type, email, testData } = await request.json();
     
-    console.log('🧪 Testing email system:', { type, email, testData });
+    logger.debug('🧪 Testing email system:', { type, email, testData });
     console.log('🔧 Environment check:');
     console.log('- RESEND_API_KEY:', process.env.RESEND_API_KEY ? '✅ Set' : '❌ Missing');
     console.log('- NEXT_PUBLIC_APP_URL:', process.env.NEXT_PUBLIC_APP_URL || 'Not set');

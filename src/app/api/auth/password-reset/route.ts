@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logger, maskEmail } from '@/lib/logger';
 import { sendPasswordResetEmail } from '@/lib/password-reset';
 import { resetTokenStore } from '@/lib/reset-tokens';
 import { adminDb } from '@/firebase-admin';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('🔐 Custom password reset request received');
+    logger.debug('🔐 Custom password reset request received');
     const { email, role } = await request.json();
 
     const result = await sendPasswordResetEmail(request, email, role);
@@ -28,13 +29,12 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const token = searchParams.get('token');
     
-    console.log('🔍 Token validation request received');
-    console.log('📝 Token:', token ? `${token.substring(0, 8)}...` : 'null');
-    console.log('📝 Full token length:', token?.length);
-    console.log('📝 Token format valid:', token ? /^[a-f0-9]{64}$/.test(token) : false);
+    logger.debug('🔍 Token validation request received');
+    logger.debug('📝 Full token length:', token?.length);
+    logger.debug('📝 Token format valid:', token ? /^[a-f0-9]{64}$/.test(token) : false);
     
     if (!token) {
-      console.log('❌ No token provided');
+      logger.debug('❌ No token provided');
       return NextResponse.json(
         { error: 'Token is required' },
         { status: 400 }
@@ -42,18 +42,18 @@ export async function GET(request: NextRequest) {
     }
 
     let tokenData = resetTokenStore.get(token);
-    console.log('💾 In-memory store check:', tokenData ? 'Found' : 'Not found');
+    logger.debug('💾 In-memory store check:', tokenData ? 'Found' : 'Not found');
     
     if (!tokenData) {
       // Always try Firestore when the in-memory store misses (multi-instance / post-deploy).
       try {
-        console.log('🔍 Checking Firestore for token...');
+        logger.debug('🔍 Checking Firestore for token...');
         const tokenDoc = await adminDb.collection('passwordResetTokens').doc(token).get();
-        console.log('📄 Firestore document exists:', tokenDoc.exists);
+        logger.debug('📄 Firestore document exists:', tokenDoc.exists);
         
         if (tokenDoc.exists) {
           const data = tokenDoc.data() as { email?: string; expires?: number } | undefined;
-          console.log('📄 Firestore document data:', { 
+          logger.debug('📄 Firestore document data:', { 
             hasEmail: !!data?.email, 
             hasExpires: !!data?.expires,
             expires: data?.expires ? new Date(data.expires).toISOString() : 'none'
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
           
           if (data?.email && data?.expires) {
             tokenData = { email: data.email, expires: data.expires };
-            console.log('🔍 Found reset token in Firestore for:', data.email);
+            logger.debug('🔍 Found reset token in Firestore for:', maskEmail(data.email));
           }
         }
       } catch (lookupError) {
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
     }
     
     if (!tokenData) {
-      console.log('❌ Token not found in store');
+      logger.debug('❌ Token not found in store');
       return NextResponse.json(
         { error: 'Invalid or expired token' },
         { status: 400 }
@@ -80,13 +80,13 @@ export async function GET(request: NextRequest) {
     const now = Date.now();
     const timeRemaining = tokenData.expires - now;
     
-    console.log('⏰ Token validation details:');
-    console.log('  - Email:', tokenData.email);
-    console.log('  - Expires:', new Date(tokenData.expires).toLocaleString());
-    console.log('  - Time remaining:', Math.round(timeRemaining / 1000 / 60), 'minutes');
+    logger.debug('⏰ Token validation details:');
+    logger.debug('  - Email:', maskEmail(tokenData.email));
+    logger.debug('  - Expires:', new Date(tokenData.expires).toLocaleString());
+    logger.debug('  - Time remaining:', Math.round(timeRemaining / 1000 / 60), 'minutes');
 
     if (now > tokenData.expires) {
-      console.log('❌ Token has expired');
+      logger.debug('❌ Token has expired');
       resetTokenStore.delete(token);
       try {
         await adminDb.collection('passwordResetTokens').doc(token).delete();
@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
       console.warn('⚠️ Failed to determine user role from Firestore:', roleError);
     }
 
-    console.log('✅ Token is valid');
+    logger.debug('✅ Token is valid');
     return NextResponse.json(
       { email: tokenData.email, valid: true, role },
       { status: 200 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { logger, maskEmail } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
   const authz = await requireAdminApiAuth(request, { requireSuperAdmin: true, requireTwoFactor: false });
@@ -16,14 +17,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log('🔍 Checking user:', email);
+    logger.debug('🔍 Checking user:', maskEmail(email));
 
     try {
       // Try to import and use Firebase Admin
       const admin = await import('@/firebase-admin').then(m => m.default);
       
       const userRecord = await admin.auth().getUserByEmail(email);
-      console.log('✅ User found:', {
+      logger.debug('✅ User found:', {
         uid: userRecord.uid,
         email: userRecord.email,
         emailVerified: userRecord.emailVerified,
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
 
     } catch (userError: any) {
       if (userError.code === 'auth/user-not-found') {
-        console.log('❌ User not found:', email);
+        logger.debug('❌ User not found:', maskEmail(email));
         return NextResponse.json({
           exists: false,
           message: 'User not found'

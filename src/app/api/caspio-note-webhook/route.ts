@@ -26,6 +26,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/firebase-admin';
 import { Timestamp } from 'firebase-admin/firestore';
+import { logger, maskEmail, maskName } from '@/lib/logger';
 
 const SUSPEND_CASPIO_NOTE_WEBHOOKS = true;
 
@@ -151,7 +152,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    console.log('📥 Received Caspio note webhook:', body);
+    logger.info('📥 Received Caspio note webhook:', body);
 
     // Handle both single record and array of records
     const records = Array.isArray(body) ? body : [body];
@@ -229,7 +230,7 @@ async function processNoteWebhook(data: CaspioNoteWebhookData) {
 
     // Assigned + open Caspio notes should create desktop notifications.
     if (assignedStaff && !isClosedLike) {
-      console.log(`🔔 Creating notification for ${assignedStaff.name} (${assignedStaff.email})`);
+      logger.debug(`🔔 Creating notification for ${maskName(assignedStaff.name)} (${maskEmail(assignedStaff.email)})`);
       const popupPriority = normalizedPriority;
 
       const noteContentText = String(Note_Content ?? '').trim();
@@ -274,13 +275,13 @@ async function processNoteWebhook(data: CaspioNoteWebhookData) {
           clientId2: Client_ID2
         });
         
-        console.log(`📧 Email sent to ${assignedStaff.email} for Caspio note assignment`);
+        logger.debug(`📧 Email sent to ${maskEmail(assignedStaff.email)} for Caspio note assignment`);
       } catch (emailError) {
         console.error('❌ Failed to send email notification:', emailError);
         // Don't throw error - notification was still saved to Firestore
       }
       
-      console.log(`✅ Notification created for ${assignedStaff.name} - assigned open Caspio note`);
+      logger.debug(`✅ Notification created for ${maskName(assignedStaff.name)} - assigned open Caspio note`);
     } else if (assignedStaff) {
       console.log(`ℹ️ Assigned Caspio note is closed (Follow_Up_Status=${Follow_Up_Status || 'Closed'}) - no popup notification created`);
     } else {

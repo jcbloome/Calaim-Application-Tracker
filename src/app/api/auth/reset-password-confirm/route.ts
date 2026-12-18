@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logger, maskEmail } from '@/lib/logger';
 import { resetTokenStore } from '@/lib/reset-tokens';
 import { adminAuth, adminDb } from '@/firebase-admin';
 
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('🔐 Password reset confirmation received');
+    logger.debug('🔐 Password reset confirmation received');
     const { token, newPassword } = await request.json();
     
     if (!token || !newPassword) {
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
           const data = tokenDoc.data() as { email?: string; expires?: number } | undefined;
           if (data?.email && data?.expires) {
             tokenData = { email: data.email, expires: data.expires };
-            console.log('🔍 Found reset token in Firestore for:', data.email);
+            logger.debug('🔍 Found reset token in Firestore for:', maskEmail(data.email));
           }
         }
       } catch (lookupError) {
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
     }
 
     const email = tokenData.email;
-    console.log('🔄 Resetting password for:', email);
+    logger.debug('🔄 Resetting password for:', maskEmail(email));
 
     try {
       // Get user by email and update password using Firebase Admin SDK
@@ -79,8 +80,8 @@ export async function POST(request: NextRequest) {
         console.warn('⚠️ Failed to delete used Firestore token:', deleteError);
       }
       
-      console.log('✅ Password updated successfully for:', email);
-      console.log('✅ User UID:', userRecord.uid);
+      logger.debug('✅ Password updated successfully for:', maskEmail(email));
+      logger.debug('✅ User UID:', userRecord.uid);
 
       return NextResponse.json(
         { 
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest) {
         adminError.message.includes('serviceusage.serviceUsageConsumer') ||
         adminError.message.includes('required permission')
       )) {
-        console.log('🚫 Firebase Admin SDK permission error detected');
+        logger.debug('🚫 Firebase Admin SDK permission error detected');
         return NextResponse.json(
           { 
             error: 'Server configuration error: Firebase Admin SDK lacks required permissions. Please contact your administrator to update service account roles in Google Cloud Console.',

@@ -8,6 +8,7 @@ import { User, Mail, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { sendStaffAssignmentEmail } from '@/app/actions/send-email';
 import { getStaffEmail } from '@/lib/staff-directory';
+import { logger, maskEmail } from '@/lib/logger';
 
 interface Member {
   id: string;
@@ -99,7 +100,7 @@ export function StaffAssignmentDropdown({
         alreadyPushedToCaspio: Boolean(member.caspioSent || String(member.clientId2 || '').trim()),
       });
       
-      console.log(`Assignment notification sent to ${staffEmail}`);
+      logger.debug(`Assignment notification sent to ${maskEmail(staffEmail)}`);
     } catch (error) {
       console.error('Failed to send assignment notification:', error);
       // Don't show error to user for email failures, assignment still succeeded

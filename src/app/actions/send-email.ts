@@ -19,6 +19,7 @@ import AlftUploadEmail from '@/components/emails/AlftUploadEmail';
 import AlftSignatureRequestEmail from '@/components/emails/AlftSignatureRequestEmail';
 import * as admin from 'firebase-admin';
 import { mirrorLegacyLog } from '@/lib/global-change-log-server';
+import { logger, maskEmail, maskName } from '@/lib/logger';
 import { mapEmailLog } from '@/lib/global-change-log-mappers';
 import { formatIspAssessmentTypeLabel, formatIspContactBlockForSwEmail, formatIspVisitTypeForSwEmail } from '@/lib/isp-visit-location';
 import {
@@ -730,7 +731,7 @@ export const sendNoteAssignmentEmail = async (payload: NoteAssignmentPayload) =>
             clientId2 
         } = payload;
 
-        console.log(`📧 Sending note assignment email to ${staffName} (${to})`);
+        logger.debug(`📧 Sending note assignment email to ${maskName(staffName)} (${maskEmail(to)})`);
 
         const emailHtml = await renderAsync(
             NoteAssignmentEmail({
@@ -762,7 +763,7 @@ export const sendNoteAssignmentEmail = async (payload: NoteAssignmentPayload) =>
             metadata: { priority, noteType, source, clientId2 },
         });
 
-        console.log(`✅ Note assignment email sent successfully to ${to}`);
+        logger.debug(`✅ Note assignment email sent successfully to ${maskEmail(to)}`);
         return data;
     } catch (error) {
         console.error('Failed to send note assignment email:', error);
@@ -838,7 +839,7 @@ export const sendCsSummaryReminderEmail = async (payload: CsSummaryReminderPaylo
             metadata: { applicationId },
         });
 
-        console.log(`✅ CS Summary reminder email sent successfully to ${to}`);
+        logger.debug(`✅ CS Summary reminder email sent successfully to ${maskEmail(to)}`);
         return data;
     } catch (error) {
         console.error('Failed to send CS Summary reminder email:', error);

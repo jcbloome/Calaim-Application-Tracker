@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { logger, maskEmail, maskName } from '@/lib/logger';
 
 interface NotificationData {
   staffEmail: string;
@@ -38,9 +39,9 @@ export async function POST(request: NextRequest) {
     // Check if notifications are enabled (from localStorage/database)
     // For now, we'll assume they're enabled
 
-    console.log(`📧 Sending notification to ${staffName} (${staffEmail}):
+    logger.debug(`📧 Sending notification to ${maskName(staffName)} (${maskEmail(staffEmail)}):
     - New Application Assignment #${assignmentNumber}
-    - Member: ${memberName}
+    - Member: ${maskName(memberName)}
     - Application ID: ${applicationId}
     - Health Plan: ${healthPlan}
     - Pathway: ${pathway}

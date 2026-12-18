@@ -4,6 +4,8 @@
  * Handles notifications for flagged visits to John Amber and Jason Bloome
  */
 
+import { logger, maskEmail } from '@/lib/logger';
+
 interface FlaggedVisitData {
   visitId: string;
   memberName: string;
@@ -268,7 +270,7 @@ export async function sendFlaggedVisitNotification(visitData: any): Promise<void
     
     // Log notification for now (replace with actual email service)
     console.log('📧 FLAGGED VISIT NOTIFICATION:');
-    console.log('To:', NOTIFICATION_RECIPIENTS.map(r => r.email).join(', '));
+    logger.debug('To:', NOTIFICATION_RECIPIENTS.map(r => maskEmail(r.email)).join(', '));
     console.log('Subject:', subject);
     console.log('Urgency:', getNotificationUrgency(flaggedData));
     console.log('Flag Reasons:', flagReasons);

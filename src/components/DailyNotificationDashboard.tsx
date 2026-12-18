@@ -16,6 +16,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { format, startOfDay, endOfDay, isToday, startOfWeek, endOfWeek, startOfMonth, isThisWeek, isThisMonth, addDays, isSameDay, isWeekend } from 'date-fns';
+import { logger, maskName } from '@/lib/logger';
 
 interface DailyStats {
   newDocuments: number;
@@ -136,7 +137,7 @@ export function DailyNotificationDashboard() {
         const isCSCompleted = data.csSummaryComplete || data.status === 'In Progress';
         const csCompletedAt = data.csSummaryCompletedAt?.toDate() || data.lastUpdated?.toDate() || data.createdAt?.toDate();
         
-        console.log(`🔍 CS Summary Debug for ${memberName}:`, {
+        logger.debug(`🔍 CS Summary Debug for ${maskName(memberName)}:`, {
           applicationId: doc.id,
           status: data.status,
           csSummaryComplete: data.csSummaryComplete,
@@ -151,7 +152,7 @@ export function DailyNotificationDashboard() {
           const csCompletedThisWeek = isThisWeek(csCompletedAt);
           const csCompletedThisMonth = isThisMonth(csCompletedAt);
           
-          console.log(`✅ CS Summary COUNTED for ${memberName}:`, {
+          logger.debug(`✅ CS Summary COUNTED for ${maskName(memberName)}:`, {
             csCompletedAt,
             csCompletedToday,
             csCompletedThisWeek,
@@ -161,7 +162,7 @@ export function DailyNotificationDashboard() {
           
           if (csCompletedToday) {
             stats.completedCsSummaries++;
-            console.log(`📊 CS Summary COUNT INCREMENTED for ${memberName} - Total: ${stats.completedCsSummaries}`);
+            logger.debug(`📊 CS Summary COUNT INCREMENTED for ${maskName(memberName)} - Total: ${stats.completedCsSummaries}`);
           }
 
           // Add to CS Upload logs for monthly view

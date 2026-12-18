@@ -23,6 +23,7 @@ import {
   normalizePriorityLabel,
   shouldSuppressWebAlerts
 } from '@/lib/notification-utils';
+import { logger, maskName } from '@/lib/logger';
 
 interface NotificationPreview {
   id: string;
@@ -93,7 +94,7 @@ const showBrowserNotifications = (priorityNotifications: NotificationPreview[]) 
       }, 10000);
     }
 
-    console.log(`🔔 Browser notification shown for: ${notification.memberName}`);
+    logger.debug(`🔔 Browser notification shown for: ${maskName(notification.memberName)}`);
   });
 };
 

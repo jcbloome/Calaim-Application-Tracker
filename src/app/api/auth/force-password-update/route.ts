@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { logger, maskEmail } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,8 +21,8 @@ export async function POST(request: NextRequest) {
     }
 
     // For development, we'll provide instructions to manually update Firebase Auth
-    console.log('🔧 Development mode: Manual password update required');
-    console.log('📧 Email:', email);
+    logger.debug('🔧 Development mode: Manual password update required');
+    logger.debug('📧 Email:', maskEmail(email));
     
     return NextResponse.json({
       message: 'Development mode: Use Firebase Console to manually update password',

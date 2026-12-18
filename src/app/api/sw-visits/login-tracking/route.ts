@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSignedInApiAuth } from '@/lib/admin-api-auth';
+import { logger } from '@/lib/logger';
 
 interface LoginEvent {
   socialWorkerId: string;
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     const body = await request.json();
-    console.log('📝 Login tracking request body:', body);
+    logger.debug('📝 Login tracking request body:', body);
     
     const { socialWorkerId, socialWorkerName, portalSection } = body;
 

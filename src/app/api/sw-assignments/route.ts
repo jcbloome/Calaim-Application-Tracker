@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeRcfeNameForAssignment } from '@/lib/rcfe-utils';
+import { logger, maskEmail } from '@/lib/logger';
 
 function isNewAssignmentForEmail(member: any, email: string) {
   const requested = String(email || '').trim().toLowerCase();
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    console.log(`🔍 [SW-ASSIGNMENTS] Fetching assignments for SW (cache): ${email}`);
+    logger.debug(`🔍 [SW-ASSIGNMENTS] Fetching assignments for SW (cache): ${maskEmail(email)}`);
 
     // Read from Firestore cache instead of hitting Caspio directly.
     const adminModule = await import('@/firebase-admin');

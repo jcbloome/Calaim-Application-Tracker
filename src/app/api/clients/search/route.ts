@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCaspioServerAccessToken, getCaspioServerConfig } from '@/lib/caspio-server-auth';
+import { logger, maskName } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    console.log('🔍 Searching clients by last name:', lastName);
+    logger.debug('🔍 Searching clients by last name:', maskName(lastName));
     
     // Use same authentication pattern as client-notes API
     const caspioConfig = getCaspioServerConfig();
@@ -75,7 +76,7 @@ export async function GET(request: NextRequest) {
       
     } while (pageRecords.length === pageSize && pageNumber <= maxPages);
 
-    console.log(`✅ Found ${allClients.length} clients matching last name "${lastName}"`);
+    logger.debug(`✅ Found ${allClients.length} clients matching last name "${maskName(lastName)}"`);
 
     // Transform client data
     const clients = allClients.map((client: any) => ({

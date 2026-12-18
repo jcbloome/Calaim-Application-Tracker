@@ -4,6 +4,7 @@ import { Resend } from 'resend';
 import HealthNetApplicationEmail from '@/components/emails/HealthNetApplicationEmail';
 import { renderAsync } from '@react-email/render';
 import { adminDb } from '@/firebase-admin';
+import { logger, maskEmail, maskName } from '@/lib/logger';
 
 let resendClient: Resend | null = null;
 function getResendClient(): Resend | null {
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
     // Send emails to Health Net recipients
     for (const recipient of HEALTH_NET_RECIPIENTS) {
       try {
-        console.log(`📧 Sending email to ${recipient.name} (${recipient.email})`);
+        logger.debug(`📧 Sending email to ${maskName(recipient.name)} (${maskEmail(recipient.email)})`);
 
         // Render the email HTML
         const emailHtml = await renderAsync(HealthNetApplicationEmail({
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest) {
           html: emailHtml,
         });
 
-        console.log(`✅ Email sent to ${recipient.name}:`, emailResult);
+        logger.info(`✅ Health Net email sent to ${maskEmail(recipient.email)}:`, emailResult?.data?.id);
         emailResults.push({
           recipient: recipient.email,
           success: true,

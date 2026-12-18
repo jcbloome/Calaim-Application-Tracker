@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchAllCalAIMMembers, getCaspioCredentialsFromEnv } from '@/lib/caspio-api-utils';
+import { logger, maskName } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -329,9 +330,9 @@ export async function GET(request: NextRequest) {
 
     // Show some examples of authorized members
     if (filteredMembers.length > 0) {
-      console.log('✅ Sample authorized members with unique IDs:');
+      logger.debug('✅ Sample authorized members with unique IDs:');
       filteredMembers.slice(0, 3).forEach((member, index) => {
-        console.log(`  ${index + 1}. ${member.firstName} ${member.lastName} - ${member.county} County`, {
+        logger.debug(`  ${index + 1}. ${maskName(member.firstName, member.lastName)} - ${member.county} County`, {
           Status: member.calaimStatus,
           Record_ID: member.recordId,
           Senior_Last_First_ID: member.seniorLastFirstId,
@@ -348,9 +349,9 @@ export async function GET(request: NextRequest) {
     console.log(`🏠 Authorized members with RCFE assignments: ${membersWithRCFE.length}`);
     
     if (membersWithRCFE.length > 0) {
-      console.log('📋 Sample members with RCFE assignments:');
+      logger.debug('📋 Sample members with RCFE assignments:');
       membersWithRCFE.slice(0, 5).forEach((member, index) => {
-        console.log(`  ${index + 1}. ${member.firstName} ${member.lastName} → RCFE ID: ${member.rcfeRegisteredId} (${member.rcfeName})`);
+        logger.debug(`  ${index + 1}. ${maskName(member.firstName, member.lastName)} → RCFE ID: ${member.rcfeRegisteredId} (${member.rcfeName})`);
       });
     }
 

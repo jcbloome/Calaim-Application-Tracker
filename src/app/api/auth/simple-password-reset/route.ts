@@ -2,19 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuth } from 'firebase-admin/auth';
 import admin from '@/firebase-admin';
 import { sendPasswordResetEmail } from '@/lib/password-reset';
+import { logger, maskEmail } from '@/lib/logger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('🔐 Simple password reset request received');
+    logger.debug('🔐 Simple password reset request received');
     const { email } = await request.json();
     const normalizedEmail = String(email || '').trim().toLowerCase();
-    console.log('📧 Email:', normalizedEmail);
+    logger.debug('📧 Email:', maskEmail(normalizedEmail));
     
     if (!normalizedEmail) {
-      console.log('❌ No email provided');
+      logger.debug('❌ No email provided');
       return NextResponse.json(
         { error: 'Email is required' },
         { status: 400 }
@@ -23,13 +24,13 @@ export async function POST(request: NextRequest) {
 
     // For development, we'll use Firebase's built-in password reset
     if (process.env.NODE_ENV === 'development') {
-      console.log('🔧 Development mode: Using Firebase built-in password reset');
+      logger.debug('🔧 Development mode: Using Firebase built-in password reset');
       
       try {
         // Check if user exists first
         const auth = getAuth(admin.app());
         await auth.getUserByEmail(normalizedEmail);
-        console.log('✅ User found, would send Firebase password reset email');
+        logger.debug('✅ User found, would send Firebase password reset email');
 
         let role: 'sw' | 'user' = 'user';
         try {
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
         
       } catch (userError: any) {
         if (userError.code === 'auth/user-not-found') {
-          console.log('❌ User not found:', email);
+          logger.debug('❌ User not found:', maskEmail(normalizedEmail));
           return NextResponse.json({
             error: 'No account found with this email address. Try signing up instead.',
             suggestion: 'Go to /signup to create a new account.'
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.log('🔧 Production mode: Using custom password reset email');
+    logger.debug('🔧 Production mode: Using custom password reset email');
     try {
       const result = await sendPasswordResetEmail(request, normalizedEmail);
       return NextResponse.json(result.body, { status: result.status });

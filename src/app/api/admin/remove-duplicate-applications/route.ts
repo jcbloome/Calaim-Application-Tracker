@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { logger, maskName } from '@/lib/logger';
 
 // Initialize Firebase Admin
 let adminDb: any;
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    console.log(`Found ${duplicateApps.length} applications for ${memberName}:`, duplicateApps.map(app => ({
+    logger.info(`Found ${duplicateApps.length} applications for ${maskName(memberName)}:`, duplicateApps.map(app => ({
       id: app.id,
       source: app.source,
       path: app.path

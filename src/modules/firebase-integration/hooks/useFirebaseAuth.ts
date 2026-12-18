@@ -6,6 +6,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { FirebaseService } from '../services/FirebaseService';
 import type { FirebaseUser, FirebaseError } from '../types';
+import { logger, maskEmail } from '@/lib/logger';
 
 interface UseFirebaseAuthReturn {
   // User state
@@ -61,7 +62,7 @@ export function useFirebaseAuth(): UseFirebaseAuthReturn {
       const signedInUser = await firebaseService.signIn(email, password);
       setUser(signedInUser);
       
-      console.log('✅ User signed in successfully:', signedInUser.email);
+      logger.debug('✅ User signed in successfully:', maskEmail(signedInUser.email));
     } catch (err) {
       const firebaseError = err as FirebaseError;
       setError(firebaseError);

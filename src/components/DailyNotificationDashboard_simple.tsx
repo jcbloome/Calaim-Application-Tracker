@@ -15,6 +15,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { format, startOfDay, endOfDay, isToday, startOfWeek, endOfWeek, startOfMonth } from 'date-fns';
+import { logger, maskName } from '@/lib/logger';
 
 interface DailyStats {
   newDocuments: number;
@@ -91,7 +92,7 @@ export function DailyNotificationDashboard() {
           const csCompletedAt = data.csSummaryCompletedAt?.toDate();
           const csCompletedToday = csCompletedAt && isToday(csCompletedAt);
           
-          console.log(`🔍 CS Summary Debug for ${memberName}:`, {
+          logger.debug(`🔍 CS Summary Debug for ${maskName(memberName)}:`, {
             csSummaryComplete: data.csSummaryComplete,
             csSummaryCompletedAt: csCompletedAt,
             csCompletedToday,
