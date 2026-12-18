@@ -1250,7 +1250,7 @@ export default function H2022ClaimCheckerPage() {
         row.memberLast || '',
         row.memberFirst || '',
         row.memberDob ? formatDate(row.memberDob) : '',
-        String(row.mrn || row.mcpCin || '').trim(),
+        String(row.mrn || '').trim(),
         assignmentLabel(row),
         row.h2022StartDate ? formatDate(row.h2022StartDate) : '',
         row.h2022EndDate ? formatDate(row.h2022EndDate) : '',
@@ -1859,7 +1859,7 @@ export default function H2022ClaimCheckerPage() {
                             <div className="text-sm font-medium whitespace-nowrap">{row.memberName}</div>
                             <div className="text-xs text-muted-foreground whitespace-nowrap">
                               DOB {row.memberDob ? formatDate(row.memberDob) : 'N/A'} · MRN{' '}
-                              {row.mrn || row.mcpCin || 'N/A'}
+                              {row.mrn || 'N/A'}
                             </div>
                             <div className="text-xs text-muted-foreground whitespace-nowrap">
                               ID2: {row.clientId2 || 'N/A'}
@@ -2355,7 +2355,7 @@ export default function H2022ClaimCheckerPage() {
                             ID2: {row.clientId2 || 'N/A'}
                           </div>
                           <div className="text-xs text-muted-foreground whitespace-nowrap">
-                            MCP/MRN: {row.mcpCin || row.mrn || 'N/A'}
+                            MRN: {row.mrn || 'N/A'}
                           </div>
                         </TableCell>
                         <TableCell className="align-top whitespace-nowrap">
