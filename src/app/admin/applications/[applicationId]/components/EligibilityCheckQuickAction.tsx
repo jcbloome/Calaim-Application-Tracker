@@ -37,6 +37,7 @@ import {
   type EligibilityScreenshotUpload,
 } from './application-detail-types';
 import {
+  MCP_ADDRESS_HINT,
   mcpMemberAddressToNormalHousingFields,
   resolveMcpMemberAddress,
 } from '@/lib/mcp-member-address';
@@ -306,7 +307,7 @@ export function EligibilityCheckQuickAction({
                     MCP Address for Member
                   </div>
                   <p className="text-xs text-sky-900/80">
-                    Prefills from MIF when available. If blank, enter street / city / state / ZIP from
+                    {MCP_ADDRESS_HINT} Prefills from MIF when available. If blank, enter street / city / state / ZIP from
                     the Kaiser portal as part of finishing this eligibility check. Required to mark
                     CalAIM Eligible. Maps to Caspio <span className="font-mono">Normal_Housing_*</span>.
                     Name is optional.

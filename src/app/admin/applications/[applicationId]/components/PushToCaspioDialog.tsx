@@ -158,6 +158,7 @@ import {
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import { computeCaspioPushReadiness } from './caspio-push-readiness';
 
 export function PushToCaspioDialog({
     application,
@@ -215,10 +216,48 @@ export function PushToCaspioDialog({
       lockedAtIso?: string;
       source?: 'shared' | 'user' | 'local';
     } | null>(null);
-    const skeletonPushEnabled =
-      String((application as any)?.status || '').trim().toLowerCase() === 'draft' ||
-      Boolean((application as any)?.createdByAdmin) ||
-      String(application?.id || '').startsWith('admin_app_');
+    const caspioPushReadiness = useMemo(() => computeCaspioPushReadiness(application), [application]);
+    const {
+      skeletonPushEnabled,
+      assignedStaffId,
+      assignedStaffName,
+      isKaiserHealthPlan,
+      caspioCalAIMStatus,
+      requestedKaiserStatus,
+      isRequiredKaiserStatusSelectedForPush,
+      memberMrnForKaiserPush,
+      isValidKaiserMrnSelectedForPush,
+      requestedSocialWorkerHold,
+      mediCalNumberForReadiness,
+      hasAssignedStaff,
+      kaiserAuthorizationMode,
+      isKaiserAuthReceivedIntake,
+      derivedCaspioCalAIMStatus,
+      hasCalAimStatusAssigned,
+      calaimTrackingStatus,
+      forms,
+      hasCompletedForm,
+      eligibilityCheckComplete,
+      allowDraftCaspioPush,
+      isDraftLikeForPush,
+      adminIntakeNotes,
+      prePushNotesRaw,
+      originalIlsNotesAlreadyPushed,
+      prePushNotes,
+      contactFirstName,
+      contactLastName,
+      contactPhone,
+      contactEmail,
+      csSummaryComplete,
+      readinessChecks,
+      missingRequiredReadiness,
+      readinessComplete,
+      pushGateMissing,
+      pushGateBlocked,
+      hardPushGateBlocked,
+      pushGateBlockedTitle,
+    } = caspioPushReadiness;
+    const toClean = (value: unknown) => String(value ?? '').trim();
 
     const docRef = useMemoFirebase(() => {
         if (!firestore || !application.id) return null;
@@ -327,8 +366,6 @@ export function PushToCaspioDialog({
         };
     }, [firestore, isOpen, user?.uid]);
 
-    const assignedStaffId = String((application as any)?.assignedStaffId || '').trim();
-    const assignedStaffName = String((application as any)?.assignedStaffName || '').trim();
     const mappingDraftName = String(caspioMappingDraftMeta?.draftName || '').trim();
     const mappingDraftSavedAtIso = String(caspioMappingDraftMeta?.savedAtIso || '').trim();
     const mappingDraftSavedAtLabel = mappingDraftSavedAtIso ? new Date(mappingDraftSavedAtIso).toLocaleString() : '';
@@ -340,42 +377,6 @@ export function PushToCaspioDialog({
           : caspioMappingDraftMeta?.source === 'local'
             ? 'Locked mapping (local browser cache)'
             : 'Locked mapping';
-    const isKaiserHealthPlan = String((application as any)?.healthPlan || '').trim().toLowerCase().includes('kaiser');
-    const caspioCalAIMStatus = String(
-      (application as any)?.caspioCalAIMStatus ||
-        (application as any)?.CalAIM_Status ||
-        (application as any)?.calaimStatus ||
-        ''
-    ).trim();
-    const requestedKaiserStatus = String(
-      (application as any)?.kaiserStatus || (application as any)?.Kaiser_Status || ''
-    ).trim();
-    const isRequiredKaiserStatusSelectedForPush =
-      !isKaiserHealthPlan || isRequiredPrePushKaiserStatus(requestedKaiserStatus);
-    const memberMrnForKaiserPush = String(
-      (application as any)?.memberMrn ||
-        (application as any)?.confirmMemberMrn ||
-        (application as any)?.medicalRecordNumber ||
-        (application as any)?.Member_MRN ||
-        (application as any)?.MCP_CIN ||
-        (application as any)?.mrn ||
-        ''
-    ).trim();
-    const isValidKaiserMrnSelectedForPush =
-      !isKaiserHealthPlan || isValidKaiserMrnForCaspioPush(memberMrnForKaiserPush);
-    const requestedSocialWorkerHold = String(
-      (application as any)?.holdForSocialWorkerStatus ||
-      (application as any)?.Hold_For_Social_Worker_Visit ||
-      (application as any)?.Hold_For_Social_Worker ||
-      ''
-    ).trim() || DEFAULT_SOCIAL_WORKER_HOLD_VALUE;
-    const mediCalNumberForReadiness = String(
-      (application as any)?.memberMediCalNum ||
-      (application as any)?.confirmMemberMediCalNum ||
-      (application as any)?.MediCal_Number ||
-      (application as any)?.Medical_Number ||
-      ''
-    ).trim();
     const existingClientId2Raw = String((application as any)?.client_ID2 || (application as any)?.clientId2 || '').trim();
     const existingClientId2 = clientId2ClearedLocally ? '' : existingClientId2Raw;
     const isAlreadySent = Boolean((application as any)?.caspioSent);
@@ -390,163 +391,6 @@ export function PushToCaspioDialog({
     const hasExistingClientId2 = Boolean(existingClientId2);
     const clientIdConflictWarning =
       'This application already has Client_ID2. Delete the existing record in Caspio Clients Table and CalAIM Members tables before pushing again.';
-    const hasAssignedStaff = Boolean(assignedStaffId || assignedStaffName);
-    const kaiserAuthorizationMode = String((application as any)?.kaiserAuthorizationMode || '').trim().toLowerCase();
-    const isKaiserAuthReceivedIntake =
-      kaiserAuthorizationMode === 'authorization_received'
-        ? true
-        : kaiserAuthorizationMode === 'authorization_needed'
-          ? false
-          : Boolean((application as any)?.kaiserAuthReceivedViaIls) ||
-            String((application as any)?.intakeType || '').trim().toLowerCase() === 'kaiser_auth_received_via_ils';
-    const derivedCaspioCalAIMStatus = normalizePushableCalAimStatus(caspioCalAIMStatus);
-    const hasCalAimStatusAssigned = Boolean(derivedCaspioCalAIMStatus);
-    const calaimTrackingStatus = String((application as any)?.calaimTrackingStatus || '').trim();
-    const forms = Array.isArray((application as any)?.forms) ? ((application as any)?.forms as any[]) : [];
-    const hasCompletedForm = (candidates: string[]) =>
-      forms.some((form) => {
-        const name = String(form?.name || '').trim().toLowerCase();
-        const status = String(form?.status || '').trim().toLowerCase();
-        return candidates.some((candidate) => name === candidate.toLowerCase()) && status === 'completed';
-      });
-    const eligibilityCheckComplete =
-      calaimTrackingStatus === 'CalAIM Eligible' ||
-      calaimTrackingStatus === 'Not CalAIM Eligible' ||
-      hasCompletedForm(['Eligibility Check', 'Eligibility Screenshot']) ||
-      Boolean(
-        String((application as any)?.lastEligibilityCheckAt || '').trim() ||
-          String((application as any)?.lastEligibilityCheckDate || '').trim()
-      );
-    const allowDraftCaspioPush = Boolean((application as any)?.allowDraftCaspioPush);
-    const isDraftLikeForPush =
-      String((application as any)?.status || '').trim().toLowerCase() === 'draft' ||
-      Boolean((application as any)?.createdByAdmin) ||
-      allowDraftCaspioPush;
-    const adminIntakeNotes = enrichSingleAuthAdminNotesFromApplication(
-      String((application as any)?.adminNotes || '').trim(),
-      application as any
-    );
-    const prePushNotesRaw = String((application as any)?.preAssessmentCareNeedsNotes || '').trim();
-    const originalIlsNotesAlreadyPushed = Boolean(
-      (application as any)?.caspioNotesLastPushedAt || (application as any)?.caspioSent
-    );
-    const prePushNotes = (() => {
-      if (originalIlsNotesAlreadyPushed) {
-        const cleanedRaw = stripOriginalIlsImportNotes(prePushNotesRaw);
-        if (cleanedRaw) return cleanedRaw;
-        // Do not re-send original MIF / ILS spreadsheet dump after the first notes push.
-        if (looksLikeOriginalIlsImportNotes(adminIntakeNotes)) return '';
-        return stripOriginalIlsImportNotes(adminIntakeNotes);
-      }
-      if (prePushNotesRaw && adminIntakeNotes) {
-        return dedupeIlsNotesBlocks(
-          mergeNotesAvoidingIlsDuplicate(prePushNotesRaw, adminIntakeNotes)
-        );
-      }
-      return dedupeIlsNotesBlocks(prePushNotesRaw || adminIntakeNotes);
-    })();
-    const toClean = (value: unknown) => String(value ?? '').trim();
-    const contactFirstName = toClean(
-      (application as any)?.bestContactFirstName ||
-      (application as any)?.referrerFirstName ||
-      (application as any)?.repFirstName
-    );
-    const contactLastName = toClean(
-      (application as any)?.bestContactLastName ||
-      (application as any)?.referrerLastName ||
-      (application as any)?.repLastName
-    );
-    const contactPhone = toClean(
-      (application as any)?.bestContactPhone ||
-      (application as any)?.referrerPhone ||
-      (application as any)?.repPhone
-    );
-    const contactEmail = toClean(
-      (application as any)?.bestContactEmail ||
-      (application as any)?.referrerEmail ||
-      (application as any)?.repEmail
-    );
-    const csSummaryComplete = hasCompletedForm(['CS Summary', 'CS Member Summary']);
-    const readinessChecks = [
-      { key: 'memberFirstName', label: 'Member first name', required: true, ready: Boolean(toClean((application as any)?.memberFirstName)) },
-      { key: 'memberLastName', label: 'Member last name', required: true, ready: Boolean(toClean((application as any)?.memberLastName)) },
-      { key: 'memberMediCalNum', label: 'Medi-Cal Number', required: true, ready: Boolean(mediCalNumberForReadiness) },
-      { key: 'authorizationNumber', label: 'Authorization Number T038', required: isKaiserAuthReceivedIntake && !allowDraftCaspioPush && !skeletonPushEnabled, ready: Boolean(toClean((application as any)?.Authorization_Number_T038)) },
-      { key: 'authorizationStart', label: 'Authorization Start T2038', required: isKaiserAuthReceivedIntake && !allowDraftCaspioPush && !skeletonPushEnabled, ready: Boolean(toClean((application as any)?.Authorization_Start_T2038)) },
-      { key: 'authorizationEnd', label: 'Authorization End T2038', required: isKaiserAuthReceivedIntake && !allowDraftCaspioPush && !skeletonPushEnabled, ready: Boolean(toClean((application as any)?.Authorization_End_T2038)) },
-      { key: 'memberMrn', label: 'Member MRN (Kaiser: must start with 0 or 1)', required: isKaiserHealthPlan, ready: isKaiserHealthPlan ? isValidKaiserMrnSelectedForPush : Boolean(toClean((application as any)?.memberMrn)) },
-      { key: 'diagnosticCode', label: 'Diagnostic code', required: false, ready: Boolean(toClean((application as any)?.Diagnostic_Code)) },
-      {
-        key: 'assignedStaff',
-        label: 'Member assigned to staff',
-        required: true,
-        ready: hasAssignedStaff,
-      },
-      {
-        key: 'caspioCalAIMStatus',
-        label: 'CalAIM Status (Authorized, Pending, Member Died, …)',
-        required: true,
-        ready: hasCalAimStatusAssigned,
-      },
-      {
-        key: 'kaiserStatus',
-        label: 'Kaiser Status determined',
-        required: isKaiserHealthPlan,
-        ready: isRequiredKaiserStatusSelectedForPush,
-      },
-      { key: 'socialWorkerHold', label: 'SW Hold for Caspio', required: true, ready: Boolean(requestedSocialWorkerHold) },
-      {
-        key: 'contactPerson',
-        label: 'Family/POA contact name',
-        required: !skeletonPushEnabled,
-        ready: Boolean(contactFirstName || contactLastName),
-      },
-      { key: 'contactEmail', label: 'Family/POA email', required: !skeletonPushEnabled, ready: Boolean(contactEmail) },
-      { key: 'contactPhone', label: 'Family/POA phone', required: !skeletonPushEnabled, ready: Boolean(contactPhone) },
-      {
-        key: 'eligibilityCheckComplete',
-        label: 'Eligibility check done (staff on portal)',
-        required: false,
-        ready: eligibilityCheckComplete,
-      },
-      {
-        key: 'mcpNormalHousing',
-        label: 'MCP Address for Member (MIF or eligibility — name optional)',
-        // Required for Kaiser CS Summary push: MIF residential when present, else staff enter at eligibility.
-        required: isKaiserHealthPlan && !skeletonPushEnabled,
-        ready: resolveMcpMemberAddress(application as any).isComplete,
-      },
-      {
-        key: 'csSummaryComplete',
-        label: 'CS Summary complete',
-        required: isKaiserHealthPlan && !skeletonPushEnabled && !isDraftLikeForPush,
-        ready: csSummaryComplete,
-      },
-      {
-        key: 'prePushNotes',
-        label: 'Notes',
-        required: isDraftLikeForPush && !skeletonPushEnabled,
-        ready: Boolean(prePushNotes),
-      },
-    ];
-    const missingRequiredReadiness = readinessChecks.filter((item) => item.required && !item.ready);
-    const readinessComplete = missingRequiredReadiness.length === 0;
-    const pushGateMissing: string[] = [];
-    if (!hasAssignedStaff) pushGateMissing.push('Assigned staff');
-    if (isKaiserHealthPlan && !isRequiredKaiserStatusSelectedForPush) pushGateMissing.push('Kaiser Status');
-    if (isKaiserHealthPlan && !isValidKaiserMrnSelectedForPush) {
-      pushGateMissing.push('Kaiser MRN (must start with 0 or 1)');
-    }
-    if (!hasCalAimStatusAssigned) pushGateMissing.push('CalAIM Status');
-    const pushGateBlocked = pushGateMissing.length > 0;
-    // Staff / Kaiser / CalAIM gates keep the trigger closed. MRN can be reviewed inside the dialog.
-    const hardPushGateBlocked =
-      !hasAssignedStaff ||
-      (isKaiserHealthPlan && !isRequiredKaiserStatusSelectedForPush) ||
-      !hasCalAimStatusAssigned;
-    const pushGateBlockedTitle = pushGateBlocked
-      ? `Complete before Push to Caspio: ${pushGateMissing.join(', ')}`
-      : undefined;
     const currentMappedSnapshot = useMemo(() => {
         if (!caspioMappingPreview || Object.keys(caspioMappingPreview).length === 0) return {} as Record<string, string>;
         const out: Record<string, string> = {};

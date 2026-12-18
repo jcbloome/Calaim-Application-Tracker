@@ -73,6 +73,7 @@ import {
   resolveIlsMifDedupeKey,
   undeclineIlsMifMemberService,
 } from '@/lib/ils-mif-consolidator-sync';
+import { loadIlsMifMasterRowsCached } from '@/lib/ils-mif-master-cache';
 import { MIF_SERVICE_DELIVERY_FORM_NAME, MIF_SERVICE_DELIVERY_LAYOUT_VERSION, uploadMifServiceDeliveryForm } from '@/lib/mif-service-delivery-form';
 import {
   ILS_DECISION_CC,
@@ -773,18 +774,21 @@ export default function CreateApplicationPage() {
 
   const loadSharedMasterMemberRows = async (): Promise<IlsMifMasterRow[]> => {
     if (!firestore) return [];
-    const snap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
-    const loaded: IlsMifMasterRow[] = [];
-    snap.forEach((docSnap) => {
-      if (docSnap.id === '_meta') return;
-      const data = docSnap.data() as IlsMifMasterRow;
-      if (!isIlsMifPersistedMasterRow(data)) return;
-      loaded.push({
-        ...data,
-        rowId: String(data.rowId || docSnap.id),
+    const rows = await loadIlsMifMasterRowsCached(async () => {
+      const snap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+      const loaded: IlsMifMasterRow[] = [];
+      snap.forEach((docSnap) => {
+        if (docSnap.id === '_meta') return;
+        const data = docSnap.data() as IlsMifMasterRow;
+        if (!isIlsMifPersistedMasterRow(data)) return;
+        loaded.push({
+          ...data,
+          rowId: String(data.rowId || docSnap.id),
+        });
       });
+      return filterIlsMifNonDuplicateRows(dedupeIlsMifMasterRows(loaded));
     });
-    return filterIlsMifNonDuplicateRows(dedupeIlsMifMasterRows(loaded));
+    return rows.slice();
   };
 
   const loadLatestIlsMifMasterMembers = async () => {
@@ -2311,7 +2315,9 @@ export default function CreateApplicationPage() {
 
       const skeletonByKey = new Map<string, string>();
       if (usedRunSnapshot) {
-        const masterSnap = await getDocs(collection(firestore, ILS_MIF_MASTER_COLLECTION));
+        const masterSnap = await getDocs(
+          query(collection(firestore, ILS_MIF_MASTER_COLLECTION), where('skeletonApplicationId', '>', ''))
+        );
         masterSnap.forEach((docSnap) => {
           if (docSnap.id === '_meta') return;
           const data = docSnap.data() || {};

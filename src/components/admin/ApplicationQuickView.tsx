@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { QuickViewMcpAddressSection } from '@/components/admin/QuickViewMcpAddressFields';
+import { CURRENT_LOCATION_HINT, CURRENT_LOCATION_LABEL } from '@/lib/mcp-member-address';
 
 type QuickViewRecord = Record<string, unknown>;
 
@@ -197,8 +198,8 @@ export function ApplicationQuickViewContent({
       ) : null}
 
       <Section
-        title="Current Location"
-        description="Where the member is living now (facility / SNF / home) — separate from MCP Address for Member above."
+        title={CURRENT_LOCATION_LABEL}
+        description={CURRENT_LOCATION_HINT}
       >
         <Field label="Current Location Type" value={app.currentLocation} />
         <Field label="Current Location Name" value={app.currentLocationName} />

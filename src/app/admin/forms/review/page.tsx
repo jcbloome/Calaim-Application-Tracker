@@ -192,8 +192,8 @@ function ReviewPageComponent() {
                         <Section title="Location Information" editLink={getEditLink(2)} isReadOnly={isReadOnly}>
                             <Field label="Current Location Type" value={application.currentLocation} />
                             <Field label="Current Address" value={`${application.currentAddress || ''}, ${application.currentCity || ''}, ${application.currentState || ''} ${application.currentZip || ''}`.replace(/, , /g, ', ').replace(/^, |, $/g, '')} fullWidth />
-                            <Field label="Customary Residence Location Type" value={application.customaryLocationType} />
-                            <Field label="Customary Residence" value={`${application.customaryAddress || ''}, ${application.customaryCity || ''}, ${application.customaryState || ''} ${application.customaryZip || ''}`.replace(/, , /g, ', ').replace(/^, |, $/g, '')} fullWidth />
+                            <Field label="MCP Address for Member · Location Type" value={application.customaryLocationType} />
+                            <Field label="MCP Address for Member" value={`${application.customaryAddress || ''}, ${application.customaryCity || ''}, ${application.customaryState || ''} ${application.customaryZip || ''}`.replace(/, , /g, ', ').replace(/^, |, $/g, '')} fullWidth />
                         </Section>
 
                         <Separator />

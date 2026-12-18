@@ -26,6 +26,7 @@ import {
   ILS_MIF_RUN_MEMBERS_SUBCOLLECTION,
   ILS_MIF_SKELETON_CREATES_COLLECTION,
 } from '@/lib/ils-mif-parse';
+import { invalidateIlsMifMasterCache } from '@/lib/ils-mif-master-cache';
 import { addIlsMifAuditDoc } from '@/lib/log-change-event';
 
 export function sanitizeIlsMifDocId(key: string): string {
@@ -99,6 +100,7 @@ export async function markIlsMifMemberPushedToCaspio(
   };
 
   await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+  invalidateIlsMifMasterCache();
 
   const runId = String(params.consolidatorRunId || '').trim();
   if (runId) {
@@ -170,6 +172,7 @@ export async function clearIlsMifMemberStaleCaspioFlag(
   };
 
   await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+  invalidateIlsMifMasterCache();
 
   const runId = String(params.consolidatorRunId || '').trim();
   if (runId) {
@@ -241,6 +244,7 @@ export async function markIlsMifMemberAuthorizedFromMifPush(
   if (authEnd) patch.authorizationEndT2038 = authEnd;
 
   await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+  invalidateIlsMifMasterCache();
 
   const runId = String(params.consolidatorRunId || '').trim();
   if (runId) {
@@ -328,6 +332,7 @@ export async function markIlsMifMemberT2038ReceivedFromMifPush(
   };
 
   await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+  invalidateIlsMifMasterCache();
 
   const runId = String(params.consolidatorRunId || '').trim();
   if (runId) {
@@ -428,6 +433,7 @@ export async function markIlsMifMemberSkeletonCreated(
   };
 
   await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, dedupeKey), patch, { merge: true });
+  invalidateIlsMifMasterCache();
 
   const runId = String(params.consolidatorRunId || '').trim();
   if (runId) {
@@ -810,6 +816,7 @@ export async function markIlsMifMemberServiceDeclined(
       },
       { merge: true }
     );
+    invalidateIlsMifMasterCache();
   } catch {
     // Master row may not exist yet (e.g. single-auth decline before MIF upload).
   }
@@ -950,6 +957,7 @@ export async function undeclineIlsMifMemberService(
       const masterDoc = await getDoc(masterRef);
       if (masterDoc.exists()) {
         await setDoc(masterRef, clearDeclinedPayload, { merge: true });
+        invalidateIlsMifMasterCache();
       }
     } catch {
       // master may not exist

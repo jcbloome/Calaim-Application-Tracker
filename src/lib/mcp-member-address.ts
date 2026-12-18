@@ -8,6 +8,13 @@ import { composeReferralAddressLine } from '@/lib/kaiser-referral-addresses';
 import { findCountyByCityAndZip } from '@/lib/california-cities';
 import { normalizeUsStateCode } from '@/lib/us-states';
 
+export const MCP_ADDRESS_LABEL = 'MCP Address for Member';
+export const MCP_ADDRESS_HINT =
+  "The member's address on file with the health plan (from the MIF, or the Kaiser portal during eligibility) — not where they are staying now.";
+export const CURRENT_LOCATION_LABEL = 'Current Location';
+export const CURRENT_LOCATION_HINT =
+  'Where the member is staying right now (home, SNF, hospital, RCFE) — not the MCP Address for Member.';
+
 const clean = (value: unknown) => String(value ?? '').trim();
 
 const pickFirst = (...values: unknown[]) => {

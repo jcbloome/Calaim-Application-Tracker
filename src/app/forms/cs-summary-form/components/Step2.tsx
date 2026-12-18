@@ -15,7 +15,13 @@ import { californiaCounties } from '@/lib/california-counties';
 import { US_STATE_OPTIONS, normalizeUsStateCode } from '@/lib/us-states';
 import { findCountyByCity } from '@/lib/california-cities';
 import { useToast } from '@/hooks/use-toast';
-import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import {
+  CURRENT_LOCATION_HINT,
+  CURRENT_LOCATION_LABEL,
+  MCP_ADDRESS_HINT,
+  MCP_ADDRESS_LABEL,
+  resolveMcpMemberAddress,
+} from '@/lib/mcp-member-address';
 
 const locationOptions = ["Home", "Hospital", "Skilled Nursing", "Unhoused", "Sub-Acute", "Assisted Living", "Other"];
 const UNKNOWN_VALUE = 'Unknown';
@@ -393,7 +399,10 @@ export default function Step2({ isAdminView = false }: { isAdminView?: boolean }
         <CardContent className="space-y-6">
           <div className="space-y-4 p-4 border rounded-md">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="font-medium">Current Address</h3>
+              <div>
+                <h3 className="font-medium">{CURRENT_LOCATION_LABEL}</h3>
+                {isAdminView ? <p className="text-xs text-muted-foreground">{CURRENT_LOCATION_HINT}</p> : null}
+              </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
                 {hasCustomaryMailingAddress ? (
                   <Button
@@ -527,11 +536,11 @@ export default function Step2({ isAdminView = false }: { isAdminView?: boolean }
           <div>
             <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="font-medium">MCP Address for Member</h3>
+                <h3 className="font-medium">{MCP_ADDRESS_LABEL}</h3>
                 <p className="text-xs text-muted-foreground">
-                  Admin only. Shows the MIF location that Push to Caspio writes to{' '}
-                  <span className="font-mono">Normal_Housing_*</span>. Portal members do not see this
-                  section.
+                  {MCP_ADDRESS_HINT} Push to Caspio writes it to{' '}
+                  <span className="font-mono">Normal_Housing_*</span>. Admin only — portal members do not
+                  see this section.
                 </p>
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">

@@ -219,6 +219,8 @@ import {
   IlsServiceStartedEmailDialog,
   ClaimsDepartmentEmailDialog,
 } from './components/dynamic-dialogs';
+import { CaspioPushReadinessStrip } from './components/CaspioPushReadinessStrip';
+import { computeCaspioPushReadiness } from './components/caspio-push-readiness';
 import type { StandaloneUploadRow, PortalActivityItem, FormStatusUpdate, EligibilityScreenshotUpload, CommunicationNoteLogEntry } from './components/application-detail-types';
 import { IntakeUploadPickerDialog } from './components/IntakeUploadPickerDialog';
 import { RoomBoardWorkspaceDialog } from './components/RoomBoardWorkspaceDialog';
@@ -10020,6 +10022,7 @@ function ApplicationDetailPageContent() {
             ))}
           </div>
         )}
+        {!inactiveCalaimLabel ? <CaspioPushReadinessStrip application={application} /> : null}
       </div>
       <IntakeUploadPickerDialog
         intakeImportOpen={intakeImportOpen}
@@ -10606,38 +10609,11 @@ function ApplicationDetailPageContent() {
 
             <div className="order-[4] space-y-1">
             {(() => {
-              const missing: string[] = [];
-              const staffDone = Boolean(String((application as any)?.assignedStaffName || '').trim() || assignedStaffId);
-              const kaiserDone =
-                !isKaiserPlan ||
-                isRequiredPrePushKaiserStatus(
-                  String((application as any)?.kaiserStatus || (application as any)?.Kaiser_Status || '').trim()
-                );
-              const calAimRaw = String(
-                (application as any)?.caspioCalAIMStatus ||
-                  (application as any)?.CalAIM_Status ||
-                  (application as any)?.calaimStatus ||
-                  ''
-              ).trim();
-              const calAimDone = isPushableCalAimStatus(calAimRaw);
-              const mrnRaw = String(
-                (application as any)?.memberMrn ||
-                  (application as any)?.confirmMemberMrn ||
-                  (application as any)?.medicalRecordNumber ||
-                  (application as any)?.Member_MRN ||
-                  (application as any)?.MCP_CIN ||
-                  (application as any)?.mrn ||
-                  ''
-              ).trim();
-              const mrnDone = !isKaiserPlan || isValidKaiserMrnForCaspioPush(mrnRaw);
-              if (!staffDone) missing.push('Assigned staff');
-              if (!kaiserDone) missing.push('Kaiser Status');
-              if (!calAimDone) missing.push('CalAIM Status');
-              if (!mrnDone) missing.push('Kaiser MRN (must start with 0 or 1)');
-              if (!missing.length) return null;
+              const { pushGateMissing } = computeCaspioPushReadiness(application);
+              if (!pushGateMissing.length) return null;
               return (
                 <p className="text-[11px] text-red-700 px-0.5">
-                  Required before Push to Caspio: {missing.join(', ')}.
+                  Required before Push to Caspio: {pushGateMissing.join(', ')}.
                 </p>
               );
             })()}

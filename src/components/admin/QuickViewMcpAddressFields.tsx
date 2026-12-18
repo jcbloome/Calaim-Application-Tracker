@@ -1,6 +1,6 @@
 'use client';
 
-import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import { MCP_ADDRESS_HINT, MCP_ADDRESS_LABEL, resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 
 /**
  * Standalone MCP Address for Member block for CS Summary Quick View.
@@ -30,11 +30,9 @@ export function QuickViewMcpAddressSection({
   return (
     <div className="rounded-md border border-sky-200 bg-sky-50/60 p-3 space-y-3">
       <div>
-        <h3 className="text-lg font-semibold text-sky-950">MCP Address for Member</h3>
+        <h3 className="text-lg font-semibold text-sky-950">{MCP_ADDRESS_LABEL}</h3>
         <p className="text-xs text-sky-900/80">
-          From MIF (or eligibility). This is the Caspio{' '}
-          <span className="font-mono">Normal_Housing_*</span> address — not the same as Current
-          Location.
+          {MCP_ADDRESS_HINT} Caspio <span className="font-mono">Normal_Housing_*</span>.
         </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">

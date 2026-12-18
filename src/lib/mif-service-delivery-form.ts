@@ -463,8 +463,8 @@ export async function buildMifServiceDeliveryPdf(params: {
     ['Member Phone', String(identity.memberPhone || '—')],
     ['Member Email', String(identity.memberEmail || '—')]
   );
-  if (identity.memberAddress) drawRow('Address', String(identity.memberAddress));
-  if (cityStateZip) drawRow('City / State / ZIP', cityStateZip);
+  if (identity.memberAddress) drawRow('MCP Address for Member', String(identity.memberAddress));
+  if (cityStateZip) drawRow('MCP City / State / ZIP', cityStateZip);
 
   drawSection('Referral / Contact');
   if (identity.referringOrganization) drawRow('Referring Organization', String(identity.referringOrganization));
