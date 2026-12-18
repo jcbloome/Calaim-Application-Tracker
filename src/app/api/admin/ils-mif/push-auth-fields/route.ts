@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
-import { FieldPath } from 'firebase-admin/firestore';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { caspioWriteBlockedResponse, isCaspioWriteReadOnly } from '@/lib/caspio-write-guard';
 import { getCaspioServerAccessToken, getCaspioServerConfig } from '@/lib/caspio-server-auth';
@@ -10,6 +9,7 @@ import {
 } from '@/lib/ils-mif-caspio-authorize-push';
 import { writeChangeEvents } from '@/lib/global-change-log-server';
 import { resolveAppPathUrl } from '@/lib/app-urls';
+import { resolveStaffContactByAssignmentName } from '@/lib/kaiser-staff-contact';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,13 +27,6 @@ const memberRecordUrl = (clientId2: string) =>
       ? `/admin/members/${encodeURIComponent(clientId2)}`
       : '/admin/tools/ils-mif-consolidator'
   );
-
-const normalizeNameKey = (value: unknown) =>
-  clean(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 const normalizeMemberInput = (raw: unknown): IlsMifCaspioAuthorizePushMemberInput | null => {
   if (!raw || typeof raw !== 'object') return null;
@@ -60,56 +53,6 @@ const normalizeMemberInput = (raw: unknown): IlsMifCaspioAuthorizePushMemberInpu
     kaiserUserAssignment: clean(row.kaiserUserAssignment),
   } as IlsMifCaspioAuthorizePushMemberInput;
 };
-
-async function resolveStaffContactByAssignmentName(
-  adminDb: any,
-  assignmentName: string
-): Promise<{ email: string; name: string; uid?: string } | null> {
-  const targetKey = normalizeNameKey(assignmentName);
-  if (!targetKey) return null;
-
-  const emailDirect = clean(assignmentName);
-  if (emailDirect.includes('@')) {
-    return { email: emailDirect.toLowerCase(), name: emailDirect.split('@')[0] || emailDirect };
-  }
-
-  try {
-    const [adminRolesSnap, superAdminRolesSnap] = await Promise.all([
-      adminDb.collection('roles_admin').get(),
-      adminDb.collection('roles_super_admin').get(),
-    ]);
-    const allAdminIds = Array.from(
-      new Set([
-        ...adminRolesSnap.docs.map((d: { id: string }) => d.id),
-        ...superAdminRolesSnap.docs.map((d: { id: string }) => d.id),
-      ])
-    );
-    for (let i = 0; i < allAdminIds.length; i += 30) {
-      const chunk = allAdminIds.slice(i, i + 30);
-      if (!chunk.length) continue;
-      const usersSnap = await adminDb
-        .collection('users')
-        .where(FieldPath.documentId(), 'in', chunk)
-        .get();
-      for (const docSnap of usersSnap.docs) {
-        const data = docSnap.data() as Record<string, unknown>;
-        const email = clean(data.email).toLowerCase();
-        if (!email) continue;
-        const fullName = [clean(data.firstName), clean(data.lastName)].filter(Boolean).join(' ');
-        const displayName = clean(data.displayName) || fullName || email;
-        const candidates = [displayName, fullName, email, clean(data.firstName), clean(data.lastName)]
-          .map(normalizeNameKey)
-          .filter(Boolean);
-        if (candidates.includes(targetKey) || candidates.some((c) => c.includes(targetKey) || targetKey.includes(c))) {
-          return { email, name: displayName || fullName || email, uid: docSnap.id };
-        }
-      }
-    }
-  } catch (error) {
-    console.warn('[ils-mif push-auth] staff lookup failed:', error);
-  }
-  return null;
-}
 
 async function notifyAssignedStaff(params: {
   adminDb: any;

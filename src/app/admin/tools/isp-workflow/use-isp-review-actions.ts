@@ -5,6 +5,7 @@ import type { useIspMemberSelection } from './use-isp-member-selection';
 import type { useIspPrefillRouting } from './use-isp-prefill-routing';
 import { AGENCY_NAME, AnswerMap, clean, clientIdOf, toMmDdYyyy, toName } from './components/isp-workflow-helpers';
 import { getRcfeLocationSnapshot } from '@/lib/isp-visit-location';
+import { kaiserRnVisitCompleteToast } from '@/lib/kaiser-rn-visit-complete-toast';
 import { resolveEffectiveRnRecommendedTier } from '@/lib/alft-tier-recommendation';
 import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
 import { scrollAdminPageToTop } from '@/components/ui/back-to-top';
@@ -551,6 +552,8 @@ export function useIspReviewActions({ state, derived, loaders, selection, prefil
         description: `Admin approved tier ${rnTier}. You can download and archive the signed packet below.`,
         className: 'bg-green-100 text-green-900 border-green-200',
       });
+      const kaiserToast = kaiserRnVisitCompleteToast(body?.kaiserRnVisitComplete);
+      if (kaiserToast) toast(kaiserToast);
       setConfirmEdits(false);
       await loadIntakeById(activeIntake.id);
       scrollAdminPageToTop();

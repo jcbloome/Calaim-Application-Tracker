@@ -4,6 +4,7 @@ import type { useAlftTrackerWorkflow } from './use-alft-tracker-workflow';
 import { AGENCY_NAME, StandaloneUpload, alftPrintDownloadUnlocked, hasRnElectronicallySigned, toLabel } from './components/alft-tracker-helpers';
 import { appConfirm } from '@/components/AppDialogHost';
 import { createTypedSignaturePngDataUrl } from '@/lib/typed-signature-png';
+import { kaiserRnVisitCompleteToast } from '@/lib/kaiser-rn-visit-complete-toast';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { isAlftRnAdminOverride, isAlftTierOption, resolveEffectiveRnRecommendedTier } from '@/lib/alft-tier-recommendation';
 import { useAdmin } from '@/hooks/use-admin';
@@ -125,6 +126,8 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
         title: 'Final review complete',
         description: `RN Tier ${effectiveTier} reviewed. Ready for tier-level request and send to Jocelyn.`,
       });
+      const kaiserToast = kaiserRnVisitCompleteToast(data?.kaiserRnVisitComplete);
+      if (kaiserToast) toast(kaiserToast);
       setEditConfirmEdits(false);
     } catch (e: any) {
       toast({ title: 'Could not complete manager review', description: e?.message || 'Review failed.', variant: 'destructive' });
@@ -657,6 +660,8 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
         if (!fr.ok || !frData?.success) {
           throw new Error(String(frData?.error || `Final review failed (HTTP ${fr.status})`));
         }
+        const kaiserToast = kaiserRnVisitCompleteToast(frData?.kaiserRnVisitComplete);
+        if (kaiserToast) toast(kaiserToast);
         unlockedRow = {
           ...row,
           alftManagerReview: {

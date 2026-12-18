@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isHardcodedAdminEmail } from '@/lib/admin-emails';
 import { ispWorkflowActionUrl, notifyAlftWorkflowParties } from '@/lib/alft-workflow-notify';
+import type { KaiserRnVisitCompleteResult } from '@/lib/kaiser-rn-visit-complete';
 import {
   isAlftRnAdminOverride,
   resolveEffectiveRnRecommendedTier,
@@ -253,7 +254,66 @@ export async function POST(req: NextRequest) {
       console.warn('[alft/workflow/final-review] Caspio note failed:', noteErr);
     }
 
-    return NextResponse.json({ success: true, intakeId });
+    // Caspio Kaiser_Status -> "RN Visit Complete" + email the Kaiser_User_Assignment staff member.
+    // Best-effort and run once per intake (a prior fully-successful run is kept; a failed one retries on the next call).
+    let kaiserRnVisitComplete: KaiserRnVisitCompleteResult | { skipped: true } | null = null;
+    try {
+      const prior = ((intake as any)?.alftKaiserRnVisitComplete || {}) as Record<string, any>;
+      if (prior?.done) {
+        kaiserRnVisitComplete = { skipped: true };
+      } else {
+        const clientId2 = clean(
+          (intake as any)?.memberClientId || (intake as any)?.clientId2 || (intake as any)?.Client_ID2 || (intake as any)?.memberId,
+          120
+        );
+        const { markKaiserRnVisitCompleteAndNotify } = await import('@/lib/kaiser-rn-visit-complete');
+        const outcome = await markKaiserRnVisitCompleteAndNotify({
+          adminDb,
+          clientId2,
+          memberName: clean((intake as any)?.memberName, 160) || 'Member',
+          mrn: clean((intake as any)?.medicalRecordNumber || (intake as any)?.kaiserMrn, 80),
+          intakeId,
+          approvedTier: rnTier,
+          actorName: name,
+          actorEmail: email,
+          actorUid: uid,
+        });
+        kaiserRnVisitComplete = outcome;
+        // Done = Caspio is (now) at RN Visit Complete or intentionally left alone, and the staff member was emailed.
+        const done = !outcome.errors.length && outcome.staffEmailed;
+        await intakeRef.set(
+          {
+            alftKaiserRnVisitComplete: {
+              done,
+              at: admin.firestore.FieldValue.serverTimestamp(),
+              byEmail: email || null,
+              caspioUpdated: outcome.caspioUpdated,
+              previousKaiserStatus: outcome.previousKaiserStatus || null,
+              kaiserStatus: outcome.kaiserStatus || null,
+              caspioSkippedReason: outcome.caspioSkippedReason || null,
+              assignmentName: outcome.assignmentName || null,
+              staffEmail: outcome.staffEmail || null,
+              staffEmailed: outcome.staffEmailed,
+              errors: outcome.errors,
+            },
+          },
+          { merge: true }
+        );
+      }
+    } catch (syncErr: any) {
+      console.warn('[alft/workflow/final-review] Kaiser RN Visit Complete sync failed:', syncErr);
+      kaiserRnVisitComplete = {
+        caspioUpdated: false,
+        previousKaiserStatus: '',
+        kaiserStatus: '',
+        assignmentName: '',
+        staffEmailed: false,
+        staffNotifiedInApp: false,
+        errors: [String(syncErr?.message || 'Kaiser status / staff email step failed')],
+      };
+    }
+
+    return NextResponse.json({ success: true, intakeId, kaiserRnVisitComplete });
   } catch (e: any) {
     console.error('[alft/workflow/final-review] error', e);
     return NextResponse.json({ success: false, error: e?.message || 'Failed to complete final review' }, { status: 500 });
