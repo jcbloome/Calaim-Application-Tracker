@@ -926,12 +926,16 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (skeletonPush && !requestedMediCalNumber) {
+    // Health Net's member ID is the Medi-Cal CIN, so its MRN satisfies this; never for Kaiser.
+    const healthNetMrnAsMediCal = isHealthNetApplication
+      ? clean(applicationData?.memberMrn || applicationData?.medicalRecordNumber || applicationData?.mrn)
+      : '';
+    if (!updateExistingOnly && !requestedMediCalNumber && !healthNetMrnAsMediCal) {
       return NextResponse.json(
         {
           success: false,
           code: 'missing-medical-number',
-          message: 'Medical Number (Medi-Cal/CIN) is required before pushing this skeleton to Caspio.',
+          message: 'Medical Number (Medi-Cal/CIN) is required before pushing to Caspio.',
         },
         { status: 400 }
       );

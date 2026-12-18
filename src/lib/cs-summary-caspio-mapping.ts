@@ -274,7 +274,7 @@ export const extractMediCalNumberFromApplication = (applicationData: Record<stri
     if (value) return value;
   }
   for (const [key, rawValue] of Object.entries(applicationData || {})) {
-    if (!looksLikeMedicalNumberField(key)) continue;
+    if (!looksLikeMediCalField(key)) continue;
     const value = clean(rawValue);
     if (!value) continue;
     return value;

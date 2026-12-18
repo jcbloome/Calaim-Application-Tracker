@@ -50,7 +50,9 @@ const run = () => {
 
   // Medi-Cal lookup prefers explicit Medi-Cal fields; with none on file it currently falls back to MRN.
   assert.equal(extractMediCalNumberFromApplication({ memberMrn: '000111', memberMediCalNum: '9XYZ' }), '9XYZ');
-  assert.equal(extractMediCalNumberFromApplication({ memberMrn: '000111' }), '000111');
+  assert.equal(extractMediCalNumberFromApplication({ memberMrn: '000111' }), '');
+  assert.equal(extractMediCalNumberFromApplication({ Medical_Record_Number: '000111' }), '');
+  assert.equal(extractMediCalNumberFromApplication({ Medical_Number: '91234567A' }), '91234567A');
 
   // Canonicalize fills Normal_Housing from MIF residential aliases and strips MRN separators.
   const canonical = canonicalizeApplicationData({
