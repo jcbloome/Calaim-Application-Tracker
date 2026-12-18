@@ -148,7 +148,12 @@ export function EligibilityCheckQuickAction({
 }: EligibilityCheckQuickActionProps) {
   const { toast } = useToast();
   const seededHousing = useMemo(
-    () => readMcpHousingFromApplication(application),
+    // State is pre-filled with CA (Kaiser CalAIM members are California residents; the save also defaults to CA).
+    // A blank state used to leave the greyed "CA" placeholder looking filled while Save stayed disabled.
+    () => {
+      const seeded = readMcpHousingFromApplication(application);
+      return { ...seeded, normalHousingState: seeded.normalHousingState.trim() || 'CA' };
+    },
     // Re-seed when application housing fields change (e.g. after save / reload / MIF hydrate).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -174,7 +179,7 @@ export function EligibilityCheckQuickAction({
   const mcpHousingComplete = Boolean(
     mcpHousing.normalHousingStreet.trim() &&
       mcpHousing.normalHousingCity.trim() &&
-      mcpHousing.normalHousingState.trim() &&
+      (mcpHousing.normalHousingState.trim() || 'CA') &&
       mcpHousing.normalHousingZip.trim()
   );
   /** CalAIM Eligible requires MCP Address when this Kaiser eligibility panel is shown. */
