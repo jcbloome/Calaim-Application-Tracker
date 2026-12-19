@@ -479,6 +479,8 @@ function IspWorkflowToolsPageInner() {
                     ) : null}
 
                     <RequiredCaspioFieldsPanel
+                      resolvedPreview={resolvedPreview}
+                      caspioSourcePreview={caspioSourcePreview}
                       loadCaspioFieldPreview={loadCaspioFieldPreview}
                       selectedMember={selectedMember}
                       isLoadingPreview={isLoadingPreview}

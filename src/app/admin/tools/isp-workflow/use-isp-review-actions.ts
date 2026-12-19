@@ -5,6 +5,7 @@ import type { useIspMemberSelection } from './use-isp-member-selection';
 import type { useIspPrefillRouting } from './use-isp-prefill-routing';
 import { AGENCY_NAME, AnswerMap, clean, clientIdOf, toMmDdYyyy, toName } from './components/isp-workflow-helpers';
 import { getRcfeLocationSnapshot } from '@/lib/isp-visit-location';
+import { resolveIspContact2 } from '@/lib/isp-contact-2';
 import { kaiserRnVisitCompleteToast } from '@/lib/kaiser-rn-visit-complete-toast';
 import { resolveEffectiveRnRecommendedTier } from '@/lib/alft-tier-recommendation';
 import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
@@ -62,6 +63,7 @@ export function useIspReviewActions({ state, derived, loaders, selection, prefil
         clean(answers[key]) || clean(resolvedPreview[key]) || fallback;
       const memberName =
         pick('p1_member_name') || (member ? toName(member) : '') || 'Member';
+      const ispContact2 = resolveIspContact2(pick, caspioSourcePreview);
       const customEmailBody = clean(opts?.customEmailBody || invitePreviewBody);
       const res = await fetch('/api/alft/workflow/start', {
         method: 'POST',
@@ -105,6 +107,11 @@ export function useIspReviewActions({ state, derived, loaders, selection, prefil
               pick('isp_contact_relationship') || pick('p1_other_responder_relationship')
             ),
             ispContactEmail: pick('isp_contact_email') || clean(caspioSourcePreview?.ISP_Contact_Email) || '',
+            ispContact2First: ispContact2.first,
+            ispContact2Last: ispContact2.last,
+            ispContact2Relationship: ispContact2.relationship,
+            ispContact2Phone: ispContact2.phone,
+            ispContact2Email: ispContact2.email,
             ispContactConfirmDate: pick('isp_contact_confirm_date'),
             otherResponder: pick('p1_other_responder', 'no'),
             otherResponderName: pick('p1_other_responder_name'),

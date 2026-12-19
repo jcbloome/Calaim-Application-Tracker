@@ -11,6 +11,7 @@ import { buildIspWorkflowActivityEntry } from '@/lib/isp-workflow-activity';
 import { buildSwAssignmentHistoryEntry, swEmailsDiffer } from '@/lib/sw-assignment-history';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { formatAlftSexValue, normalizeAlftAnswersCapitalization } from '@/lib/alft-proper-case';
+import { formatIspContact2PlainLines, resolveIspContact2 } from '@/lib/isp-contact-2';
 import { formatIspContactBlockForSwEmail, formatIspVisitTypeForSwEmail, getRcfeLocationSnapshot, normalizeIspAssessmentPurpose } from '@/lib/isp-visit-location';
 import { isFirestoreWriteRateLimited, setDocWithBackoff } from '@/lib/firestore-batch-throttle';
 import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
@@ -928,6 +929,7 @@ export function useIspPrefillRouting({ state, derived, loaders, selection, toast
       facilityName: ispFacilityName,
       askCaregiverOnArrival: askCaregiverOnArrival && visitLocationSource === 'rcfe',
     });
+    const ispContact2 = resolveIspContact2(pick, caspioSourcePreview);
     const ispContactBlock = formatIspContactBlockForSwEmail({
       contactName: ispContactName,
       contactFirst: ispContactFirst,
@@ -960,6 +962,7 @@ export function useIspPrefillRouting({ state, derived, loaders, selection, toast
       `Address: ${ispAddress || 'Address not provided'}`,
       '',
       ...ispContactBlock.plainLines,
+      ...(ispContact2.hasAny ? ['', ...formatIspContact2PlainLines(ispContact2)] : []),
       '',
       'Please call the ISP contact to confirm the member is still at the RCFE before you visit.',
       '',

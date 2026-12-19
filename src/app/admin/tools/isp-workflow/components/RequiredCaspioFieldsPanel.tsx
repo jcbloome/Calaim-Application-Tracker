@@ -5,8 +5,12 @@ import { clientIdOf, type KaiserMember } from './isp-workflow-helpers';
 import { RefreshCw, Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { type Dispatch, type SetStateAction } from 'react';
+import { resolveIspContact2 } from '@/lib/isp-contact-2';
+import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
 
 export interface RequiredCaspioFieldsPanelProps {
+  resolvedPreview: Record<string, string>;
+  caspioSourcePreview: Record<string, unknown>;
   loadCaspioFieldPreview: (memberIdRaw: string, memberOverride?: KaiserMember | null | undefined, options?: { preferLive?: boolean | undefined; assessorTypeOverride?: "msw" | "rn" | undefined; } | undefined) => Promise<boolean | void>;
   selectedMember: KaiserMember;
   isLoadingPreview: boolean;
@@ -23,6 +27,8 @@ export interface RequiredCaspioFieldsPanelProps {
 }
 
 export function RequiredCaspioFieldsPanel({
+  resolvedPreview,
+  caspioSourcePreview,
   loadCaspioFieldPreview,
   selectedMember,
   isLoadingPreview,
@@ -132,6 +138,53 @@ export function RequiredCaspioFieldsPanel({
               </div>
             );
           })}
+        </div>
+      ) : null}
+      {hasPreviewForSelection && !isLoadingPreview && !previewError ? (
+        <IspContactsSummary resolvedPreview={resolvedPreview} caspioSourcePreview={caspioSourcePreview} />
+      ) : null}
+    </div>
+  );
+}
+
+function IspContactsSummary({
+  resolvedPreview,
+  caspioSourcePreview,
+}: {
+  resolvedPreview: Record<string, string>;
+  caspioSourcePreview: Record<string, unknown>;
+}) {
+  const pick = (key: string) => String(resolvedPreview?.[key] || '').trim();
+  const src = caspioSourcePreview || {};
+  const text = (v: unknown) => String(v ?? '').trim();
+  const first = pick('isp_contact_first') || text(src.ISP_Contact_First);
+  const last = pick('isp_contact_last') || text(src.ISP_Contact_Last);
+  const contact1 = {
+    name: [first, last].filter(Boolean).join(' ').trim(),
+    relationship: sanitizeRelationshipLabel(pick('isp_contact_relationship') || text(src.ISP_Contact_Relationship)),
+    phone: pick('isp_contact_phone') || text(src.ISP_Contact_Phone),
+    email: pick('isp_contact_email') || text(src.ISP_Contact_Email),
+  };
+  const contact2 = resolveIspContact2(pick, src);
+  const line = (label: string, c: { name: string; relationship: string; phone: string; email: string }) =>
+    [c.name, c.relationship, c.phone, c.email].some(Boolean) ? (
+      <div>
+        <span className="font-medium">{label}:</span> {c.name || 'No name'}
+        {c.relationship ? ` · ${c.relationship}` : ''}
+        {c.phone ? ` · ${c.phone}` : ''}
+        {c.email ? ` · ${c.email}` : ''}
+      </div>
+    ) : null;
+  const contact1Line = line('ISP Contact', contact1);
+  const contact2Line = contact2.hasAny ? line('ISP Contact 2', contact2) : null;
+  if (!contact1Line && !contact2Line) return null;
+  return (
+    <div className="mt-2 space-y-0.5 rounded border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800">
+      {contact1Line}
+      {contact2Line}
+      {contact2Line ? (
+        <div className="text-[11px] text-muted-foreground">
+          ISP Contact 2 (Caspio ISP_Contact_2_*) is also included in the social worker invitation email.
         </div>
       ) : null}
     </div>
