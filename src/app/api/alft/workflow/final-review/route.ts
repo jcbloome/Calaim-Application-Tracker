@@ -15,6 +15,8 @@ type Body = {
   intakeId?: string;
   rnTierAdminReviewed?: boolean;
   rnTierAdminNotes?: string | null;
+  /** Admin's final tier (1–5): the RN's tier when they agree, or their own suggestion. Blank = agree with the RN. */
+  adminApprovedTier?: string | null;
 };
 
 const clean = (v: unknown, max = 400) => String(v ?? '').trim().slice(0, max);
@@ -137,6 +139,13 @@ export async function POST(req: NextRequest) {
       );
     }
     const adminTierNotes = clean(body?.rnTierAdminNotes, 4000) || clean(tierRec?.adminNotes, 4000) || null;
+    // Tier the admin is requesting: their own pick, else a previously stored pick, else the RN's tier.
+    const approvedTier = isTierValue(body?.adminApprovedTier)
+      ? clean(body?.adminApprovedTier, 10)
+      : isTierValue(tierRec?.adminApprovedTier)
+        ? clean(tierRec?.adminApprovedTier, 10)
+        : rnTier;
+    const adminAgreesWithRnTier = approvedTier === rnTier;
     const reviewedAtIso = new Date().toISOString();
 
     await intakeRef.set(
@@ -159,9 +168,11 @@ export async function POST(req: NextRequest) {
           adminReviewedByEmail: email || null,
           adminReviewedByName: name || null,
           adminNotes: adminTierNotes,
+          adminApprovedTier: approvedTier,
+          adminAgreesWithRnTier,
         },
         'alftForm.exactPacketAnswers.p14_rn_recommended_tier': rnTier,
-        'alftForm.exactPacketAnswers.p14_admin_approved_tier': rnTier,
+        'alftForm.exactPacketAnswers.p14_admin_approved_tier': approvedTier,
         alftManagerReview: {
           status: 'approved',
           reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -170,7 +181,8 @@ export async function POST(req: NextRequest) {
           reviewedByName: name || null,
           rnTierReviewed: true,
           rnRecommendedTier: rnTier,
-          adminApprovedTier: rnTier,
+          adminApprovedTier: approvedTier,
+          adminAgreesWithRnTier,
         },
         workflowStatus: 'manager_review_complete_ready_to_send',
         workflowStage: 'manager_final_review_complete',
@@ -185,7 +197,8 @@ export async function POST(req: NextRequest) {
         // Ready for staff to submit the Kaiser/Connections tier-level request using RN recommendation.
         alftTierLevelRequest: {
           status: 'ready_to_submit',
-          recommendedTier: rnTier,
+          recommendedTier: approvedTier,
+          rnRecommendedTier: rnTier,
           readyAt: admin.firestore.FieldValue.serverTimestamp(),
           readyByUid: uid,
           readyByName: name || null,
@@ -241,6 +254,9 @@ export async function POST(req: NextRequest) {
           comments: [
             'ISP finally approved by admin. Ready for send/print.',
             `Member: ${memberName || memberId}.`,
+            adminAgreesWithRnTier
+              ? `Tier ${approvedTier} requested (admin agrees with RN recommendation).`
+              : `Tier ${approvedTier} requested (admin suggestion; RN recommended Tier ${rnTier}).`,
             mrn ? `MRN: ${mrn}.` : '',
             `Approved by: ${name || email || '—'}.`,
           ]
@@ -259,7 +275,7 @@ export async function POST(req: NextRequest) {
     let kaiserRnVisitComplete: KaiserRnVisitCompleteResult | { skipped: true } | null = null;
     try {
       const prior = ((intake as any)?.alftKaiserRnVisitComplete || {}) as Record<string, any>;
-      if (prior?.done) {
+      if (prior?.done && clean(prior?.tierRequested, 10) === approvedTier) {
         kaiserRnVisitComplete = { skipped: true };
       } else {
         const clientId2 = clean(
@@ -273,7 +289,7 @@ export async function POST(req: NextRequest) {
           memberName: clean((intake as any)?.memberName, 160) || 'Member',
           mrn: clean((intake as any)?.medicalRecordNumber || (intake as any)?.kaiserMrn, 80),
           intakeId,
-          approvedTier: rnTier,
+          approvedTier,
           actorName: name,
           actorEmail: email,
           actorUid: uid,
@@ -288,6 +304,8 @@ export async function POST(req: NextRequest) {
               at: admin.firestore.FieldValue.serverTimestamp(),
               byEmail: email || null,
               caspioUpdated: outcome.caspioUpdated,
+              tierRequested: approvedTier,
+              tierRequestedPushed: Boolean(outcome.tierRequestedPushed),
               previousKaiserStatus: outcome.previousKaiserStatus || null,
               kaiserStatus: outcome.kaiserStatus || null,
               caspioSkippedReason: outcome.caspioSkippedReason || null,

@@ -36,6 +36,9 @@ export type AlftInternalTierRecommendation = {
   adminReviewedByEmail?: string | null;
   adminReviewedByUid?: string | null;
   adminNotes?: string | null;
+  /** Tier (1–5) the admin requests at final approval — the RN's tier, or the admin's own suggestion. */
+  adminApprovedTier?: string | null;
+  adminAgreesWithRnTier?: boolean | null;
 };
 
 /** @deprecated Prefer AlftInternalTierRecommendation — kept for existing RN call sites. */

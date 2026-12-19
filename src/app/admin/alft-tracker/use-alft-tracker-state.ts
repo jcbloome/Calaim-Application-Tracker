@@ -80,6 +80,8 @@ export function useAlftTrackerState() {
   const [editConfirmEdits, setEditConfirmEdits] = useState(false);
   const [editRnTierAdminReviewed, setEditRnTierAdminReviewed] = useState(false);
   const [editRnTierAdminNotes, setEditRnTierAdminNotes] = useState('');
+  const [editAdminTierAgree, setEditAdminTierAgree] = useState<'' | 'yes' | 'no'>('');
+  const [editAdminTierPick, setEditAdminTierPick] = useState('');
   const [rnOpeningSignLink, setRnOpeningSignLink] = useState(false);
   const [rnSuggestedTier, setRnSuggestedTier] = useState('');
   const [rnSignName, setRnSignName] = useState('');
@@ -222,6 +224,10 @@ export function useAlftTrackerState() {
     setEditRnTierAdminReviewed,
     editRnTierAdminNotes,
     setEditRnTierAdminNotes,
+    editAdminTierAgree,
+    setEditAdminTierAgree,
+    editAdminTierPick,
+    setEditAdminTierPick,
     rnOpeningSignLink,
     setRnOpeningSignLink,
     rnSuggestedTier,

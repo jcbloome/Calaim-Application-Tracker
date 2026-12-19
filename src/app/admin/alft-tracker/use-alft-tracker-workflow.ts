@@ -16,7 +16,7 @@ import { useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 
 export function useAlftTrackerWorkflow({ state, queue, user, firestore, storage, auth, toast }: { state: AlftTrackerState; queue: ReturnType<typeof useAlftTrackerQueue>; user: ReturnType<typeof useAdmin>['user']; firestore: ReturnType<typeof useFirestore>; storage: ReturnType<typeof useStorage>; auth: ReturnType<typeof useAuth>; toast: ReturnType<typeof useToast>['toast'] }) {
-  const { setStartingWorkflowFor, setVerifyingMemberId, skipEditAutosaveRef, setEditExactAnswers, setEditTransitionSummary, setEditRequestedActions, setEditBarriersAndRisks, setEditAdditionalNotes, setEditMedListAttachment, setEditConfirmEdits, setEditRnTierAdminReviewed, setEditRnTierAdminNotes, setEditAutosaveAt, setEditAutosaveStatus, setEditRow, setEditOpen, rows, editRow, editOpen, assignRow, staffOptions, assignUid, assignKind, setAssignOpen, setAssignRow, revRow, revFile, revUploading, setRevUploading, setRevProgress, revNote, setRevOpen, setRevRow, swSupportUploadFiles, swSupportUploading, setSwSupportUploading, setSwSupportUploadProgress, swSupportUploadLabel, setSwSupportUploadFiles, setSwSupportUploadLabel, setApprovePreviewRow, setApprovePreviewOpen, approvePreviewRow, editSavingRef, editTransitionSummary, editExactAnswers, editRequestedActions, setEditSaving, editBarriersAndRisks, editAdditionalNotes, editMedListAttachment } = state;
+  const { setStartingWorkflowFor, setVerifyingMemberId, skipEditAutosaveRef, setEditExactAnswers, setEditTransitionSummary, setEditRequestedActions, setEditBarriersAndRisks, setEditAdditionalNotes, setEditMedListAttachment, setEditConfirmEdits, setEditRnTierAdminReviewed, setEditRnTierAdminNotes, setEditAdminTierAgree, setEditAdminTierPick, setEditAutosaveAt, setEditAutosaveStatus, setEditRow, setEditOpen, rows, editRow, editOpen, assignRow, staffOptions, assignUid, assignKind, setAssignOpen, setAssignRow, revRow, revFile, revUploading, setRevUploading, setRevProgress, revNote, setRevOpen, setRevRow, swSupportUploadFiles, swSupportUploading, setSwSupportUploading, setSwSupportUploadProgress, swSupportUploadLabel, setSwSupportUploadFiles, setSwSupportUploadLabel, setApprovePreviewRow, setApprovePreviewOpen, approvePreviewRow, editSavingRef, editTransitionSummary, editExactAnswers, editRequestedActions, setEditSaving, editBarriersAndRisks, editAdditionalNotes, editMedListAttachment } = state;
   const { findAssignmentForUpload, editRouteId, requireEditConfirm, managerActionsOnly, requestSignatures } = queue;
 
   const startWorkflowFromIntake = useCallback(
@@ -348,6 +348,20 @@ export function useAlftTrackerWorkflow({ state, queue, user, firestore, storage,
     const existingTierRec = (row as any)?.alftRnTierRecommendation || null;
     setEditRnTierAdminReviewed(Boolean(existingTierRec?.adminReviewedAtIso));
     setEditRnTierAdminNotes(String(existingTierRec?.adminNotes || '').trim());
+    {
+      const priorRnTier = String(existingTierRec?.tier || '').trim();
+      const priorAdminTier = String(existingTierRec?.adminApprovedTier || '').trim();
+      if (existingTierRec?.adminReviewedAtIso && /^[1-5]$/.test(priorAdminTier) && priorAdminTier !== priorRnTier) {
+        setEditAdminTierAgree('no');
+        setEditAdminTierPick(priorAdminTier);
+      } else if (existingTierRec?.adminReviewedAtIso) {
+        setEditAdminTierAgree('yes');
+        setEditAdminTierPick('');
+      } else {
+        setEditAdminTierAgree('');
+        setEditAdminTierPick('');
+      }
+    }
     setEditAutosaveAt(null);
     setEditAutosaveStatus('idle');
     setEditRow(row);

@@ -7,6 +7,7 @@ import {
   ALFT_TIER_OPTIONS,
 } from '@/lib/alft-tier-recommendation';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
 import { TierLevelDefinitionsLink } from '@/components/alft/TierLevelDefinitionsLink';
 import {
@@ -44,6 +45,10 @@ export interface EditActionBarProps {
   rejectingId: string;
   editRnTierAdminNotes: string;
   setEditRnTierAdminNotes: Dispatch<SetStateAction<string>>;
+  editAdminTierAgree: '' | 'yes' | 'no';
+  setEditAdminTierAgree: Dispatch<SetStateAction<'' | 'yes' | 'no'>>;
+  editAdminTierPick: string;
+  setEditAdminTierPick: Dispatch<SetStateAction<string>>;
   editConfirmEdits: boolean;
   rnSuggestedTier: string;
   setRnSuggestedTier: Dispatch<SetStateAction<string>>;
@@ -110,6 +115,10 @@ export function EditActionBar({
   rejectingId,
   editRnTierAdminNotes,
   setEditRnTierAdminNotes,
+  editAdminTierAgree,
+  setEditAdminTierAgree,
+  editAdminTierPick,
+  setEditAdminTierPick,
   editConfirmEdits,
   rnSuggestedTier,
   setRnSuggestedTier,
@@ -182,28 +191,90 @@ export function EditActionBar({
                 String((editRowLive || editRow as any)?.alftRnTierRecommendation?.justification || '').trim()}
             </div>
           ) : null}
-          <div className="flex items-start gap-3 rounded-md border border-violet-200 bg-white px-3 py-2">
-            <Checkbox
-              id="alft-edit-rn-tier-reviewed"
-              checked={editRnTierReviewed}
-              onCheckedChange={(v) => {
-                setEditConfirmEdits(false);
-                setEditRnTierAdminReviewed(Boolean(v));
-              }}
-              disabled={
-                editSaving ||
-                Boolean(sigRequestingId) ||
-                Boolean(rejectingId) ||
-                Boolean((editRowLive || editRow as any)?.alftRnTierRecommendation?.adminReviewedAtIso) ||
-                isAlftRnAdminOverride(editRowLive || editRow)
-              }
-            />
-            <Label htmlFor="alft-edit-rn-tier-reviewed" className="text-sm leading-relaxed">
-              {isAlftRnAdminOverride(editRowLive || editRow)
-                ? 'RN override on — SW/RN tier is accepted (Leslie signature not required). You can Approve tier + download.'
-                : 'I reviewed the RN recommended tier. Required before Approve tier + download.'}
-            </Label>
-          </div>
+          {(() => {
+            const tierLocked =
+              editSaving ||
+              Boolean(sigRequestingId) ||
+              Boolean(rejectingId) ||
+              Boolean((editRowLive || editRow as any)?.alftRnTierRecommendation?.adminReviewedAtIso);
+            const rnTierLabel = `Tier ${editEffectiveRnTier.tier}`;
+            return (
+              <div className="space-y-2 rounded-md border border-violet-200 bg-white px-3 py-2">
+                <Label className="text-sm font-semibold leading-relaxed">
+                  Do you agree with the RN suggested tier ({rnTierLabel})? <span className="text-red-500">*</span>
+                </Label>
+                {isAlftRnAdminOverride(editRowLive || editRow) ? (
+                  <div className="text-xs text-violet-800">
+                    RN override on — SW/RN tier is accepted (Leslie signature not required). Leave blank to request{' '}
+                    {rnTierLabel}, or pick your own tier below.
+                  </div>
+                ) : null}
+                <RadioGroup
+                  value={editAdminTierAgree}
+                  onValueChange={(v) => {
+                    setEditConfirmEdits(false);
+                    if (v === 'yes') {
+                      setEditAdminTierAgree('yes');
+                      setEditAdminTierPick('');
+                      setEditRnTierAdminReviewed(true);
+                    } else {
+                      setEditAdminTierAgree('no');
+                      setEditRnTierAdminReviewed(isAlftTierOption(editAdminTierPick));
+                    }
+                  }}
+                  disabled={tierLocked}
+                  className="gap-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="yes" id="alft-edit-admin-tier-agree-yes" />
+                    <Label htmlFor="alft-edit-admin-tier-agree-yes" className="text-sm font-normal">
+                      Yes — request {rnTierLabel}
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="no" id="alft-edit-admin-tier-agree-no" />
+                    <Label htmlFor="alft-edit-admin-tier-agree-no" className="text-sm font-normal">
+                      No — I suggest a different tier
+                    </Label>
+                  </div>
+                </RadioGroup>
+                {editAdminTierAgree === 'no' ? (
+                  <div className="space-y-1 pl-6">
+                    <Label htmlFor="alft-edit-admin-tier-pick" className="text-xs">
+                      Tier to request <span className="text-red-500">*</span>
+                    </Label>
+                    <Select
+                      value={editAdminTierPick || undefined}
+                      onValueChange={(v) => {
+                        setEditConfirmEdits(false);
+                        setEditAdminTierPick(v);
+                        setEditRnTierAdminReviewed(isAlftTierOption(v));
+                      }}
+                      disabled={tierLocked}
+                    >
+                      <SelectTrigger
+                        id="alft-edit-admin-tier-pick"
+                        className={!isAlftTierOption(editAdminTierPick) ? 'w-40 border-amber-400' : 'w-40'}
+                      >
+                        <SelectValue placeholder="Tier 1–5" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ALFT_TIER_OPTIONS.map((tier) => (
+                          <SelectItem key={tier} value={tier}>
+                            Tier {tier}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+                <div className="text-[11px] text-muted-foreground">
+                  Required before Approve tier + download. The tier you choose is pushed to Caspio
+                  Tier_Level_Requested together with Kaiser_Status.
+                </div>
+              </div>
+            );
+          })()}
           <div className="space-y-1">
             <Label htmlFor="alft-edit-rn-tier-admin-notes" className="text-xs">
               Admin notes for tier-level request (optional)
@@ -520,7 +591,7 @@ export function EditActionBar({
                   ? 'Set Tier 1–5 or ensure SW recommended a tier (Leslie not required with RN override)'
                   : 'RN recommended tier required first'
                 : !editRnTierReviewed
-                  ? 'Review RN tier recommendation before final approval'
+                  ? 'Answer the tier question (agree with the RN tier or suggest Tier 1–5) before final approval'
                   : 'Final manager approval after RN updates/signature'
           }
         >

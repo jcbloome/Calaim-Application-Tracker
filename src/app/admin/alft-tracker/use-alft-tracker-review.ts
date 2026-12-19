@@ -13,7 +13,7 @@ import { useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 
 export function useAlftTrackerReview({ state, queue, workflow, user, firestore, auth, toast }: { state: AlftTrackerState; queue: ReturnType<typeof useAlftTrackerQueue>; workflow: ReturnType<typeof useAlftTrackerWorkflow>; user: ReturnType<typeof useAdmin>['user']; firestore: ReturnType<typeof useFirestore>; auth: ReturnType<typeof useAuth>; toast: ReturnType<typeof useToast>['toast'] }) {
-  const { editOpen, editRow, skipEditAutosaveRef, editAutosaveTimerRef, editExactAnswers, editMedListAttachment, editTransitionSummary, editRequestedActions, editBarriersAndRisks, editAdditionalNotes, sendingCompletedId, setSendingCompletedId, dummySendCompletedEmail, setSendConfirmOpen, setSendConfirmChecked, setSendConfirmRow, managerReviewingId, rows, editRnTierAdminReviewed, setManagerReviewingId, editRnTierAdminNotes, setEditConfirmEdits, routingToFinalManagerId, setRoutingToFinalManagerId, dummySendManagerEmail, setSwEmailPreviewRow, setSwEmailPreviewUseTestOverride, setSwEmailPreviewTestEmail, setSwEmailPreviewEditableBody, setSwEmailPreviewOpen, setResendRnRow, setResendRnNote, setResendRnDialogOpen, resendRnRow, resendRnNote, setConfirmResendRnSendOpen, setConfirmResendSwSendOpen, swEmailPreviewUseTestOverride, swEmailPreviewTestEmail, setRejectRow, setRejectReason, setRejectTarget, setRejectDialogOpen, rejectRow, rejectReason, setRejectingId, rejectTarget, removingFromTrackerId, setRemovingFromTrackerId, focusId, setFocusId, expandedMemberId, setExpandedMemberId, setRows, setEditRow, editConfirmEdits, setPacketDownloading, setEditSaving, rnSuggestedTier, rnSignName, rnSignLicense, rnSignConsent, setRnOpeningSignLink, setRnSignConsent, setRnSuggestedTier } = state;
+  const { editOpen, editRow, skipEditAutosaveRef, editAutosaveTimerRef, editExactAnswers, editMedListAttachment, editTransitionSummary, editRequestedActions, editBarriersAndRisks, editAdditionalNotes, sendingCompletedId, setSendingCompletedId, dummySendCompletedEmail, setSendConfirmOpen, setSendConfirmChecked, setSendConfirmRow, managerReviewingId, rows, editRnTierAdminReviewed, setManagerReviewingId, editRnTierAdminNotes, editAdminTierAgree, editAdminTierPick, setEditConfirmEdits, routingToFinalManagerId, setRoutingToFinalManagerId, dummySendManagerEmail, setSwEmailPreviewRow, setSwEmailPreviewUseTestOverride, setSwEmailPreviewTestEmail, setSwEmailPreviewEditableBody, setSwEmailPreviewOpen, setResendRnRow, setResendRnNote, setResendRnDialogOpen, resendRnRow, resendRnNote, setConfirmResendRnSendOpen, setConfirmResendSwSendOpen, swEmailPreviewUseTestOverride, swEmailPreviewTestEmail, setRejectRow, setRejectReason, setRejectTarget, setRejectDialogOpen, rejectRow, rejectReason, setRejectingId, rejectTarget, removingFromTrackerId, setRemovingFromTrackerId, focusId, setFocusId, expandedMemberId, setExpandedMemberId, setRows, setEditRow, editConfirmEdits, setPacketDownloading, setEditSaving, rnSuggestedTier, rnSignName, rnSignLicense, rnSignConsent, setRnOpeningSignLink, setRnSignConsent, setRnSuggestedTier } = state;
   const { requireEditConfirm, findAssignmentForUpload, requestSignatures, swPreviewActionRow, swEmailPreviewRenderedBody, managerActionsOnly, rnActionsOnly, editRowLive, canRunManagerWorkflow, isEditRoute, actionsQueueOnly, actionsQueueListHref, closeEditorHref } = queue;
   const { saveEdit, startWorkflowFromIntake } = workflow;
 
@@ -101,12 +101,23 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
       !isAlftRnAdminOverride(liveRow)
     ) {
       toast({
-        title: 'Review RN tier recommendation',
-        description: 'Confirm you reviewed the RN recommended tier (needed for tier-level request).',
+        title: 'Answer the tier question',
+        description:
+          'Answer the tier question at the bottom: do you agree with the RN recommended tier, or suggest your own tier (needed for the tier-level request).',
         variant: 'destructive',
       });
       return;
     }
+    if (editAdminTierAgree === 'no' && !/^[1-5]$/.test(editAdminTierPick)) {
+      toast({
+        title: 'Choose a tier',
+        description: 'Select Tier 1–5 for the tier you are suggesting, or answer Yes to agree with the RN tier.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const adminTierPayload =
+      editAdminTierAgree === 'no' ? editAdminTierPick : editAdminTierAgree === 'yes' ? effectiveTier : undefined;
     setManagerReviewingId(row.id);
     try {
       const idToken = await auth.currentUser.getIdToken();
@@ -118,6 +129,7 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
           intakeId: row.id,
           rnTierAdminReviewed: true,
           rnTierAdminNotes: String(editRnTierAdminNotes || '').trim() || null,
+          adminApprovedTier: adminTierPayload,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as any;
@@ -638,12 +650,23 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
       }
       if (!tierReviewed) {
         toast({
-          title: 'Review RN tier first',
-          description: 'At the bottom, check “I reviewed the RN recommended tier”, then click Approve tier + download again.',
+          title: 'Answer the tier question first',
+          description:
+            'At the bottom, say whether you agree with the RN recommended tier (or suggest Tier 1–5), then click Approve tier + download again.',
           variant: 'destructive',
         });
         return;
       }
+      if (editAdminTierAgree === 'no' && !/^[1-5]$/.test(editAdminTierPick)) {
+        toast({
+          title: 'Choose a tier',
+          description: 'Select Tier 1–5 for the tier you are suggesting, or answer Yes to agree with the RN tier.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      const approvedTierForRequest =
+        editAdminTierAgree === 'no' ? editAdminTierPick : String(resolvedTier.tier || tierRec?.tier || '').trim();
       try {
         const idToken = await auth.currentUser.getIdToken();
         const fr = await fetch('/api/alft/workflow/final-review', {
@@ -654,6 +677,7 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
             intakeId: row.id,
             rnTierAdminReviewed: true,
             rnTierAdminNotes: String(editRnTierAdminNotes || '').trim() || null,
+            adminApprovedTier: approvedTierForRequest,
           }),
         });
         const frData = (await fr.json().catch(() => ({}))) as any;
@@ -668,7 +692,7 @@ export function useAlftTrackerReview({ state, queue, workflow, user, firestore, 
             ...((row as any)?.alftManagerReview || {}),
             status: 'approved',
             rnRecommendedTier: String(resolvedTier.tier || tierRec?.tier || '').trim(),
-            adminApprovedTier: String(resolvedTier.tier || tierRec?.tier || '').trim(),
+            adminApprovedTier: approvedTierForRequest,
             reviewedByName: user?.displayName || user?.email || null,
           },
           workflowStatus: 'manager_review_complete_ready_to_send',

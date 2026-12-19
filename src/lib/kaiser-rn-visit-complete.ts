@@ -13,6 +13,8 @@ import { RN_VISIT_COMPLETE_STATUS, shouldSetRnVisitComplete } from '@/lib/kaiser
  */
 
 const MEMBERS_TABLE = 'CalAIM_tbl_Members';
+/** Caspio column that receives the admin-approved tier (plain "1"–"5"). */
+export const TIER_LEVEL_REQUESTED_FIELD = 'Tier_Level_Requested';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const esc = (value: unknown) => clean(value).replace(/'/g, "''");
@@ -24,6 +26,10 @@ export type KaiserRnVisitCompleteResult = {
   kaiserStatus: string;
   /** Why Caspio was left alone (already complete, later status, inactive, read-only, not Kaiser, …). */
   caspioSkippedReason?: string;
+  /** Caspio Tier_Level_Requested was written by this run. */
+  tierRequestedPushed?: boolean;
+  /** The tier (1–5) that was pushed. */
+  tierRequested?: string;
   assignmentName: string;
   staffEmail?: string;
   staffEmailed: boolean;
@@ -112,39 +118,56 @@ export async function markKaiserRnVisitCompleteAndNotify(params: {
     }
 
     if (!result.caspioSkippedReason) {
+      const pkId = clean(row.PK_ID);
+      const updateWhere = pkId
+        ? `PK_ID=${esc(pkId)}`
+        : /^\d+$/.test(clientId2) && !/^0\d+$/.test(clientId2)
+          ? `Client_ID2=${clientId2}`
+          : `Client_ID2='${esc(clientId2)}'`;
+      const putUrl = `${config.restBaseUrl}/tables/${MEMBERS_TABLE}/records?q.where=${encodeURIComponent(updateWhere)}`;
+
+      /** PUT one set of fields; returns an error string or '' on success. Also keeps the Firestore member cache in step. */
+      const putFields = async (fields: Record<string, string>, label: string) => {
+        const put = await fetch(putUrl, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(fields),
+        });
+        if (!put.ok) {
+          const text = await put.text().catch(() => '');
+          return `Caspio ${label} update failed (HTTP ${put.status})${text ? `: ${clean(text).slice(0, 160)}` : ''}`;
+        }
+        try {
+          await params.adminDb.collection('caspio_members_cache').doc(clientId2).set(fields, { merge: true });
+        } catch (cacheError: any) {
+          console.warn('[kaiser-rn-visit-complete] cache patch failed:', cacheError?.message || cacheError);
+        }
+        return '';
+      };
+
       const decision = shouldSetRnVisitComplete(result.previousKaiserStatus);
       if (!decision.set) {
         result.caspioSkippedReason = decision.reason;
       } else {
-        const pkId = clean(row.PK_ID);
-        const updateWhere = pkId
-          ? `PK_ID=${esc(pkId)}`
-          : /^\d+$/.test(clientId2) && !/^0\d+$/.test(clientId2)
-            ? `Client_ID2=${clientId2}`
-            : `Client_ID2='${esc(clientId2)}'`;
-        const putUrl = `${config.restBaseUrl}/tables/${MEMBERS_TABLE}/records?q.where=${encodeURIComponent(updateWhere)}`;
-        const put = await fetch(putUrl, {
-          method: 'PUT',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ Kaiser_Status: RN_VISIT_COMPLETE_STATUS }),
-        });
-        if (!put.ok) {
-          const text = await put.text().catch(() => '');
-          result.errors.push(
-            `Caspio Kaiser_Status update failed (HTTP ${put.status})${text ? `: ${clean(text).slice(0, 160)}` : ''}`
-          );
+        const statusError = await putFields({ Kaiser_Status: RN_VISIT_COMPLETE_STATUS }, 'Kaiser_Status');
+        if (statusError) {
+          result.errors.push(statusError);
         } else {
           result.caspioUpdated = true;
           result.kaiserStatus = RN_VISIT_COMPLETE_STATUS;
-          // Keep the Firestore member cache in step so ISP Workflow / Kaiser Tracker lists update immediately.
-          try {
-            await params.adminDb
-              .collection('caspio_members_cache')
-              .doc(clientId2)
-              .set({ Kaiser_Status: RN_VISIT_COMPLETE_STATUS }, { merge: true });
-          } catch (cacheError: any) {
-            console.warn('[kaiser-rn-visit-complete] cache patch failed:', cacheError?.message || cacheError);
-          }
+        }
+      }
+
+      // Admin-chosen tier (agreed with the RN, or the admin's own Tier 1–5) -> Caspio Tier_Level_Requested.
+      // Separate PUT so a problem with this column can never block the status change (and vice versa).
+      const tier = clean(params.approvedTier);
+      if (/^[1-5]$/.test(tier)) {
+        const tierError = await putFields({ [TIER_LEVEL_REQUESTED_FIELD]: tier }, TIER_LEVEL_REQUESTED_FIELD);
+        if (tierError) {
+          result.errors.push(tierError);
+        } else {
+          result.tierRequestedPushed = true;
+          result.tierRequested = tier;
         }
       }
     }
@@ -170,7 +193,8 @@ export async function markKaiserRnVisitCompleteAndNotify(params: {
   const message =
     `${memberName}${clean(params.mrn) ? ` (MRN ${clean(params.mrn)})` : ''}: the RN visit is complete and the ISP was approved by ` +
     `${params.actorName || 'an admin'}.${tierBit} Ready for the next step.` +
-    (result.caspioUpdated ? ` Kaiser_Status is now "${RN_VISIT_COMPLETE_STATUS}".` : '');
+    (result.caspioUpdated ? ` Kaiser_Status is now "${RN_VISIT_COMPLETE_STATUS}".` : '') +
+    (result.tierRequestedPushed ? ` Tier_Level_Requested is now ${result.tierRequested}.` : '');
   const link = memberLink(clientId2);
 
   try {
