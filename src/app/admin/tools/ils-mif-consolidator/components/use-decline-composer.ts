@@ -12,6 +12,7 @@ import { buildIlsBulkOutOfCountyDeclineSubject, buildIlsBulkOutOfCountyDeclineTe
 import { NorthernDeclineBatchRecord, DeclinedMemberRecord, buildIlsMifDedupeKey, FilterMode } from './consolidator-types';
 import { writeBatch, commitWriteBatchThrottled } from '@/lib/firestore-batch-throttle';
 import { doc, serverTimestamp, addDoc, collection } from 'firebase/firestore';
+import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 
 type Toast = ReturnType<typeof useToast>['toast'];
 type AuthUser = ReturnType<typeof useUser>['user'];
@@ -123,8 +124,10 @@ export function useDeclineComposer({
 
     setIsCheckingDeclineCaspio(true);
     try {
+      const authHeaders = await firebaseAuthHeaders().catch(() => ({}));
       const { members: kaiserMembers } = await fetchKaiserMembers({
         requireNonEmpty: true,
+        headers: authHeaders,
         retryAction: 'try Bulk Email Denial again',
       });
       const annotated = annotateIlsMifRowsWithCaspioMembers(candidates, kaiserMembers);

@@ -15,6 +15,8 @@ export type FetchKaiserMembersOptions = {
   clientId2?: string;
   /** Last name / free-text name lookup for on-demand Caspio pull. */
   q?: string;
+  /** Optional request headers (e.g. Firebase auth bearer token for protected APIs). */
+  headers?: HeadersInit;
   timeoutMs?: number;
   requireNonEmpty?: boolean;
   /** Short phrase for error messages, e.g. "click Re-check Caspio again". */
@@ -158,6 +160,7 @@ async function fetchKaiserMembersFromServer(
   try {
     const response = await fetch(url, {
       cache: 'no-store',
+      headers: options?.headers,
       signal: controller.signal,
     });
     const data = (await response.json().catch(() => ({}))) as KaiserMembersApiResponse;

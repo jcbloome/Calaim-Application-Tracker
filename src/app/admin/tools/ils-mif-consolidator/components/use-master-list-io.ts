@@ -14,6 +14,7 @@ import { identityTokenLookupKeys } from '@/lib/member-identity';
 import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
 import type { ConsolidatorState } from './use-consolidator-state';
 import type { useCaspioSync } from './use-caspio-sync';
+import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 
 type Toast = ReturnType<typeof useToast>['toast'];
 type AuthUser = ReturnType<typeof useUser>['user'];
@@ -1379,8 +1380,10 @@ export function useMasterListIo({
     }
     setIsRefreshingDeclinedCaspio(true);
     try {
+      const authHeaders = await firebaseAuthHeaders().catch(() => ({}));
       const { members: kaiserMembers } = await fetchKaiserMembers({
         requireNonEmpty: true,
+        headers: authHeaders,
         retryAction: 'click Check Caspio on Declined again',
       });
       const stubs = declinedMembers.map((row, index) =>

@@ -65,11 +65,13 @@ export function useCaspioSync({
     retryAction: string,
     options?: { clientId2?: string }
   ) => {
+    const authHeaders = await firebaseAuthHeaders().catch(() => ({}));
     try {
       return await fetchKaiserMembers({
         source: 'caspio',
         refresh: true,
         requireNonEmpty: true,
+        headers: authHeaders,
         ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
         retryAction,
       });
@@ -85,6 +87,7 @@ export function useCaspioSync({
         return await fetchKaiserMembers({
           source: 'cache',
           requireNonEmpty: true,
+          headers: authHeaders,
           ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
           retryAction,
         });
