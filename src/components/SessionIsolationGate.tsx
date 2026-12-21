@@ -19,7 +19,6 @@ export function SessionIsolationGate() {
   const isSwPath =
     pathname === '/sw-login' ||
     pathname.startsWith('/sw-portal') ||
-    pathname.startsWith('/sw-visit-verification') ||
     pathname.startsWith('/sw-reset-password') ||
     pathname.startsWith('/swvisit');
   const sessionType = pathname.startsWith('/admin') ? 'admin' : isSwPath ? 'sw' : 'user';

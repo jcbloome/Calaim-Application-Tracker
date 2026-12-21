@@ -14,7 +14,6 @@ export default function PWAServiceWorker() {
       pathname.startsWith('/admin') ||
       pathname.startsWith('/sw-portal') ||
       pathname.startsWith('/sw-login') ||
-      pathname.startsWith('/sw-visit-verification') ||
       pathname === '/login' ||
       pathname === '/signup' ||
       pathname === '/reset-password';

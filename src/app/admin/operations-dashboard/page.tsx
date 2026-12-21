@@ -22,13 +22,6 @@ const operationsTools = [
     color: 'text-purple-600'
   },
   {
-    title: 'SW Claims Management',
-    description: 'Review, approve, and process social worker visit claims and gas reimbursements',
-    icon: DollarSign,
-    href: '/admin/sw-claims-management',
-    color: 'text-green-600'
-  },
-  {
     title: 'Daily Task Tracker',
     description: 'Track and manage daily tasks, assignments, and workflow items',
     icon: Calendar,

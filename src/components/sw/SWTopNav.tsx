@@ -1,19 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/firebase';
 import { useSocialWorker } from '@/hooks/use-social-worker';
-import { computeSwVisitStatusFlags } from '@/lib/sw-visit-status';
 import {
   activeSwIspTools,
   DEFAULT_SW_ISP_TOOLS,
   type SwIspToolItem,
 } from '@/lib/sw-isp-tools';
 import { fetchSwIspToolsMenu } from '@/lib/sw-isp-tools-client';
-import { SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED } from '@/lib/sw-portal-flags';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,46 +24,25 @@ import {
   ChevronDown,
   ExternalLink,
   FileText,
-  History,
   Home,
   Receipt,
   Wrench,
 } from 'lucide-react';
-
-type NavCounts = {
-  month: string;
-  rosterNeedsAction: number;
-  updatedAtIso: string;
-  ok: boolean;
-};
-
-const currentMonthKey = () => new Date().toISOString().slice(0, 7);
 
 function isActiveHref(pathname: string, href: string) {
   if (!href.startsWith('/')) return false;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function CountPill({ value }: { value: number }) {
-  if (!value || value <= 0) return null;
-  return (
-    <span className="ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-bold text-rose-800">
-      {value > 99 ? '99+' : value}
-    </span>
-  );
-}
-
 function NavItem({
   href,
   icon: Icon,
   label,
-  badge,
   pathname,
 }: {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   label: string;
-  badge?: number;
   pathname: string;
 }) {
   const active = isActiveHref(pathname, href);
@@ -80,10 +57,7 @@ function NavItem({
       )}
     >
       <Icon className="h-4 w-4" />
-      <span className="inline-flex items-center">
-        {label}
-        {badge !== undefined && <CountPill value={badge} />}
-      </span>
+      <span className="inline-flex items-center">{label}</span>
     </Link>
   );
 }
@@ -91,98 +65,9 @@ function NavItem({
 export function SWTopNav({ className }: { className?: string }) {
   const pathname = usePathname() || '/';
   const auth = useAuth();
-  const { user, isSocialWorker } = useSocialWorker();
+  const { isSocialWorker } = useSocialWorker();
 
-  const swEmail = String((user as any)?.email || '').trim().toLowerCase();
-  const [counts, setCounts] = useState<NavCounts | null>(null);
   const [ispTools, setIspTools] = useState<SwIspToolItem[]>([...DEFAULT_SW_ISP_TOOLS]);
-
-  const loadCounts = useCallback(async () => {
-    if (!SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED) return;
-    if (!isSocialWorker || !swEmail || !auth?.currentUser) return;
-
-    const monthKey = (() => {
-      try {
-        const key = swEmail ? `swPortalStatusMonth_v1_${swEmail}` : 'swPortalStatusMonth_v1';
-        const val = String(window.localStorage.getItem(key) || '').trim();
-        return /^\d{4}-\d{2}$/.test(val) ? val : currentMonthKey();
-      } catch {
-        return currentMonthKey();
-      }
-    })();
-
-    const updatedAtIso = new Date().toISOString();
-
-    try {
-      const idToken = await auth.currentUser.getIdToken();
-      const [rosterRes, stRes] = await Promise.all([
-        fetch(`/api/sw-visits?socialWorkerId=${encodeURIComponent(swEmail)}`),
-        fetch('/api/sw-visits/monthly-export', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', authorization: `Bearer ${idToken}` },
-          body: JSON.stringify({ month: monthKey, dedupeByMemberMonth: true }),
-        }),
-      ]);
-
-      const rosterData = await rosterRes.json().catch(() => ({} as any));
-      const stData = stRes.ok ? await stRes.json().catch(() => ({} as any)) : {};
-
-      const facilities = Array.isArray(rosterData?.rcfeList) ? rosterData.rcfeList : [];
-      const memberIds: string[] = [];
-      facilities.forEach((f: any) => {
-        (Array.isArray(f?.members) ? f.members : []).forEach((m: any) => {
-          const id = String(m?.id || '').trim();
-          if (id) memberIds.push(id);
-        });
-      });
-      const uniqueMemberIds = Array.from(new Set(memberIds));
-
-      const rows = Array.isArray(stData?.rows) ? stData.rows : [];
-      const statusByMemberId = new Map<string, any>();
-      rows.forEach((r: any) => {
-        const memberId = String(r?.memberId || '').trim();
-        if (!memberId) return;
-        statusByMemberId.set(memberId, {
-          visitId: String(r?.visitId || '').trim(),
-          signedOff: Boolean(r?.signedOff),
-          claimStatus: String(r?.claimStatus || 'draft').trim(),
-          claimSubmitted: Boolean(r?.claimSubmitted),
-          claimPaid: Boolean(r?.claimPaid),
-          claimId: String(r?.claimId || '').trim() || undefined,
-        });
-      });
-
-      let rosterNeedsAction = 0;
-      uniqueMemberIds.forEach((id) => {
-        const flags = computeSwVisitStatusFlags(statusByMemberId.get(id) || null);
-        if (flags.needsAction) rosterNeedsAction += 1;
-      });
-
-      setCounts({ month: monthKey, rosterNeedsAction, updatedAtIso, ok: true });
-    } catch {
-      setCounts((prev) =>
-        prev
-          ? { ...prev, updatedAtIso, ok: false }
-          : { month: currentMonthKey(), rosterNeedsAction: 0, updatedAtIso, ok: false }
-      );
-    }
-  }, [auth, isSocialWorker, swEmail]);
-
-  useEffect(() => {
-    if (!isSocialWorker) return;
-    let cancelled = false;
-    void (async () => {
-      if (!cancelled) await loadCounts();
-    })();
-    const t = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void loadCounts();
-    }, 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(t);
-    };
-  }, [isSocialWorker, loadCounts]);
 
   useEffect(() => {
     if (!isSocialWorker || !auth?.currentUser) return;
@@ -217,17 +102,7 @@ export function SWTopNav({ className }: { className?: string }) {
       className={cn('flex items-center gap-1 overflow-x-auto whitespace-nowrap py-1', className)}
       aria-label="Social Worker navigation"
     >
-      <NavItem
-        href="/sw-portal/home"
-        icon={Home}
-        label="Home"
-        badge={SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED ? counts?.rosterNeedsAction : undefined}
-        pathname={pathname}
-      />
-
-      {SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED ? (
-        <NavItem href="/sw-portal/history" icon={History} label="History" pathname={pathname} />
-      ) : null}
+      <NavItem href="/sw-portal/home" icon={Home} label="Home" pathname={pathname} />
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

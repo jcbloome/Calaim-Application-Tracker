@@ -146,8 +146,6 @@ const adminNavLinks: AdminNavLink[] = [
     isSubmenu: true,
     submenuItems: [
       { href: '/admin/social-worker-assignments', label: 'SW Assignments', icon: UserPlus },
-      { href: '/admin/sw-roster', label: 'SW Weekly Roster', icon: Printer },
-      { href: '/admin/sw-visit-tracking', label: 'SW Visit Tracking', icon: FileBarChart },
     ],
   },
   {
@@ -259,8 +257,6 @@ const superAdminNavLinks: AdminNavLink[] = [
       { href: '/admin/super-admin-tools/health-net-income', label: 'Health Net Income', icon: DollarSign },
       { href: '/admin/super-admin-tools/consolidated-income', label: 'Consolidated Income & Taxes', icon: DollarSign },
       { href: '/admin/super-admin-tools/chase-vendor-payees', label: 'Chase ACH Vendor Payees', icon: DollarSign },
-      { isDivider: true, label: 'Claims', icon: FileBarChart },
-      { href: '/admin/sw-claims-management', label: 'Claims Management', icon: FileBarChart },
       { href: '/admin/system-configuration', label: 'System Configuration', icon: Settings },
       { href: '/admin/data-integration', label: 'Data & Integration Tools', icon: Database },
       { href: '/admin/communication-notes', label: 'Communication & Notes', icon: MessageSquareText },

@@ -11,10 +11,10 @@ export function SocialWorkerRedirect() {
 
   useEffect(() => {
     if (!isLoading && isSocialWorker) {
-      // If social worker is on admin dashboard or other non-SW pages, redirect to visit verification
+      // If social worker is on admin dashboard or other non-SW pages, redirect to the SW portal home
       if (pathname === '/admin' || (!pathname.includes('/admin/sw-'))) {
-        console.log('🔄 Redirecting social worker to visit verification page');
-        router.replace('/admin/sw-visit-verification');
+        console.log('🔄 Redirecting social worker to the SW portal');
+        router.replace('/sw-portal/home');
       }
     }
   }, [isSocialWorker, isLoading, pathname, router]);

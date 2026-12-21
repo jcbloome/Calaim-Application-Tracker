@@ -372,21 +372,9 @@ All routes under `/sw-portal`. Accessible to authenticated social workers.
 
 | Route | Purpose |
 |---|---|
-| `/sw-portal/home` | Task-driven home dashboard (visits, assignments, CCL checks) |
-| `/sw-portal/queue` | Redirects to `/sw-portal/home` |
-| `/sw-portal/roster` | Member roster for signed-in SW |
+| `/sw-portal/home` | ISP home dashboard (ALFT assignments, invoices) |
 | `/sw-portal/alft-upload` | ALFT form for Kaiser members assigned via `alft_assignments` |
 | `/sw-portal/alft-sign/[token]` | MSW (SW) signature link |
-| `/sw-portal/ccl-checks` | RCFE/CCL check tool |
-| `/sw-portal/visit-verification` | Visit verification flow |
-| `/sw-portal/sign-off` | RCFE staff sign-off with geolocation |
-| `/sw-portal/claims` | Claims overview |
-| `/sw-portal/submit-claims` | Monthly claim submission |
-| `/sw-portal/monthly-visits` | Monthly visit view |
-| `/sw-portal/wrap-up` | Guided end-of-day wrap-up |
-| `/sw-portal/history` | Past visit history |
-| `/sw-portal/end-of-day` | End-of-day workflow |
-| `/sw-portal/status-log` | SW activity status log |
 | `/sw-portal/instructions` | Help / instructions |
 
 ---
@@ -435,12 +423,6 @@ All routes under `/api`. See code files for full request/response shapes.
 
 | Route | Method | Purpose |
 |---|---|---|
-| `/api/sw-visits` | GET / POST | Fetch or record SW visit data |
-| `/api/sw-visits/rcfe-ccl-check` | GET / POST | CCL check records |
-| `/api/sw-visits/sign-off` | POST | Submit visit sign-off |
-| `/api/sw-visits/monthly-export` | POST | Monthly visit export |
-| `/api/sw-claims/submit` | POST | Submit finalized claim |
-| `/api/sw-claims/list` | GET | List claims for SW |
 
 ### Cron jobs
 
@@ -460,8 +442,6 @@ All cron routes require `Authorization: Bearer {CRON_SECRET}` header.
 | Route | Purpose |
 |---|---|
 | `/api/admin/staff/create` | Create Firebase user + admin roles |
-| `/api/admin/sw-claims/*` | Claims admin operations |
-| `/api/admin/sw-visits/*` | Visit admin operations |
 | `/api/admin/parse-service-request-vision` | Gemini vision parsing of service request docs |
 
 ---
@@ -834,3 +814,4 @@ Import SW records into `socialWorkers` collection with fields:
 ---
 
 *This document should be updated whenever a major feature is added, a collection is created, or an external integration changes.*
+

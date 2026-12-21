@@ -24,8 +24,6 @@ import {
   type SwIspToolItem,
 } from '@/lib/sw-isp-tools';
 import { fetchSwIspToolsMenu } from '@/lib/sw-isp-tools-client';
-import { SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED } from '@/lib/sw-portal-flags';
-
 export default function SWPortalLayout({ children }: { children: ReactNode }) {
   return (
     <SocialWorkerProvider>
@@ -68,18 +66,8 @@ function SWPortalLayoutInner({ children }: { children: ReactNode }) {
       label: `ISP: ${tool.label}`,
       external: /^https?:\/\//i.test(tool.href),
     }));
-    if (!SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED) {
-      return [
-        { href: '/sw-portal/home', label: 'Home', external: false },
-        ...tools,
-        { href: '/sw-portal/instructions', label: 'ISP: Workflow instructions', external: false },
-        { href: '/sw-portal/invoices', label: 'My Invoices', external: false },
-      ];
-    }
     return [
       { href: '/sw-portal/home', label: 'Home', external: false },
-      { href: '/sw-portal/history', label: 'History', external: false },
-      { href: '/sw-portal/wrap-up', label: 'Wrap Up', external: false },
       ...tools,
       { href: '/sw-portal/instructions', label: 'ISP: Workflow instructions', external: false },
       { href: '/sw-portal/invoices', label: 'My Invoices', external: false },
@@ -227,13 +215,9 @@ function SWPortalLayoutInner({ children }: { children: ReactNode }) {
                       <Input
                         value={headerSearch}
                         onChange={(e) => setHeaderSearch(e.target.value)}
-                        placeholder={
-                          SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED ? 'Search roster…' : 'Search members…'
-                        }
+                        placeholder="Search members…"
                         className="pl-9"
-                        aria-label={
-                          SW_HN_MONTHLY_QUESTIONNAIRES_ENABLED ? 'Search roster' : 'Search members'
-                        }
+                        aria-label="Search members"
                       />
                     </div>
                   </form>

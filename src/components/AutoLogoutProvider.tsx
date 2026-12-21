@@ -18,7 +18,6 @@ export function AutoLogoutProvider({ children }: AutoLogoutProviderProps) {
   const isSwArea =
     pathname.startsWith('/sw-portal') ||
     pathname.startsWith('/sw-login') ||
-    pathname.startsWith('/sw-visit-verification') ||
     pathname.startsWith('/swvisit') ||
     pathname.startsWith('/sw-reset-password');
   const isAuthPath =
