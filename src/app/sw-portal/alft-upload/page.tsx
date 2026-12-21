@@ -9,6 +9,7 @@ import { useSocialWorker } from '@/hooks/use-social-worker';
 import { useToast } from '@/hooks/use-toast';
 import { EXACT_ALFT_PAGES, createInitialExactAlftAnswers } from '@/components/alft/ExactAlftQuestionnaire';
 import { IspLayoutModeToggle } from '@/components/alft/IspLayoutModeToggle';
+import { SwIspInvoiceCard } from '@/components/sw/SwIspInvoice';
 import { MultiPageFilePreview } from '@/components/alft/MultiPageFilePreview';
 import { SwStyleAlftEditor } from '@/components/alft/SwStyleAlftEditor';
 import { AlftCommentaryDisplay, AlftCommentaryEditor } from '@/components/alft/AlftCommentaryEditor';
@@ -864,6 +865,7 @@ export default function SwKaiserAlftPage() {
   const [refreshingPrefill, setRefreshingPrefill] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitPending, setSubmitPending] = useState(false);
+  const [submittedVisitId, setSubmittedVisitId] = useState<string | null>(null);
   const [confirmEdits, setConfirmEdits] = useState(false);
   const [confirmCommentary, setConfirmCommentary] = useState(false);
   const [medListAttachment, setMedListAttachment] = useState<AlftMedListAttachment | null>(null);
@@ -1705,6 +1707,7 @@ export default function SwKaiserAlftPage() {
       } catch {
         // best-effort
       }
+      setSubmittedVisitId(String((data as any)?.visitId || '').trim() || null);
       setSubmitted(true);
       const nextName = String((data as any)?.nextInLine?.name || '').trim();
       const nextEmail = String((data as any)?.nextInLine?.email || '').trim();
@@ -1912,10 +1915,18 @@ export default function SwKaiserAlftPage() {
           <Button asChild variant="outline">
             <Link href="/sw-portal/home">Back to portal home</Link>
           </Button>
-          <Button onClick={() => { setSelectedMember(null); setSubmitted(false); void loadMembers(); }}>
+          <Button
+            onClick={() => {
+              setSelectedMember(null);
+              setSubmitted(false);
+              setSubmittedVisitId(null);
+              void loadMembers();
+            }}
+          >
             Start Another
           </Button>
         </div>
+        <SwIspInvoiceCard visitId={submittedVisitId} />
       </div>
     );
   }

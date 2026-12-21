@@ -1,0 +1,429 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Download, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
+import { useAuth } from '@/firebase';
+import { useAdmin } from '@/hooks/use-admin';
+import { useToast } from '@/hooks/use-toast';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  csvEscape,
+  formatCents,
+  formatDateTimeIso,
+  formatVisitDate,
+  todayIsoDate,
+  type SwIspInvoiceRecord,
+} from '@/lib/sw-isp-invoice';
+
+type StatusFilter = 'all' | 'unpaid' | 'paid';
+
+export default function SwIspPaymentsPage() {
+  const auth = useAuth();
+  const { toast } = useToast();
+  const { isSuperAdmin, isLoading: isAdminLoading } = useAdmin();
+  const [rows, setRows] = useState<SwIspInvoiceRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [swFilter, setSwFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('unpaid');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [paidDate, setPaidDate] = useState(todayIsoDate());
+  const [paymentReference, setPaymentReference] = useState('');
+
+  const getToken = useCallback(async () => {
+    const user = auth?.currentUser;
+    if (!user) throw new Error('Please sign in again.');
+    return user.getIdToken();
+  }, [auth]);
+
+  const load = useCallback(async () => {
+    if (!isSuperAdmin) return;
+    setLoading(true);
+    setError('');
+    try {
+      const idToken = await getToken();
+      const res = await fetch('/api/admin/sw-isp-payments', {
+        headers: { Authorization: `Bearer ${idToken}` },
+        cache: 'no-store',
+      });
+      const body = await res.json().catch(() => ({} as any));
+      if (!res.ok || !body?.success) throw new Error(body?.error || `Failed to load (HTTP ${res.status})`);
+      setRows(Array.isArray(body.invoices) ? body.invoices : []);
+      setSelected(new Set());
+    } catch (e: any) {
+      setError(String(e?.message || 'Could not load invoices'));
+    } finally {
+      setLoading(false);
+    }
+  }, [getToken, isSuperAdmin]);
+
+  useEffect(() => {
+    if (isSuperAdmin && !isAdminLoading) void load();
+  }, [isSuperAdmin, isAdminLoading, load]);
+
+  const socialWorkers = useMemo(() => {
+    const map = new Map<string, string>();
+    rows.forEach((r) => map.set(r.swUid, r.swName || r.swEmail || r.swUid));
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (statusFilter === 'unpaid' && r.status === 'paid') return false;
+      if (statusFilter === 'paid' && r.status !== 'paid') return false;
+      if (swFilter && r.swUid !== swFilter) return false;
+      if (fromDate && r.visitDate < fromDate) return false;
+      if (toDate && r.visitDate > toDate) return false;
+      if (!q) return true;
+      return `${r.memberName} ${r.memberMrn} ${r.facilityName} ${r.swName} ${r.swEmail} ${r.paymentReference}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, search, swFilter, statusFilter, fromDate, toDate]);
+
+  const totals = useMemo(() => {
+    const sum = (list: SwIspInvoiceRecord[]) => list.reduce((acc, r) => acc + r.totalCents, 0);
+    const unpaid = filtered.filter((r) => r.status !== 'paid');
+    const paid = filtered.filter((r) => r.status === 'paid');
+    return { unpaid: sum(unpaid), unpaidCount: unpaid.length, paid: sum(paid), paidCount: paid.length };
+  }, [filtered]);
+
+  const selectedRows = useMemo(() => filtered.filter((r) => selected.has(r.id)), [filtered, selected]);
+  const selectedUnpaid = selectedRows.filter((r) => r.status !== 'paid');
+  const selectedPaid = selectedRows.filter((r) => r.status === 'paid');
+  const allVisibleSelected = filtered.length > 0 && filtered.every((r) => selected.has(r.id));
+
+  const toggleRow = (id: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const apply = async (ids: string[], action: 'mark_paid' | 'mark_unpaid') => {
+    if (ids.length === 0) return;
+    if (action === 'mark_paid' && !paidDate) {
+      toast({ title: 'Payment date required', description: 'Choose the date the social worker was paid.', variant: 'destructive' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const idToken = await getToken();
+      const res = await fetch('/api/admin/sw-isp-payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ invoiceIds: ids, action, paidDate, paymentReference }),
+      });
+      const body = await res.json().catch(() => ({} as any));
+      if (!res.ok || !body?.success) throw new Error(body?.error || `Update failed (HTTP ${res.status})`);
+      toast({
+        title: action === 'mark_paid' ? 'Marked as paid' : 'Marked as unpaid',
+        description: `${body.updated} invoice${body.updated === 1 ? '' : 's'} updated.`,
+      });
+      await load();
+    } catch (e: any) {
+      toast({ title: 'Update failed', description: String(e?.message || e), variant: 'destructive' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const downloadCsv = () => {
+    const header = [
+      'Visit date',
+      'Member',
+      'MRN',
+      'Facility',
+      'Social worker',
+      'SW email',
+      'Visit fee',
+      'Gas',
+      'Total',
+      'Invoice submitted',
+      'Status',
+      'Paid date',
+      'Paid by',
+      'Payment reference',
+    ];
+    const lines = [header.map(csvEscape).join(',')];
+    filtered.forEach((r) =>
+      lines.push(
+        [
+          r.visitDate,
+          r.memberName,
+          r.memberMrn,
+          r.facilityName,
+          r.swName,
+          r.swEmail,
+          (r.visitFeeCents / 100).toFixed(2),
+          (r.gasFeeCents / 100).toFixed(2),
+          (r.totalCents / 100).toFixed(2),
+          r.submittedAtIso,
+          r.status,
+          r.paidDate,
+          r.paidByName || r.paidByEmail,
+          r.paymentReference,
+        ]
+          .map(csvEscape)
+          .join(',')
+      )
+    );
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sw-isp-payments-${todayIsoDate()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (!isAdminLoading && !isSuperAdmin) {
+    return (
+      <div className="container mx-auto max-w-5xl p-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>SW ISP Payments</CardTitle>
+            <CardDescription>Super admin access is required.</CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container mx-auto max-w-[1300px] space-y-4 p-4 sm:p-6">
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle>SW ISP Payments</CardTitle>
+                <Badge variant="outline">Super admin</Badge>
+              </div>
+              <CardDescription className="mt-1.5">
+                Members visited, visit dates, and invoice amounts. Mark when each social worker has been paid.
+              </CardDescription>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={downloadCsv} disabled={filtered.length === 0}>
+                <Download className="mr-2 h-4 w-4" />
+                CSV
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                Refresh
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-md border bg-amber-50/50 p-3">
+              <div className="text-xs text-muted-foreground">Unpaid ({totals.unpaidCount})</div>
+              <div className="text-2xl font-bold text-amber-800">{formatCents(totals.unpaid)}</div>
+            </div>
+            <div className="rounded-md border bg-green-50/50 p-3">
+              <div className="text-xs text-muted-foreground">Paid ({totals.paidCount})</div>
+              <div className="text-2xl font-bold text-green-800">{formatCents(totals.paid)}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="relative min-w-[220px] max-w-sm flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search member, MRN, facility, social worker…"
+                className="pl-9"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+              aria-label="Filter by payment status"
+            >
+              <option value="unpaid">Unpaid only</option>
+              <option value="paid">Paid only</option>
+              <option value="all">All invoices</option>
+            </select>
+            <select
+              value={swFilter}
+              onChange={(e) => setSwFilter(e.target.value)}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+              aria-label="Filter by social worker"
+            >
+              <option value="">All social workers</option>
+              {socialWorkers.map(([uid, name]) => (
+                <option key={uid} value={uid}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <label className="text-xs text-muted-foreground">
+              Visit from
+              <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="mt-1 w-40" />
+            </label>
+            <label className="text-xs text-muted-foreground">
+              Visit to
+              <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="mt-1 w-40" />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3 rounded-md border bg-muted/30 p-3">
+            <label className="text-xs text-muted-foreground">
+              Date paid
+              <Input type="date" value={paidDate} onChange={(e) => setPaidDate(e.target.value)} className="mt-1 w-40" />
+            </label>
+            <label className="min-w-[200px] flex-1 text-xs text-muted-foreground">
+              Payment reference (optional)
+              <Input
+                value={paymentReference}
+                onChange={(e) => setPaymentReference(e.target.value)}
+                placeholder="Check #, ACH batch, etc."
+                className="mt-1"
+              />
+            </label>
+            <Button
+              onClick={() => void apply(selectedUnpaid.map((r) => r.id), 'mark_paid')}
+              disabled={saving || selectedUnpaid.length === 0}
+            >
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
+              Mark {selectedUnpaid.length} paid ({formatCents(selectedUnpaid.reduce((a, r) => a + r.totalCents, 0))})
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void apply(selectedPaid.map((r) => r.id), 'mark_unpaid')}
+              disabled={saving || selectedPaid.length === 0}
+            >
+              <Undo2 className="mr-2 h-4 w-4" />
+              Mark {selectedPaid.length} unpaid
+            </Button>
+          </div>
+
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+          {loading && rows.length === 0 ? (
+            <div className="flex h-40 items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          ) : filtered.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              No invoices match these filters. Invoices appear when social workers submit them after an ISP.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        onCheckedChange={(v) =>
+                          setSelected(v === true ? new Set(filtered.map((r) => r.id)) : new Set())
+                        }
+                        aria-label="Select all visible invoices"
+                      />
+                    </TableHead>
+                    <TableHead>Visit date</TableHead>
+                    <TableHead>Member</TableHead>
+                    <TableHead>Social worker</TableHead>
+                    <TableHead className="text-right">Visit</TableHead>
+                    <TableHead className="text-right">Gas</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead>Invoiced</TableHead>
+                    <TableHead>Payment</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((r) => (
+                    <TableRow key={r.id} data-state={selected.has(r.id) ? 'selected' : undefined}>
+                      <TableCell>
+                        <Checkbox
+                          checked={selected.has(r.id)}
+                          onCheckedChange={(v) => toggleRow(r.id, v === true)}
+                          aria-label={`Select invoice for ${r.memberName}`}
+                        />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">{formatVisitDate(r.visitDate)}</TableCell>
+                      <TableCell>
+                        <div className="font-medium">{r.memberName || '—'}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {[r.memberMrn ? `MRN ${r.memberMrn}` : '', r.facilityName].filter(Boolean).join(' · ')}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div>{r.swName || '—'}</div>
+                        {r.swEmail ? <div className="text-xs text-muted-foreground">{r.swEmail}</div> : null}
+                      </TableCell>
+                      <TableCell className="text-right">{formatCents(r.visitFeeCents)}</TableCell>
+                      <TableCell className="text-right" title={r.gasNote || undefined}>
+                        {formatCents(r.gasFeeCents)}
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">{formatCents(r.totalCents)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                        {formatDateTimeIso(r.submittedAtIso)}
+                      </TableCell>
+                      <TableCell>
+                        {r.status === 'paid' ? (
+                          <div className="space-y-0.5">
+                            <Badge variant="outline" className="border-green-200 bg-green-100 text-green-900">
+                              Paid {r.paidDate ? formatVisitDate(r.paidDate) : ''}
+                            </Badge>
+                            <div className="text-[11px] text-muted-foreground">
+                              {[r.paidByName || r.paidByEmail, r.paymentReference].filter(Boolean).join(' · ')}
+                            </div>
+                          </div>
+                        ) : (
+                          <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-900">
+                            Unpaid
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {r.status === 'paid' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() => void apply([r.id], 'mark_unpaid')}
+                          >
+                            Undo
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" disabled={saving} onClick={() => void apply([r.id], 'mark_paid')}>
+                            Mark paid
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

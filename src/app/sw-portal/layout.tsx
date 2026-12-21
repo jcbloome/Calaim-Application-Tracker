@@ -73,6 +73,7 @@ function SWPortalLayoutInner({ children }: { children: ReactNode }) {
         { href: '/sw-portal/home', label: 'Home', external: false },
         ...tools,
         { href: '/sw-portal/instructions', label: 'ISP: Workflow instructions', external: false },
+        { href: '/sw-portal/invoices', label: 'My Invoices', external: false },
       ];
     }
     return [
@@ -81,6 +82,7 @@ function SWPortalLayoutInner({ children }: { children: ReactNode }) {
       { href: '/sw-portal/wrap-up', label: 'Wrap Up', external: false },
       ...tools,
       { href: '/sw-portal/instructions', label: 'ISP: Workflow instructions', external: false },
+      { href: '/sw-portal/invoices', label: 'My Invoices', external: false },
     ];
   }, [ispTools]);
 

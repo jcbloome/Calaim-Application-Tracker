@@ -10,6 +10,11 @@ import {
   buildInternalTierRecommendation,
   isAlftTierOption,
 } from '@/lib/alft-tier-recommendation';
+import {
+  SW_ISP_VISITS_COLLECTION,
+  buildSwIspVisitId,
+  mmDdYyyyToIsoDate,
+} from '@/lib/sw-isp-invoice';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -782,6 +787,69 @@ export async function POST(request: NextRequest) {
         )
         .catch(() => null);
     }
+
+    // Visit log: one record per social worker + member + visit date (re-submits update the same record).
+    // Powers the SW invoice flow, the admin SW visit log, and the super-admin payments page.
+    let visitId = '';
+    if (memberId && isDigitalForm) {
+      try {
+        const swDocByUid = await adminDb.collection('socialWorkers').doc(uploaderUid).get();
+        let isActiveSw =
+          Boolean((decoded as { socialWorker?: boolean })?.socialWorker) ||
+          (swDocByUid.exists && swDocByUid.data()?.isActive !== false);
+        if (!isActiveSw && uploaderEmail) {
+          const swByEmail = await adminDb
+            .collection('socialWorkers')
+            .where('email', '==', uploaderEmail)
+            .limit(1)
+            .get();
+          isActiveSw = !swByEmail.empty && swByEmail.docs[0].data()?.isActive !== false;
+        }
+        if (isActiveSw) {
+          const visitDate =
+            mmDdYyyyToIsoDate(sanitizedExactPacketAnswers.p1_assessment_date) ||
+            mmDdYyyyToIsoDate(uploadDate);
+          if (visitDate) {
+            const nextVisitId = buildSwIspVisitId(uploaderUid, memberId, visitDate);
+            await adminDb
+              .collection(SW_ISP_VISITS_COLLECTION)
+              .doc(nextVisitId)
+              .set(
+                {
+                  swUid: uploaderUid,
+                  swEmail: uploaderEmail,
+                  swName: uploaderName,
+                  memberId,
+                  memberName,
+                  memberMrn: kaiserMrn || medicalRecordNumber || '',
+                  facilityName: clean(sanitizedExactPacketAnswers.p2_facility_name, 200),
+                  healthPlan,
+                  visitDate,
+                  intakeId,
+                  lastSubmittedAtIso: new Date().toISOString(),
+                  updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              );
+            // First-submit timestamp only (merge above never overwrites it on re-submit).
+            const visitSnap = await adminDb.collection(SW_ISP_VISITS_COLLECTION).doc(nextVisitId).get();
+            if (!visitSnap.data()?.submittedAtIso) {
+              await visitSnap.ref.set(
+                {
+                  submittedAtIso: new Date().toISOString(),
+                  createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              );
+            }
+            visitId = nextVisitId;
+          }
+        }
+      } catch (visitErr) {
+        console.warn('[alft/submit] Could not record SW visit log entry:', visitErr);
+      }
+    }
+
     const actionUrl = ispWorkflowActionUrl(intakeId);
     const notifyTo = primaryManagerEmail;
     const mrnLabel = kaiserMrn || medicalRecordNumber || '';
@@ -889,6 +957,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       id: intakeId,
+      visitId: visitId || null,
       emailSent,
       electronNotified,
       nextInLine: {

@@ -195,6 +195,8 @@ const adminNavLinks: AdminNavLink[] = [
       { href: '/admin/tools/isp-activity-log', label: 'ISP Activity Log', icon: ClipboardList },
       { href: '/admin/tools/isp-downloads', label: 'ISP Download Archive', icon: Download },
       { href: '/admin/tools/isp-sw-tools', label: 'SW Portal ISP Tools', icon: Upload },
+      { href: '/admin/tools/sw-isp-visit-log', label: 'SW ISP Visit Log', icon: ClipboardList },
+      { href: '/admin/tools/sw-isp-payments', label: 'SW ISP Payments', icon: DollarSign },
       { href: '/admin/alft-tracker', label: 'ALFT Detail Tracker', icon: ClipboardList },
       { href: '/admin/tools/kaiser-isp-cover-downloads', label: 'Kaiser Cover Sheet Downloads', icon: Download },
       { href: '/admin/tools/kaiser-alft', label: 'Kaiser ALFT Hub', icon: ClipboardList },
@@ -2318,7 +2320,7 @@ function AdminHeader() {
 
   // Filter navigation based on user role and staff permissions
   let combinedNavLinks = adminNavLinks;
-  const superAdminOnlyToolHrefs = new Set(['/admin/rcfe-bulk-email']);
+  const superAdminOnlyToolHrefs = new Set(['/admin/rcfe-bulk-email', '/admin/tools/sw-isp-payments']);
   // Future ILS datapages: add hrefs here to expand Veronica / ILS limited menu.
   const isIlsLimitedNav =
     Boolean(isIlsStaff || canAccessIlsPackagePortal) &&

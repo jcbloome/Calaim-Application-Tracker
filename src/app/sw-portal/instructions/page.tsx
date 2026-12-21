@@ -37,6 +37,10 @@ export default function SWInstructionsPage() {
               <li>Select the assigned member and complete the assessment form.</li>
               <li>Type your e-signature and submit.</li>
               <li>Staff will review — they may send it back with comments, or approve and send to RN.</li>
+              <li>
+                After submitting, invoice the visit on the confirmation screen ($90 per 2-hour visit, plus $20 gas
+                once per day). Anything you skip can be invoiced later from <strong>My Invoices</strong>.
+              </li>
             </ol>
             <Button asChild className="mt-2">
               <Link href="/sw-portal/alft-upload">Open ALFT queue</Link>

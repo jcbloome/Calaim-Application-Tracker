@@ -28,6 +28,7 @@ import {
   FileText,
   History,
   Home,
+  Receipt,
   Wrench,
 } from 'lucide-react';
 
@@ -292,6 +293,8 @@ export function SWTopNav({ className }: { className?: string }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <NavItem href="/sw-portal/invoices" icon={Receipt} label="My Invoices" pathname={pathname} />
     </nav>
   );
 }
