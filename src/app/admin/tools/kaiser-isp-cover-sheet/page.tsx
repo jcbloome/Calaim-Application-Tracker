@@ -525,7 +525,7 @@ export default function KaiserIspCoverSheetToolPage() {
         refresh: source === 'caspio',
         clientId2: requestedClientId2 || undefined,
         maxAgeMs: opts?.maxAgeMs,
-        timeoutMs: source === 'caspio' ? 180_000 : 60_000,
+        timeoutMs: source === 'caspio' ? 180_000 : 120_000,
         retryAction:
           source === 'caspio'
             ? 'click Refresh from Caspio again'
