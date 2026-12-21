@@ -240,7 +240,7 @@ export function useIspDataLoaders({ state, derived, toast, user, firestore, inta
     const controller = new AbortController();
     const timeoutId =
       typeof window !== 'undefined'
-        ? window.setTimeout(() => controller.abort(), source === 'caspio' ? 120_000 : 45_000)
+        ? window.setTimeout(() => controller.abort(), source === 'caspio' ? 180_000 : 120_000)
         : undefined;
     try {
       const params = new URLSearchParams();
