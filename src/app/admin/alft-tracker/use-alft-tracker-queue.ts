@@ -1,6 +1,7 @@
 import type { AlftTrackerState } from './use-alft-tracker-state';
 import { AlftAssignmentQueueRow, DEFAULT_PRE_REVIEW_MANAGER_EMAIL, DEFAULT_PRE_REVIEW_MANAGER_NAME, DEFAULT_SIGNATURE_PHONE, StaffOption, StandaloneUpload, fmtTimeline, hasRnElectronicallySigned, isAlft, matchesAllTokens, toLabel, toMs, toTitleCaseCity } from './components/alft-tracker-helpers';
-import { SW_LOGIN_URL } from '@/lib/app-urls';
+import { SW_LOGIN_URL, SW_PORTAL_INVOICES_URL } from '@/lib/app-urls';
+import { swIspInvoiceInviteText } from '@/lib/sw-isp-invoice';
 import { alftActionAudience, overlayAlftAssignmentWorkflow } from '@/lib/alft-workflow-status';
 import { collection, doc, getDoc, getDocs, onSnapshot } from 'firebase/firestore';
 import { formatIspContactBlockForSwEmail } from '@/lib/isp-visit-location';
@@ -525,7 +526,7 @@ export function useAlftTrackerQueue({ state, isAdmin, isSuperAdmin, user, firest
         '',
         'Each ALFT requires extensive commentary on the last page of the tool (Additional Details / Commentary). Include only information that is directly relevant to care needs and tier-level decisions — not general or non-clinical remarks. You must confirm this before you can submit.',
         '',
-        'After you receive an email that this ALFT has final approval, log into Caspio and submit your claim for this visit.',
+        swIspInvoiceInviteText(SW_PORTAL_INVOICES_URL),
         '',
         'To complete the ALFT and signature workflow, sign in here:',
         SW_LOGIN_URL,

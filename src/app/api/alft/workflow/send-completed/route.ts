@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
       revisionFiles,
     });
 
-    // Notify assigned SW to log into Caspio and submit their claim.
+    // Notify assigned SW of final approval; they submit/track their invoice in the app (My Invoices), not Caspio.
     try {
       const memberId = clean(
         (intake as any)?.memberClientId || (intake as any)?.clientId2 || (intake as any)?.Client_ID2,

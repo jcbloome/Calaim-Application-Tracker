@@ -14,7 +14,6 @@ import NoteAssignmentEmail from '@/components/emails/NoteAssignmentEmail';
 import { CsSummaryReminderEmail, getCsSummaryReminderEmailText } from '@/components/emails/CsSummaryReminderEmail';
 import EligibilityCheckConfirmationEmail from '@/components/emails/EligibilityCheckConfirmationEmail';
 import EligibilityCheckResultEmail from '@/components/emails/EligibilityCheckResultEmail';
-import SwClaimReminderEmail, { type SwClaimReminderItem } from '@/components/emails/SwClaimReminderEmail';
 import AlftUploadEmail from '@/components/emails/AlftUploadEmail';
 import AlftSignatureRequestEmail from '@/components/emails/AlftSignatureRequestEmail';
 import * as admin from 'firebase-admin';
@@ -194,13 +193,6 @@ interface EligibilityCheckResultPayload {
     checkId: string;
     result: 'eligible' | 'not-eligible' | 'undetermined';
     resultMessage: string;
-}
-
-interface SwClaimReminderPayload {
-    to: string;
-    socialWorkerName: string;
-    items: SwClaimReminderItem[];
-    portalUrl?: string;
 }
 
 interface AlftUploadPayload {
@@ -771,37 +763,6 @@ export const sendNoteAssignmentEmail = async (payload: NoteAssignmentPayload) =>
     }
 };
 
-export const sendSwClaimReminderEmail = async (payload: SwClaimReminderPayload) => {
-    const resend = getResendClient();
-    if (!resend) throw new Error('Resend API key is not configured.');
-
-    const to = String(payload.to || '').trim();
-    if (!to) throw new Error('Email recipient is required.');
-
-    const portalUrl = resolveAppPathUrl(String(payload.portalUrl || '/sw-portal').trim() || '/sw-portal');
-    const socialWorkerName = String(payload.socialWorkerName || '').trim() || 'Social Worker';
-    const items = Array.isArray(payload.items) ? payload.items : [];
-
-    const emailHtml = await renderAsync(
-        SwClaimReminderEmail({
-            socialWorkerName,
-            items,
-            portalUrl,
-        })
-    );
-
-    return await sendViaResendWithLog({
-        resend,
-        from: 'CalAIM Pathfinder <noreply@carehomefinders.com>',
-        to: [to],
-        subject: 'Reminder: submit your CalAIM SW claim(s)',
-        html: emailHtml,
-        template: 'sw_claim_reminder',
-        source: 'sendSwClaimReminderEmail',
-        metadata: { itemCount: items.length },
-    });
-};
-
 export const sendCsSummaryReminderEmail = async (payload: CsSummaryReminderPayload) => {
     const { to, userName, memberName, applicationId, confirmationUrl, supportEmail } = payload;
     const resend = getResendClient();
@@ -966,6 +927,7 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
 
     const baseUrl = resolveAppBaseUrl();
     const loginUrl = resolveAppPathUrl('/sw-login');
+    const invoicesUrl = resolveAppPathUrl('/sw-portal/invoices');
 
     const socialWorkerName = String(payload.socialWorkerName || '').trim() || 'Social Worker';
     const socialWorkerFirstName = String(
@@ -1085,8 +1047,13 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
           non-clinical remarks. You must confirm this before you can submit.
         </p>
 
-        <p style="margin: 0 0 16px;">
-          After you receive an email that this ALFT has final approval, log into Caspio and submit your claim for this visit.
+        <p style="margin: 0 0 16px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #14532d;">
+          <strong>Invoicing:</strong> after you complete the assessment and submit it in the portal, you will submit an
+          invoice to Connections for the member visit: <strong>$45/hour for a two-hour visit ($90)</strong>, plus
+          <strong>$20 for gas per day</strong> (gas is paid once per day, even if you complete more than one ISP that day).
+          You can track the progress of your invoices anytime through the
+          <a href="${invoicesUrl}" style="color: #1d4ed8; font-weight: 600;">My Invoices</a> link at the top of the
+          Social Worker Portal.
         </p>
 
         <p style="margin: 0 0 8px;">
@@ -1708,7 +1675,7 @@ export const sendAlftCompletedWorkflowEmail = async (payload: AlftCompletedWorkf
     });
 };
 
-/** Notify SW that ALFT received final approval — log into Caspio and submit claim. */
+/** Notify SW that ALFT received final approval — invoice is submitted/tracked in the app (not Caspio). */
 export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprovalSwClaimPayload) => {
     const resend = getResendClient();
     if (!resend) throw new Error('Resend API key is not configured.');
@@ -1726,15 +1693,13 @@ export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprov
         .split(/\s+/, 2)[0] || 'Social Worker';
     const memberName = String(payload.memberName || '').trim() || 'Member';
     const mrn = String(payload.mrn || '').trim();
-    const caspioHost = String(process.env.CASPIO_BASE_URL || 'https://c7ebl500.caspio.com')
-      .replace(/\/integrations\/rest\/v\d+\/?$/i, '')
-      .replace(/\/$/, '');
+    const invoicesUrl = resolveAppPathUrl('/sw-portal/invoices');
 
     const html = `
       <div style="font-family: Arial, Helvetica, sans-serif; color: #0f172a; line-height: 1.5; max-width: 620px;">
         <div style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border: 1px solid #6ee7b7; border-bottom: none; border-radius: 12px 12px 0 0; padding: 20px 24px;">
           <p style="margin: 0; color: #047857; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;">CalAIM ALFT Workflow</p>
-          <h2 style="margin: 6px 0 0; color: #0f172a; font-size: 20px;">Final approval — submit your claim in Caspio</h2>
+          <h2 style="margin: 6px 0 0; color: #0f172a; font-size: 20px;">Final approval — your invoice is in the app</h2>
         </div>
         <div style="border: 1px solid #6ee7b7; border-top: none; border-radius: 0 0 12px 12px; padding: 24px; background: #ffffff;">
           <p style="margin: 0 0 10px;">Hi ${firstName},</p>
@@ -1743,14 +1708,17 @@ export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprov
             <strong>final approval</strong>.
           </p>
           <p style="margin: 0 0 14px; color: #334155;">
-            Please <strong>log into Caspio</strong> and <strong>submit your claim</strong> for this visit.
+            Claims are no longer submitted through Caspio. If you have not already, please
+            <strong>submit your invoice for this visit in the Social Worker Portal</strong>
+            ($45/hour for a two-hour visit, plus $20 for gas per day). You can track the progress of your invoices
+            anytime under <strong>My Invoices</strong>.
           </p>
           <p style="margin: 0 0 14px;">
-            <a href="${caspioHost}" style="background: #059669; color: #fff; text-decoration: none; padding: 10px 14px; border-radius: 8px; display: inline-block; font-weight: 600;">
-              Open Caspio
+            <a href="${invoicesUrl}" style="background: #059669; color: #fff; text-decoration: none; padding: 10px 14px; border-radius: 8px; display: inline-block; font-weight: 600;">
+              Open My Invoices
             </a>
           </p>
-          <p style="margin: 0; color: #64748b; font-size: 12px;">${caspioHost}</p>
+          <p style="margin: 0; color: #64748b; font-size: 12px;">${invoicesUrl}</p>
         </div>
       </div>
     `;
@@ -1759,7 +1727,7 @@ export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprov
         resend,
         from: 'CalAIM Tracker <noreply@carehomefinders.com>',
         to: [to],
-        subject: `ALFT final approval — submit claim in Caspio: ${memberName}`,
+        subject: `ALFT final approval — submit your invoice in the app: ${memberName}`,
         html,
         template: 'alft_final_approval_sw_claim',
         source: 'sendAlftFinalApprovalSwClaimEmail',

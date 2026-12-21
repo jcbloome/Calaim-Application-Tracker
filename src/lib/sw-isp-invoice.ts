@@ -16,6 +16,17 @@ export const SW_ISP_VISIT_HOURS = 2;
 export const SW_ISP_VISIT_FEE_CENTS = 9000;
 export const SW_ISP_GAS_FEE_CENTS = 2000;
 
+/** Plain-text invoice instructions for the social worker ISP invite email. */
+export function swIspInvoiceInviteText(invoicesUrl: string): string {
+  const hourly = SW_ISP_VISIT_FEE_CENTS / SW_ISP_VISIT_HOURS / 100;
+  return (
+    `After you complete the assessment and submit it in the portal, you will submit an invoice to Connections for the member visit: ` +
+    `$${hourly}/hour for a ${SW_ISP_VISIT_HOURS}-hour visit ($${SW_ISP_VISIT_FEE_CENTS / 100}), plus $${SW_ISP_GAS_FEE_CENTS / 100} for gas per day ` +
+    `(gas is paid once per day, even if you complete more than one ISP that day). ` +
+    `You can track the progress of your invoices anytime through the My Invoices link at the top of the Social Worker Portal: ${invoicesUrl}`
+  );
+}
+
 export type SwIspInvoiceStatus = 'submitted' | 'paid';
 
 export type SwIspVisitRecord = {
