@@ -69,6 +69,48 @@ export const DEFAULT_837P_RENDERING_FIRST_NAME = 'JASON';
  */
 export const SDS_837P_CLAIM_FILING_INDICATOR = '11';
 
+/** Kaiser T2038 default diagnosis (ICD-10 R69, illness unspecified) when none is on file. */
+export const DEFAULT_837P_DIAGNOSIS = 'R69';
+
+/** ICD-10-CM without the decimal: letter, digit, alphanumeric, then up to 4 more (3–7 chars). */
+const ICD10_NO_DOT = /^[A-TV-Z][0-9][0-9A-Z][0-9A-Z]{0,4}$/;
+
+/** Upper-case, strip dots/spaces. Blank => R69 default. */
+export function normalizeDiagnosisCode(value: unknown): string {
+  const cleaned = String(value ?? '')
+    .toUpperCase()
+    .replace(/[\s.]/g, '');
+  return cleaned || DEFAULT_837P_DIAGNOSIS;
+}
+
+/** True when the (normalized) code looks like a valid ICD-10-CM code. */
+export function isValidIcd10Code(value: unknown): boolean {
+  return ICD10_NO_DOT.test(normalizeDiagnosisCode(value));
+}
+
+/**
+ * Pre-batch checks for one claim. Returns human-readable problems (empty = OK).
+ * Diagnosis is defaulted to R69 when blank, so it only fails when a non-blank code is malformed.
+ */
+export function validate837ClaimInput(claim: X12_837P_ClaimInput): string[] {
+  const problems: string[] = [];
+  const text = (v: unknown) => String(v ?? '').trim();
+  if (!text(claim.patientControlNumber)) problems.push('Missing patient control number (Client_ID2)');
+  if (!text(claim.lastName) || !text(claim.firstName)) problems.push('Missing member first/last name');
+  if (!/^\d{8}$/.test(text(claim.birthDateYyyymmdd))) problems.push('Missing or invalid date of birth');
+  if (!text(claim.memberId)) problems.push('Missing member ID (Kaiser MRN)');
+  if (!/^\d{8}$/.test(text(claim.serviceDateYyyymmdd))) problems.push('Missing or invalid date of service');
+  const charge = Number(claim.charge);
+  if (!Number.isFinite(charge) || charge <= 0) problems.push('Missing or invalid charge amount');
+  if (!/^\d{2}$/.test(text(claim.placeOfService || '13'))) problems.push('Invalid place of service');
+  if (!text(claim.procedureCode || 'T2038')) problems.push('Missing procedure code');
+  if (!text(claim.priorAuth)) problems.push('Missing prior authorization number');
+  if (!isValidIcd10Code(claim.diagnosis)) {
+    problems.push(`Diagnosis code "${text(claim.diagnosis)}" is not a valid ICD-10 code`);
+  }
+  return problems;
+}
+
 const clean = (value: string, max: number) =>
   String(value || '')
     .toUpperCase()
@@ -226,6 +268,16 @@ export function build837P(
   const facilityNpi = String(billing.facilityNpi || npi).replace(/\D/g, '').slice(0, 10) || npi;
   const seenControlNumbers = new Set<string>();
 
+  // Final safety net: never emit a batch with an incomplete or incorrect claim.
+  const batchProblems = claims.flatMap((claim) =>
+    validate837ClaimInput(claim).map(
+      (problem) => `${claim.lastName || ''}, ${claim.firstName || ''} (${claim.patientControlNumber || 'no id'}): ${problem}`
+    )
+  );
+  if (batchProblems.length) {
+    throw new Error(`837P batch not created — fix these first:\n${batchProblems.join('\n')}`);
+  }
+
   for (const [payerId, payerClaims] of byPayer) {
     for (let start = 0; start < payerClaims.length; start += max) {
       stCount++;
@@ -254,7 +306,7 @@ export function build837P(
         const charge = Number(claim.charge);
         const chargeStr = Number.isFinite(charge) && charge > 0 ? charge.toFixed(2) : clean(claim.charge, 18);
         const pos = clean(claim.placeOfService || '13', 2);
-        const diag = clean(claim.diagnosis.replace(/\./g, ''), 30);
+        const diag = clean(normalizeDiagnosisCode(claim.diagnosis), 30);
         const sex = claim.sex === 'M' || claim.sex === 'F' ? claim.sex : '';
         const patZip = claim.zip.replace(/\D/g, '').slice(0, 9);
         const proc = clean(claim.procedureCode || 'T2038', 48);

@@ -22,7 +22,7 @@ import {
   withKaiserRegion,
   type KaiserSdsClaimRow,
 } from '@/lib/kaiser-sds-t2038-claims';
-import { build837P } from '@/lib/x12-837p';
+import { build837P, isValidIcd10Code, normalizeDiagnosisCode, validate837ClaimInput } from '@/lib/x12-837p';
 import type { Edi270Settings } from '@/lib/x12-270';
 import {
   CLAIM_AUDIT_GAP_MAX_AGE_MONTHS,
@@ -417,9 +417,10 @@ export function buildConnectionsT2038ClaimPreview(opts: {
   const authStart = formatUsDate(
     parseDateOnly(pickFirst(raw.Authorization_Start_Date_T2038, raw.Authorization_Start_T2038))
   );
-  const diag1 = pickFirst(raw.Diagnostic_Code1, raw.Diagnostic_ICD_Code_1, raw.Diagnostic_Code, settings.diag1)
-    .replace(/\./g, '')
-    .toUpperCase();
+  // Member ICD from Caspio when present; otherwise the Kaiser default (R69) so no claim goes out without one.
+  const diag1 = normalizeDiagnosisCode(
+    pickFirst(raw.Diagnostic_Code1, raw.Diagnostic_ICD_Code_1, raw.Diagnostic_Code, settings.diag1)
+  );
   const diag2 = pickFirst(raw.Diagnostic_Code2, raw.Diagnostic_ICD_Code_2).replace(/\./g, '').toUpperCase();
   const diag3 = pickFirst(raw.Diagnostic_Code3, raw.Diagnostic_ICD_Code_3).replace(/\./g, '').toUpperCase();
   const diagText1 = pickFirst(raw.Diagnostic_CodeText1, raw.Diagnostic_Code_Text1);
@@ -543,7 +544,9 @@ export function buildConnectionsT2038ClaimPreview(opts: {
   if (!clientFirst || !clientLast) blockers.push('Missing Client_First / Client_Last');
   if (!dateOfService && !dosResult.blockers.length) blockers.push('Missing Date_of_Service');
   if (!mcpCin && !kaiserMrn) blockers.push('Missing MCP_CIN / Kaiser_MRN');
-  if (!diag1) blockers.push('Missing Diagnostic_Code_1');
+  if (!isValidIcd10Code(diag1)) {
+    blockers.push(`Diagnostic_Code_1 "${diag1}" is not a valid ICD-10 code`);
+  }
   if (!authEnd) blockers.push('Missing Auth_End');
   if (!locationName) blockers.push('Missing Current_Location_Name_Var / RCFE_Name');
   if (!clean(opts.submitter.email)) blockers.push('Missing Email_Submitter');
@@ -721,7 +724,7 @@ export function buildEdiForConnectionsClaimPreviews(
       daysUntilEnd: null,
       window: 'in_window' as const,
       calaimStatus: pickFirst(raw.CalAIM_Status),
-      diagnosisCode: String(body.Diagnostic_Code_1 || settings.diag1 || 'R69'),
+      diagnosisCode: normalizeDiagnosisCode(body.Diagnostic_Code_1 || settings.diag1),
       lastClaimDate: '',
       daysSinceLastClaim: null,
       claimDue: true,
@@ -736,7 +739,7 @@ export function buildEdiForConnectionsClaimPreviews(
     // Prefer member ICD from Caspio claim body for EDI when present; else R69.
     const claimSettings: T2038ClaimSettings = {
       ...settings,
-      diag1: String(body.Diagnostic_Code_1 || settings.diag1 || 'R69'),
+      diag1: normalizeDiagnosisCode(body.Diagnostic_Code_1 || settings.diag1),
     };
     const input = to837ClaimInput(sdsRow, claimSettings, dos);
     if (!input) {
@@ -753,6 +756,11 @@ export function buildEdiForConnectionsClaimPreviews(
           ? `Could not build 837 claim line (missing ${missing.join(', ')})`
           : 'Could not build 837 claim line',
       });
+      continue;
+    }
+    const problems = validate837ClaimInput(input);
+    if (problems.length) {
+      skipped.push({ id: preview.id, memberName: preview.memberName, reason: problems.join('; ') });
       continue;
     }
     claims.push(input);

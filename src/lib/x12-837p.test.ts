@@ -2,7 +2,13 @@ import { strict as assert } from 'node:assert';
 import { DEFAULT_EDI_270_SETTINGS } from './x12-270';
 import { billingFromT2038Settings } from './kaiser-sds-t2038-claims';
 import { DEFAULT_T2038_CLAIM_SETTINGS } from './t2038-claims';
-import { build837P, type X12_837P_ClaimInput } from './x12-837p';
+import {
+  build837P,
+  isValidIcd10Code,
+  normalizeDiagnosisCode,
+  validate837ClaimInput,
+  type X12_837P_ClaimInput,
+} from './x12-837p';
 
 const claim: X12_837P_ClaimInput = {
   patientControlNumber: '7896',
@@ -48,5 +54,33 @@ assert.ok(edi.includes('PRV*PE*PXC*251B00000X'), '24I ZZ / 24J taxonomy');
 assert.ok(edi.includes('NM1*77*2*CONNECTIONS CARE HOME CONSULTANTS*****XX*1508537325'), 'box 32 facility');
 assert.ok(edi.includes('PRV*BI*PXC*251B00000X'), 'box 33B billing taxonomy');
 assert.ok(edi.includes('PER*IC*'), 'submitter PER remains required');
+
+// Diagnosis: blank defaults to R69, dots stripped, malformed codes are caught before the batch.
+assert.equal(normalizeDiagnosisCode(''), 'R69');
+assert.equal(normalizeDiagnosisCode(undefined), 'R69');
+assert.equal(normalizeDiagnosisCode(' f03.90 '), 'F0390');
+assert.equal(isValidIcd10Code(''), true, 'blank uses R69');
+assert.equal(isValidIcd10Code('F03.90'), true);
+assert.equal(isValidIcd10Code('Alzheimers'), false);
+assert.deepEqual(validate837ClaimInput(claim), []);
+assert.ok(validate837ClaimInput({ ...claim, diagnosis: 'Dementia' }).some((p) => p.includes('ICD-10')));
+assert.ok(validate837ClaimInput({ ...claim, priorAuth: '' }).some((p) => p.includes('prior authorization')));
+assert.ok(validate837ClaimInput({ ...claim, birthDateYyyymmdd: '' }).some((p) => p.includes('date of birth')));
+const blankDiagEdi = build837P(
+  [{ ...claim, diagnosis: '' }],
+  { ...DEFAULT_EDI_270_SETTINGS, providerName: 'CONNECTIONS CARE HOME CONSULTANTS' },
+  billingFromT2038Settings(DEFAULT_T2038_CLAIM_SETTINGS),
+  new Date('2026-12-16T12:00:00')
+);
+assert.ok(blankDiagEdi.includes('HI*ABK:R69'), 'blank diagnosis defaults to R69 in the 837');
+assert.throws(
+  () =>
+    build837P(
+      [{ ...claim, diagnosis: 'Dementia' }],
+      { ...DEFAULT_EDI_270_SETTINGS, providerName: 'X' },
+      billingFromT2038Settings(DEFAULT_T2038_CLAIM_SETTINGS)
+    ),
+  /not created/
+);
 
 console.log('x12-837p SDS CMS-1500 mapping ok');

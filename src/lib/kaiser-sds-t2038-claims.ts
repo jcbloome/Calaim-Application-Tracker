@@ -15,7 +15,10 @@ import {
 } from '@/lib/t2038-claims';
 import {
   build837P,
+  isValidIcd10Code,
   missing837Settings,
+  normalizeDiagnosisCode,
+  validate837ClaimInput,
   type X12_837P_Billing,
   type X12_837P_ClaimInput,
 } from '@/lib/x12-837p';
@@ -71,7 +74,7 @@ export function billingFromT2038Settings(settings: T2038ClaimSettings): X12_837P
 export function missingKaiserSdsClaimSettings(edi: Edi270Settings, settings: T2038ClaimSettings): string[] {
   const missing = missing837Settings(edi, billingFromT2038Settings(settings), settings.charge);
   if (!settings.kaiserPayerId.trim()) missing.push('Kaiser ILS payer ID (81397)');
-  if (!(settings.diag1 || 'R69').trim()) missing.push('Kaiser diagnosis (R69)');
+  if (!isValidIcd10Code(settings.diag1)) missing.push('Kaiser diagnosis (valid ICD-10, default R69)');
   if (!/^\d{2}$/.test(settings.placeOfService.trim())) missing.push('Place of service (13)');
   if (!(settings.providerName || settings.billName).trim()) missing.push('Provider / organization name');
   if (!(settings.renderLastName || '').trim()) missing.push('Rendering provider last name');
@@ -125,8 +128,10 @@ export function sdsClaimBlockers(
   if (!row.clientId2) blockers.push('Missing Client_ID2');
   if (!row.authorizationNumber) blockers.push('Missing T2038 authorization number');
   // Kaiser T2038 diagnosis is always R69 from settings (not Caspio member ICD).
-  const diagnosis = (settings.diag1 || 'R69').replace(/\./g, '').toUpperCase();
-  if (!diagnosis) blockers.push('Missing diagnosis code (Kaiser default R69)');
+  // Blank => default R69; a non-blank but malformed code is flagged before the batch is created.
+  if (!isValidIcd10Code(settings.diag1)) {
+    blockers.push(`Diagnosis code "${String(settings.diag1 || '').trim()}" is not a valid ICD-10 code`);
+  }
   if (!settings.kaiserPayerId.trim()) blockers.push('Kaiser ILS payer ID (81397)');
   if (!/^\d{9}$/.test(settings.billTaxId.replace(/\D/g, ''))) blockers.push('Billing tax ID (9 digits)');
   const charge = Number(settings.charge);
@@ -142,9 +147,9 @@ export function to837ClaimInput(
   const dos = startOfToday(serviceDate);
   const dosYmd = formatCompactDate(dos);
   const dob = formatCompactDate(parseDateOnly(row.dateOfBirth));
-  const diagnosis = (settings.diag1 || 'R69').replace(/\./g, '').toUpperCase();
+  const diagnosis = normalizeDiagnosisCode(settings.diag1);
   const chargeNumber = Number(settings.charge);
-  if (!dosYmd || !dob || !row.memberId || !row.clientId2 || !diagnosis) return null;
+  if (!dosYmd || !dob || !row.memberId || !row.clientId2) return null;
   if (!Number.isFinite(chargeNumber) || chargeNumber <= 0) return null;
   return {
     patientControlNumber: String(row.clientId2 || '').trim().slice(0, 38),
@@ -192,6 +197,11 @@ export function buildKaiserSdsT2038Edi(
     const input = to837ClaimInput(row, settings, serviceDate);
     if (!input) {
       skipped.push({ id: row.id, memberName: row.memberName, reason: 'Could not build claim line' });
+      continue;
+    }
+    const problems = validate837ClaimInput(input);
+    if (problems.length) {
+      skipped.push({ id: row.id, memberName: row.memberName, reason: problems.join('; ') });
       continue;
     }
     claims.push(input);
