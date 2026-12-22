@@ -60,12 +60,25 @@ export function normalizeSwIspToolItem(raw: any, index = 0): SwIspToolItem | nul
   };
 }
 
+/**
+ * Built-in tool that must always exist in the menu, even when admins saved a custom list before it was added.
+ * Admins can still hide it by turning it off (Active = false) in Tools → ISP SW Tools.
+ */
+const TIER_LEVEL_DESCRIPTIONS_TOOL_ID = 'tier-level-definitions';
+
 export function normalizeSwIspToolsList(raw: unknown): SwIspToolItem[] {
   if (!Array.isArray(raw) || raw.length === 0) return [...DEFAULT_SW_ISP_TOOLS];
   const items = raw
     .map((row, index) => normalizeSwIspToolItem(row, index))
     .filter(Boolean) as SwIspToolItem[];
   if (!items.length) return [...DEFAULT_SW_ISP_TOOLS];
+  const hasTierTool = items.some(
+    (item) => item.id === TIER_LEVEL_DESCRIPTIONS_TOOL_ID || item.href === '/sw-portal/tier-level-definitions'
+  );
+  if (!hasTierTool) {
+    const builtIn = DEFAULT_SW_ISP_TOOLS.find((item) => item.id === TIER_LEVEL_DESCRIPTIONS_TOOL_ID);
+    if (builtIn) items.push({ ...builtIn, sortOrder: 25 });
+  }
   return items.sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
 }
 
