@@ -7,7 +7,7 @@ import {
   type AlftTierOption,
 } from '@/lib/alft-tier-recommendation';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle2, Circle } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 function tokenizeForMatch(text: string): string[] {
   return String(text || '')
@@ -108,9 +108,9 @@ export function AlftSelectedTierDefinitionPanel({
                 }`}
               >
                 {matched ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
                 ) : (
-                  <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span aria-hidden className="mx-1 mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 )}
                 <span>{indicator}</span>
               </li>

@@ -322,6 +322,7 @@ export const EXACT_ALFT_PAGES: ExactAlftPage[] = [
           { value: 'walker', label: 'Walker' },
           { value: 'hoyer_lift', label: 'Hoyer Lift' },
           { value: 'other', label: 'Other' },
+          { value: 'none', label: 'None' },
         ],
       },
       { id: 'p5_dme_other', label: 'Q26: DME other detail', type: 'text' },

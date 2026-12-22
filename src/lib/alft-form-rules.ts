@@ -164,8 +164,34 @@ export const ALFT_ALWAYS_REQUIRED_FIELD_IDS = [
   'p2_income_ssi',
   'p3_oriented_to',
   'p3_cognitive_problems_present',
+  'p4_adl_bathing',
+  'p4_adl_dressing',
+  'p4_adl_eating',
+  'p4_adl_bathroom',
+  'p5_adl_transferring',
+  'p5_adl_walking_mobility',
+  'p5_dme',
+  'p7_conditions',
   'p11_three_plus_meds',
 ] as const;
+
+/** Q26 ADL status fields — every one needs a selection. */
+const ALFT_ADL_STATUS_FIELDS: Array<{ id: string; label: string }> = [
+  { id: 'p4_adl_bathing', label: 'Q26 ADL Bathing' },
+  { id: 'p4_adl_dressing', label: 'Q26 ADL Dressing' },
+  { id: 'p4_adl_eating', label: 'Q26 ADL Eating' },
+  { id: 'p4_adl_bathroom', label: 'Q26 ADL Using bathroom' },
+  { id: 'p5_adl_transferring', label: 'Q26 ADL Transferring' },
+  { id: 'p5_adl_walking_mobility', label: 'Q26 ADL Walking/Mobility' },
+];
+const ALFT_ADL_SCALE_VALUES = new Set([
+  'independent',
+  'set_up',
+  'supervision',
+  'moderate',
+  'substantial',
+  'total',
+]);
 
 const ALFT_PURPOSE_VALUES = new Set(['initial', 'change_condition', 'review']);
 const ALFT_YES_NO_VALUES = new Set(['yes', 'no']);
@@ -228,6 +254,17 @@ const hasOrientedToSelection = (value: unknown) => {
         .map((part) => part.trim())
         .filter(Boolean);
   return values.some((entry) => ALFT_ORIENTED_TO_VALUES.has(normalizeOptionValue(entry)));
+};
+
+/** True when a check-all group has at least one non-empty selection (including a "None" option). */
+const hasAnyCheckboxSelection = (value: unknown) => {
+  const values = Array.isArray(value)
+    ? value
+    : String(value ?? '')
+        .split(/[,|;]/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+  return values.some((entry) => String(entry ?? '').trim() !== '');
 };
 
 const hasRaceSelection = (value: unknown) => {
@@ -404,6 +441,22 @@ export function getMissingAlftRequiredFields(
       id: 'p8_diabetes_self_administer',
       label: labels.p8_diabetes_self_administer,
     });
+  }
+
+  for (const adl of ALFT_ADL_STATUS_FIELDS) {
+    const adlRaw = answers?.[adl.id];
+    const adlValue = canonicalizeAlftCodedAnswer(adl.id, adlRaw) || normalizeOptionValue(adlRaw);
+    if (!ALFT_ADL_SCALE_VALUES.has(normalizeOptionValue(adlValue))) {
+      missing.push({ id: adl.id, label: adl.label });
+    }
+  }
+
+  if (!hasAnyCheckboxSelection(answers?.p5_dme)) {
+    missing.push({ id: 'p5_dme', label: 'Q26 DME used (select at least one, or None)' });
+  }
+
+  if (!hasAnyCheckboxSelection(answers?.p7_conditions)) {
+    missing.push({ id: 'p7_conditions', label: 'Q28 Health conditions (select at least one, or None)' });
   }
 
   if (!isFilledYesNo(answers?.p11_three_plus_meds)) {

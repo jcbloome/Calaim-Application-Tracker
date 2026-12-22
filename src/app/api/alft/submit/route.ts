@@ -267,6 +267,15 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (isDigitalForm && !clean(body?.member?.expectedVisitDate, 40)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Expected visit date is required before submitting to admin review.',
+        },
+        { status: 400 }
+      );
+    }
     if (isDigitalForm) {
       const missingRequired = getMissingAlftRequiredFields(sanitizedExactPacketAnswers as Record<string, unknown>);
       if (missingRequired.length > 0) {

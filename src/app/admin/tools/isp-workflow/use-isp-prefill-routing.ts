@@ -7,6 +7,7 @@ import { type AlftParsedAnswerMap, listAlftAuthoritativeFieldIdsForPdfPages, mer
 import { ISP_ALFT_LOCKED_FIELD_IDS, applyAlftPlanIdFromMrn, applyIspAlftLockedFieldDefaults, isIspAlftLockedField } from '@/lib/isp-alft-field-rules';
 import { SW_LOGIN_URL, SW_PORTAL_INVOICES_URL, SW_TIER_DEFINITIONS_URL } from '@/lib/app-urls';
 import { swTierWordingInviteText } from '@/lib/alft-tier-wording-guide';
+import { ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT } from '@/lib/alft-tier-recommendation';
 import { swIspInvoiceInviteText } from '@/lib/sw-isp-invoice';
 import { arrayUnion, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { buildIspWorkflowActivityEntry } from '@/lib/isp-workflow-activity';
@@ -968,13 +969,15 @@ export function useIspPrefillRouting({ state, derived, loaders, selection, toast
       '',
       'Please call the ISP contact to confirm the member is still at the RCFE before you visit.',
       '',
-      'After you log into the Social Worker Portal and open this member, please enter the Expected visit date for the scheduled assessment. That date is shared with Connections staff on the ISP Tracker so we know the visit is scheduled.',
+      'After you log into the Social Worker Portal and open this member, please enter the Expected visit date (required) for the scheduled assessment. That date is shared with Connections staff on the ISP Tracker so we know the visit is scheduled.',
       '- Log in → open this member → enter Expected visit date (you can Save Draft right away)',
       '- Complete and submit the ALFT after the visit',
       '',
       assessorType === 'rn'
         ? 'After you submit the ALFT in the portal, it goes to Connections admin for review. It may be returned to you for additional edits. After admin approves, it comes back to you (same RN) for final signature and suggested tier.'
         : 'After you submit the ALFT in the portal, it goes to Connections admin for review. It may be returned to you for additional edits. If approved, it goes to the RN at Connections for final sign-off and final approval.',
+      '',
+      ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT,
       '',
       assessorType === 'rn'
         ? 'The last page MSW & RN Commentary is for clinical notes only (care needs). Enter an estimated tier rate for admin review (not printed on the form). Path: RN assessor submits → Admin reviews → same RN final signature with suggested tier → Admin final review.'

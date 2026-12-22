@@ -12,6 +12,25 @@ export const ALFT_COMMENTARY_SECTION_TITLE = 'ADDITIONAL DETAILS / MSW & RN COMM
 export const ALFT_COMMENTARY_STAFF_HELPER =
   'This commentary box is for MSW and RN clinical notes. MSW also enters an estimated tier rate separately (staff/RN only — not printed on the form). Admin reviews, then RN agrees or suggests another tier from the definitions, then admin does final review.';
 
+/** Why the last-page commentary matters — shown in SW instructions, on the form, and in the SW invite. */
+export const ALFT_COMMENTARY_IMPORTANCE_HEADLINE =
+  'The last-page commentary is the most important part of the ALFT';
+
+export const ALFT_COMMENTARY_IMPORTANCE_SUMMARY =
+  'The commentary should summarize the entire form. Kaiser gives heavy weight to it when deciding whether our suggested tier level (reviewed by an RN) is correct, so the tier you suggest must be clearly supported by what you write.';
+
+export const ALFT_COMMENTARY_IMPORTANCE_POINTS: string[] = [
+  'Summarize the whole assessment, not just one section: ADLs/IADLs, health conditions, medications, cognition, behavior, supervision, and safety.',
+  'Make it match the form. The commentary, the answers on the form, and your estimated tier should all tell the same story.',
+  'Use the wording for the tier you are suggesting (see Tier Level Descriptions): how much help is needed, how often, and what supervision.',
+  'Describe the member on their worst day, with specific observed examples (for example: constant redirecting, awake overnight staff, two-person transfers).',
+  'Include only care-related information. Skip general or non-clinical remarks.',
+];
+
+/** One-paragraph plain-text version for emails. */
+export const ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT =
+  'Please give the last-page commentary (Additional Details / Commentary) the most attention. It should summarize the entire form, and Kaiser gives it heavy weight when deciding whether our suggested tier level (reviewed by an RN) is correct. Include only information that is directly relevant to care needs and tier-level decisions, and make sure it supports the tier you suggest. You must confirm this before you can submit.';
+
 /** Kaiser / ALFT assisted-living care tiers (1–5). */
 export const ALFT_TIER_OPTIONS = ['1', '2', '3', '4', '5'] as const;
 export type AlftTierOption = (typeof ALFT_TIER_OPTIONS)[number];

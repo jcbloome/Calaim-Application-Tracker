@@ -60,6 +60,27 @@ export function toAlftMmDdYyyy(value: unknown): string {
   return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${d.getFullYear()}`;
 }
 
+/** Today's date (local time) as mm-dd-yyyy. */
+export function todayAlftMmDdYyyy(): string {
+  const d = new Date();
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${d.getFullYear()}`;
+}
+
+/** mm-dd-yyyy → yyyy-mm-dd for `<input type="date">`. Returns '' when not a valid date. */
+export function alftMmDdYyyyToDateInput(value: unknown): string {
+  const normalized = toAlftMmDdYyyy(value);
+  const m = normalized.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (!m || !isAlftMmDdYyyy(normalized)) return '';
+  return `${m[3]}-${m[1]}-${m[2]}`;
+}
+
+/** yyyy-mm-dd from `<input type="date">` → mm-dd-yyyy ('' when cleared). */
+export function dateInputToAlftMmDdYyyy(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[2]}-${m[3]}-${m[1]}` : '';
+}
+
 /** Valid mm-dd-yyyy (or mm/dd/yyyy) calendar date. */
 export function isAlftMmDdYyyy(value: unknown): boolean {
   const normalized = toAlftMmDdYyyy(value);

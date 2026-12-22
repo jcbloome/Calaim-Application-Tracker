@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
 
 export default function SWInstructionsPage() {
   return (
@@ -13,6 +14,8 @@ export default function SWInstructionsPage() {
         </p>
       </div>
 
+      <AlftCommentaryImportanceNote />
+
       <Card>
         <CardHeader>
           <CardTitle>ISP assessment workflow</CardTitle>
@@ -23,7 +26,18 @@ export default function SWInstructionsPage() {
             <li>
               Open <strong>ISP Tools → ALFT Assessment</strong> (or Start ISP assessment from Home).
             </li>
-            <li>Select the assigned member and complete the assessment form.</li>
+            <li>
+              Select the assigned member and enter the <strong>Expected visit date</strong> (required) as soon as the
+              visit is scheduled.
+            </li>
+            <li>
+              Complete the assessment form, including every ADL status, DME, and health conditions (choose{' '}
+              <strong>None</strong> where nothing applies).
+            </li>
+            <li>
+              Write the <strong>last-page commentary</strong> so it summarizes the entire form. Kaiser gives it heavy
+              weight when deciding whether our suggested tier is correct.
+            </li>
             <li>
               Before writing the CS Summary / commentary, review the{' '}
               <Link href="/sw-portal/tier-level-definitions" className="font-medium text-violet-800 underline">

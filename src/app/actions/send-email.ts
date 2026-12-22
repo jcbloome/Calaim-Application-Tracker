@@ -1027,7 +1027,7 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
 
         <p style="margin: 0 0 12px;">
           After you log into the Social Worker Portal and open this member, please enter the
-          <strong>Expected visit date</strong> for the scheduled assessment. That date is shared with Connections
+          <strong>Expected visit date</strong> (required) for the scheduled assessment. That date is shared with Connections
           staff on the ISP Tracker so we know the visit is scheduled.
         </p>
         <ul style="margin: 0 0 16px 20px; padding: 0;">
@@ -1041,11 +1041,13 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
           for final sign-off and final approval.
         </p>
 
-        <p style="margin: 0 0 16px;">
-          Each ALFT requires <strong>extensive commentary on the last page</strong> of the tool
-          (Additional Details / Commentary). Include only information that is
-          <strong>directly relevant to care needs</strong> and tier-level decisions — not general or
-          non-clinical remarks. You must confirm this before you can submit.
+        <p style="margin: 0 0 16px; padding: 10px 12px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; color: #78350f;">
+          <strong>Please give the last-page commentary the most attention.</strong> Each ALFT requires
+          <strong>extensive commentary on the last page</strong> of the tool (Additional Details / Commentary), and it
+          should <strong>summarize the entire form</strong>. Kaiser gives this commentary heavy weight when deciding
+          whether our suggested tier level (reviewed by an RN) is correct, so it must support the tier you suggest.
+          Include only information that is <strong>directly relevant to care needs</strong> and tier-level
+          decisions — not general or non-clinical remarks. You must confirm this before you can submit.
         </p>
 
         <p style="margin: 0 0 16px; padding: 10px 12px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px; color: #4c1d95;">

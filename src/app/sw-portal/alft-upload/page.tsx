@@ -27,6 +27,7 @@ import {
 import { normalizeIspAssessmentPurpose } from '@/lib/isp-visit-location';
 import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
 import { TierLevelDefinitionsLink } from '@/components/alft/TierLevelDefinitionsLink';
+import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
 import { AlftSelectedTierDefinitionPanel } from '@/components/alft/AlftSelectedTierDefinitionPanel';
 import {
   ALFT_TIER_OPTIONS,
@@ -45,9 +46,12 @@ import {
   formatAlftSexValue,
 } from '@/lib/alft-proper-case';
 import {
+  alftMmDdYyyyToDateInput,
+  dateInputToAlftMmDdYyyy,
   formatAlftElectronicSignedAt,
   isAlftMmDdYyyy,
   normalizeAlftDateInputOnBlur,
+  todayAlftMmDdYyyy,
   toAlftMmDdYyyy,
 } from '@/lib/alft-dates';
 import { formatDate } from '@/lib/format-date';
@@ -432,6 +436,9 @@ function normalizeAssessmentHeaderAnswers(input: Record<string, AnswerValue>): R
   const rawAssessmentDate = String(next.p1_assessment_date || '').trim();
   if (rawAssessmentDate) {
     next.p1_assessment_date = toMmDdYyyyOrRaw(rawAssessmentDate);
+  } else {
+    // SW portal: assessment date defaults to today (they can pick another date with the calendar).
+    next.p1_assessment_date = todayAlftMmDdYyyy();
   }
   next.p1_dob = toMmDdYyyyOrRaw(String(next.p1_dob || ''));
   return next;
@@ -1519,6 +1526,14 @@ export default function SwKaiserAlftPage() {
       });
       return;
     }
+    if (!String(expectedVisitDate || '').trim()) {
+      toast({
+        title: 'Expected visit date required',
+        description: 'Enter the expected visit date (the date of the member visit) before submitting.',
+        variant: 'destructive',
+      });
+      return;
+    }
     const signerName = swSignature.trim() || swName;
     if (!signerName) {
       toast({
@@ -1781,6 +1796,9 @@ export default function SwKaiserAlftPage() {
     if (!isRequiredMmDdYyyy(toMmDdYyyyOrRaw(String(answers.p1_assessment_date || '')))) {
       gaps.push('Assessment Date (MM-DD-YYYY)');
     }
+    if (!String(expectedVisitDate || '').trim()) {
+      gaps.push('Expected visit date');
+    }
     if (!hasExtensiveCommentary(answers)) {
       gaps.push('Last-page MSW & RN Commentary (extensive, care-need relevant)');
     }
@@ -1788,7 +1806,7 @@ export default function SwKaiserAlftPage() {
       gaps.push('Medications (typed table and/or uploaded med list)');
     }
     return gaps;
-  }, [answers, medListAttachment?.downloadURL]);
+  }, [answers, expectedVisitDate, medListAttachment?.downloadURL]);
 
   const mswSubmitStepGaps = useMemo(() => {
     const gaps: string[] = [];
@@ -2148,14 +2166,18 @@ export default function SwKaiserAlftPage() {
           Tracker. You can Save Draft after entering the date — you do not need to finish the full ALFT yet.
         </p>
         <div className="mt-2 max-w-xs space-y-1">
-          <label className="text-xs font-medium text-amber-950">Expected visit date</label>
+          <label className="text-xs font-medium text-amber-950">
+            Expected visit date <span className="font-semibold text-red-600" title="Required">*</span>
+          </label>
           <input
             type="date"
             value={expectedVisitDate}
             onChange={(e) => setExpectedVisitDate(e.target.value)}
-            className={`w-full rounded border border-amber-300 bg-white px-2 ${
-              ispLayoutMode === 'mobile' ? 'h-11 text-base' : 'h-9 text-sm'
-            }`}
+            required
+            aria-required
+            className={`w-full rounded border bg-white px-2 ${
+              expectedVisitDate ? 'border-amber-300' : 'border-red-400 ring-1 ring-red-200'
+            } ${ispLayoutMode === 'mobile' ? 'h-11 text-base' : 'h-9 text-sm'}`}
             title="Expected visit date shared with ISP Tracker"
           />
         </div>
@@ -2345,13 +2367,30 @@ export default function SwKaiserAlftPage() {
                       !isAlftCognitiveFollowupLocked(q.id, answers) &&
                       q.type === 'text' ? (
                         <input
+                          type={q.id === 'p1_assessment_date' ? 'date' : undefined}
                           value={
-                            q.id === 'p2_facility_name'
-                              ? String(answers[q.id] || facilityNameFromMember(selectedMember) || '')
-                              : String(answers[q.id] || '')
+                            q.id === 'p1_assessment_date'
+                              ? alftMmDdYyyyToDateInput(answers[q.id])
+                              : q.id === 'p2_facility_name'
+                                ? String(answers[q.id] || facilityNameFromMember(selectedMember) || '')
+                                : String(answers[q.id] || '')
                           }
-                          onChange={(e) => setSingleAnswer(q.id, e.target.value)}
-                          onBlur={(e) => blurSingleAnswer(q.id, e.target.value)}
+                          onChange={(e) =>
+                            setSingleAnswer(
+                              q.id,
+                              q.id === 'p1_assessment_date'
+                                ? dateInputToAlftMmDdYyyy(e.target.value)
+                                : e.target.value
+                            )
+                          }
+                          onBlur={(e) =>
+                            blurSingleAnswer(
+                              q.id,
+                              q.id === 'p1_assessment_date'
+                                ? dateInputToAlftMmDdYyyy(e.target.value)
+                                : e.target.value
+                            )
+                          }
                           placeholder={q.placeholder || undefined}
                           required={Boolean(isQuestionRequired(q))}
                           aria-required={Boolean(isQuestionRequired(q))}
@@ -2371,6 +2410,8 @@ export default function SwKaiserAlftPage() {
                       !isAlftCognitiveFollowupLocked(q.id, answers) &&
                       q.type === 'textarea' &&
                       q.id === 'p13_commentary_section' ? (
+                        <>
+                        <AlftCommentaryImportanceNote className="mt-2" />
                         <AlftCommentaryEditor
                           value={String(answers[q.id] || '')}
                           onChange={(next) => setSingleAnswer(q.id, next)}
@@ -2378,6 +2419,7 @@ export default function SwKaiserAlftPage() {
                           showLivePreview
                           textareaClassName="mt-1 min-h-[420px] text-[10px]"
                         />
+                        </>
                       ) : null}
                       {mode === 'edit' &&
                       !isIspAlftLockedField(q.id) &&
@@ -2462,7 +2504,14 @@ export default function SwKaiserAlftPage() {
                       !isAlftCognitiveFollowupLocked(q.id, answers) &&
                       q.type === 'checkboxGroup' &&
                       q.options?.length ? (
-                        <div className="mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3">
+                        <div
+                          className={`mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3 ${
+                            isQuestionRequired(q) &&
+                            !(Array.isArray(answers[q.id]) && (answers[q.id] as string[]).length > 0)
+                              ? 'rounded border border-amber-400 bg-amber-50/40 p-1.5'
+                              : ''
+                          }`}
+                        >
                           {q.options.map((opt) => {
                             const selected = Array.isArray(answers[q.id]) && (answers[q.id] as string[]).includes(opt.value);
                             return (
@@ -2655,14 +2704,18 @@ export default function SwKaiserAlftPage() {
         </div>
         <div className={`grid grid-cols-1 gap-3 ${ispLayoutMode === 'mobile' ? '' : 'md:grid-cols-2'}`}>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-700">Expected visit date</label>
+            <label className="text-xs font-medium text-zinc-700">
+              Expected visit date <span className="font-semibold text-red-600" title="Required">*</span>
+            </label>
             <input
               type="date"
               value={expectedVisitDate}
               onChange={(e) => setExpectedVisitDate(e.target.value)}
-              className={`w-full rounded border border-zinc-300 bg-white px-2 ${
-                ispLayoutMode === 'mobile' ? 'h-11 text-base' : 'h-9 text-sm'
-              }`}
+              required
+              aria-required
+              className={`w-full rounded border bg-white px-2 ${
+                expectedVisitDate ? 'border-zinc-300' : 'border-red-400 ring-1 ring-red-200'
+              } ${ispLayoutMode === 'mobile' ? 'h-11 text-base' : 'h-9 text-sm'}`}
               title="Expected visit date (shown on ISP Tracker; used for RN Visit Assigner reminders)"
             />
           </div>
@@ -2723,9 +2776,10 @@ export default function SwKaiserAlftPage() {
           />
           <Label htmlFor="sw-confirm-commentary" className="text-sm leading-relaxed text-zinc-800">
             I verify I completed the <span className="font-semibold">MSW &amp; RN Commentary</span> on the last page
-            with <span className="font-semibold">extensive notes</span> that are{' '}
-            <span className="font-semibold">only directly relevant to care needs</span> (RN may add to this section
-            later). My estimated tier rate is entered separately above.
+            with <span className="font-semibold">extensive notes that summarize the entire form</span> and are{' '}
+            <span className="font-semibold">only directly relevant to care needs</span>, and that they support my
+            estimated tier (Kaiser gives this commentary heavy weight; RN may add to this section later). My estimated
+            tier rate is entered separately above.
             {!hasExtensiveCommentary(answers) ? (
               <span className="mt-1 block text-xs text-amber-800">
                 Commentary looks too short — expand the last-page notes before confirming.

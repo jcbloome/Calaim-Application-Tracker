@@ -7,6 +7,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
 
 export default function SwAlftInstructionsPage() {
   const firestore = useFirestore();
@@ -65,6 +66,8 @@ export default function SwAlftInstructionsPage() {
           </CardDescription>
         </CardHeader>
       </Card>
+
+      <AlftCommentaryImportanceNote />
 
       <Alert className="border-blue-200 bg-blue-50">
         <AlertDescription className="space-y-3 text-blue-950">

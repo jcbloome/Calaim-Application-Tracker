@@ -341,13 +341,13 @@ export function TierLevelDefinitionsContent({
               <CardTitle className="text-base">Quick compare</CardTitle>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
+              <table className="w-full min-w-[760px] table-fixed text-left text-sm">
                 <thead>
                   <tr className="border-b text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pr-3">Tier</th>
-                    <th className="py-2 pr-3">Amount of help</th>
-                    <th className="py-2 pr-3">Medical / cognitive / behavior</th>
-                    <th className="py-2">Supervision</th>
+                    <th className="w-[12%] py-2 pr-4">Tier</th>
+                    <th className="w-[26%] py-2 pr-4">Amount of help</th>
+                    <th className="w-[34%] py-2 pr-4">Medical / cognitive / behavior</th>
+                    <th className="w-[28%] py-2">Supervision</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,14 +355,20 @@ export function TierLevelDefinitionsContent({
                     const style = TIER_STYLES[row.tier] || TIER_STYLES['1'];
                     return (
                       <tr key={row.tier} className="border-b align-top last:border-0">
-                        <td className="py-2 pr-3">
-                          <a href={`#tier-${row.tier}`} className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', style.badge)}>
+                        <td className="py-3 pr-4">
+                          <a
+                            href={`#tier-${row.tier}`}
+                            className={cn(
+                              'inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold',
+                              style.badge
+                            )}
+                          >
                             Tier {row.tier}
                           </a>
                         </td>
-                        <td className="py-2 pr-3 font-medium">{row.guide.helpLevel}</td>
-                        <td className="py-2 pr-3">{row.guide.medicalAndBehavior}</td>
-                        <td className="py-2">{row.guide.supervision}</td>
+                        <td className="py-3 pr-4 font-medium">{row.guide.helpLevel}</td>
+                        <td className="py-3 pr-4">{row.guide.medicalAndBehavior}</td>
+                        <td className="py-3">{row.guide.supervision}</td>
                       </tr>
                     );
                   })}
