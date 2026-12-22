@@ -8,6 +8,7 @@ import {
 } from '@/lib/ils-admin-notes';
 import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import { canPushWithoutAssignedStaff, isKaiserStaffUnassignedFlag } from '@/lib/kaiser-staff-unassigned';
 import { DEFAULT_SOCIAL_WORKER_HOLD_VALUE, isRequiredPrePushKaiserStatus } from './shared';
 
 export type CaspioPushReadinessCheck = {
@@ -76,6 +77,18 @@ export function computeCaspioPushReadiness(application: unknown) {
           String(app?.intakeType || '').trim().toLowerCase() === 'kaiser_auth_received_via_ils';
   const derivedCaspioCalAIMStatus = normalizePushableCalAimStatus(caspioCalAIMStatus);
   const hasCalAimStatusAssigned = Boolean(derivedCaspioCalAIMStatus);
+  // "Unassigned" staff is allowed only for CalAIM Pending + Kaiser T2038 Requested (authorization not yet received).
+  const unassignedStaffChosen = isKaiserStaffUnassignedFlag(app?.kaiserStaffUnassigned);
+  const unassignedPushAllowed =
+    isKaiserHealthPlan &&
+    !hasAssignedStaff &&
+    canPushWithoutAssignedStaff({
+      unassignedChosen: app?.kaiserStaffUnassigned,
+      kaiserStatus: requestedKaiserStatus,
+      calaimStatus: derivedCaspioCalAIMStatus,
+    });
+  /** Staff gate satisfied: a real assignee, or the narrow "Unassigned" waiver. */
+  const staffRequirementMet = hasAssignedStaff || unassignedPushAllowed;
   const calaimTrackingStatus = String(app?.calaimTrackingStatus || '').trim();
   const forms = Array.isArray(app?.forms) ? (app?.forms as any[]) : [];
   const hasCompletedForm = (candidates: string[]) =>
@@ -131,7 +144,14 @@ export function computeCaspioPushReadiness(application: unknown) {
     { key: 'authorizationEnd', label: 'Authorization End T2038', required: authRequired, ready: Boolean(toClean(app?.Authorization_End_T2038)) },
     { key: 'memberMrn', label: 'Member MRN (Kaiser: must start with 0 or 1)', required: isKaiserHealthPlan, ready: isKaiserHealthPlan ? isValidKaiserMrnSelectedForPush : Boolean(toClean(app?.memberMrn)) },
     { key: 'diagnosticCode', label: 'Diagnostic code', required: false, ready: Boolean(toClean(app?.Diagnostic_Code)) },
-    { key: 'assignedStaff', label: 'Member assigned to staff', required: true, ready: hasAssignedStaff },
+    {
+      key: 'assignedStaff',
+      label: unassignedPushAllowed
+        ? 'Member assigned to staff (Unassigned until authorization)'
+        : 'Member assigned to staff',
+      required: true,
+      ready: staffRequirementMet,
+    },
     { key: 'caspioCalAIMStatus', label: 'CalAIM Status (Authorized, Pending, Member Died, …)', required: true, ready: hasCalAimStatusAssigned },
     { key: 'kaiserStatus', label: 'Kaiser Status determined', required: isKaiserHealthPlan, ready: isRequiredKaiserStatusSelectedForPush },
     { key: 'socialWorkerHold', label: 'SW Hold for Caspio', required: true, ready: Boolean(requestedSocialWorkerHold) },
@@ -152,7 +172,13 @@ export function computeCaspioPushReadiness(application: unknown) {
   const missingRequiredReadiness = readinessChecks.filter((item) => item.required && !item.ready);
   const readinessComplete = missingRequiredReadiness.length === 0;
   const pushGateMissing: string[] = [];
-  if (!hasAssignedStaff) pushGateMissing.push('Assigned staff');
+  if (!staffRequirementMet) {
+    pushGateMissing.push(
+      unassignedStaffChosen
+        ? 'Assigned staff (Unassigned only works with CalAIM Pending + Kaiser T2038 Requested)'
+        : 'Assigned staff'
+    );
+  }
   if (isKaiserHealthPlan && !isRequiredKaiserStatusSelectedForPush) pushGateMissing.push('Kaiser Status');
   if (isKaiserHealthPlan && !isValidKaiserMrnSelectedForPush) {
     pushGateMissing.push('Kaiser MRN (must start with 0 or 1)');
@@ -161,7 +187,7 @@ export function computeCaspioPushReadiness(application: unknown) {
   const pushGateBlocked = pushGateMissing.length > 0;
   // Staff / Kaiser / CalAIM gates keep the trigger closed. MRN can be reviewed inside the dialog.
   const hardPushGateBlocked =
-    !hasAssignedStaff ||
+    !staffRequirementMet ||
     (isKaiserHealthPlan && !isRequiredKaiserStatusSelectedForPush) ||
     !hasCalAimStatusAssigned;
   const pushGateBlockedTitle = pushGateBlocked
@@ -181,6 +207,9 @@ export function computeCaspioPushReadiness(application: unknown) {
     requestedSocialWorkerHold,
     mediCalNumberForReadiness,
     hasAssignedStaff,
+    unassignedStaffChosen,
+    unassignedPushAllowed,
+    staffRequirementMet,
     kaiserAuthorizationMode,
     isKaiserAuthReceivedIntake,
     derivedCaspioCalAIMStatus,

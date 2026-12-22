@@ -22,6 +22,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { buildMemberActionLogEntry, MEMBER_ACTION_KEYS, type MemberActionLogEntry } from '@/lib/member-action-log';
 import { buildFirstContactAckResetFields, isNeedFirstContactKaiserStatus } from '@/lib/first-contact-ack';
+import {
+  isKaiserStaffUnassignedFlag,
+  KAISER_STAFF_UNASSIGNED_LABEL,
+  KAISER_STAFF_UNASSIGNED_SELECT_VALUE,
+} from '@/lib/kaiser-staff-unassigned';
 
 // Staff Assignment Dropdown Component
 export function StaffAssignmentDropdown({ 
@@ -36,6 +41,8 @@ export function StaffAssignmentDropdown({
         assignedDate?: string;
         staffAssignmentNotifiedAt?: string | null;
         logEntries?: MemberActionLogEntry[];
+        /** True when "Unassigned" was chosen (staff cleared, deferred until authorization). */
+        unassigned?: boolean;
       }
     ) => void;
 }) {
@@ -166,6 +173,69 @@ export function StaffAssignmentDropdown({
       firestore,
     ]);
 
+    /**
+     * "Unassigned": clear the assignee and remember that staff assignment is intentionally deferred
+     * until the Kaiser authorization is received. No email / Action Item / calendar task is sent.
+     * Push to Caspio then allows this only for CalAIM Pending + Kaiser T2038 Requested.
+     */
+    const handleUnassigned = async () => {
+        if (!firestore || !application?.id) return;
+        const previousStaffId = String((application as any)?.assignedStaffId || '').trim();
+        const previousStaffName = String((application as any)?.assignedStaffName || '').trim();
+        if (!previousStaffId && !previousStaffName && isKaiserStaffUnassignedFlag((application as any)?.kaiserStaffUnassigned)) {
+          return;
+        }
+        setIsLoading(true);
+        try {
+            const isAdminStored =
+              String(application.id || '').startsWith('admin_app_') ||
+              !String(application.userId || '').trim();
+            const docRef = isAdminStored
+              ? doc(firestore, 'applications', application.id)
+              : doc(firestore, `users/${application.userId}/applications/${application.id}`);
+            const atIso = new Date().toISOString();
+            const byName = String(adminUser?.displayName || '').trim() || 'CalAIM Team';
+            const logEntry = buildMemberActionLogEntry({
+              actionKey: MEMBER_ACTION_KEYS.staffAssigned,
+              label: previousStaffName
+                ? `Set staff to Unassigned (was ${previousStaffName})`
+                : 'Set staff to Unassigned (until authorization is received)',
+              atIso,
+              byName,
+              byEmail: String(adminUser?.email || '').trim() || null,
+              byUid: String(adminUser?.uid || '').trim() || null,
+              details: 'Assign staff once the Kaiser authorization is received.',
+            });
+            await setDoc(
+              docRef,
+              {
+                kaiserStaffUnassigned: true,
+                assignedStaffId: '',
+                assignedStaffName: '',
+                assignedStaffEmail: null,
+                memberActionLog: arrayUnion(logEntry),
+                lastUpdated: serverTimestamp(),
+              },
+              { merge: true }
+            );
+            onStaffChange('', '', { assignedDate: atIso, logEntries: [logEntry], unassigned: true });
+            toast({
+              title: 'Staff set to Unassigned',
+              description:
+                'You can push CalAIM Status Pending + Kaiser Status "T2038 Requested" to Caspio. Assign staff when the authorization is received.',
+            });
+        } catch (error) {
+            console.error('Error setting staff to Unassigned:', error);
+            toast({
+              variant: 'destructive',
+              title: 'Error',
+              description: 'Failed to set staff to Unassigned',
+            });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const handleStaffAssignment = async (
       staffId: string,
       options?: { forceResend?: boolean }
@@ -222,6 +292,7 @@ export function StaffAssignmentDropdown({
               details: selectedStaff.email || null,
             });
             const updateData: Record<string, any> = {
+                kaiserStaffUnassigned: false,
                 assignedStaffId: staffId,
                 assignedStaffName: selectedStaff.displayName,
                 assignedStaffEmail: String(selectedStaff.email || '').trim() || null,
@@ -411,26 +482,26 @@ export function StaffAssignmentDropdown({
 
     const currentAssignedStaffId = String((application as any)?.assignedStaffId || '').trim();
     const currentAssignedStaffName = String((application as any)?.assignedStaffName || '').trim();
-    const currentAssignedStaffEmail = String((application as any)?.assignedStaffEmail || '').trim();
-    // Radix Select shows blank when value is set but no matching SelectItem — keep the
-    // current assignee visible even if they are no longer marked Kaiser/HN staff.
+    // The dropdown lists ONLY users marked Kaiser staff (or Health Net staff for HN pathways) in
+    // Staff Management. A current assignee who is not flagged is NOT added to the list — they are
+    // shown in the "Currently assigned" line instead, and the select stays on its placeholder.
     const assignedInEligibleList = Boolean(
       currentAssignedStaffId && staffList.some((staff) => staff.uid === currentAssignedStaffId)
     );
-    const selectStaffList: StaffCandidate[] =
-      currentAssignedStaffId && !assignedInEligibleList
-        ? [
-            {
-              uid: currentAssignedStaffId,
-              role: 'Staff',
-              firstName: currentAssignedStaffName.split(/\s+/)[0] || currentAssignedStaffName,
-              lastName: currentAssignedStaffName.split(/\s+/).slice(1).join(' '),
-              email: currentAssignedStaffEmail || currentAssignedStaffId,
-              displayName: currentAssignedStaffName || 'Assigned staff',
-            },
-            ...staffList,
-          ]
-        : staffList;
+    const selectStaffList: StaffCandidate[] = staffList;
+    // "Unassigned" is offered for Kaiser members only (Health Net pathways still need staff).
+    const showUnassignedOption = String(application.healthPlan || '').toLowerCase().includes('kaiser');
+    const isUnassignedChosen =
+      showUnassignedOption &&
+      !currentAssignedStaffId &&
+      !currentAssignedStaffName &&
+      isKaiserStaffUnassignedFlag((application as any)?.kaiserStaffUnassigned);
+    const selectValue = assignedInEligibleList
+      ? currentAssignedStaffId
+      : isUnassignedChosen
+        ? KAISER_STAFF_UNASSIGNED_SELECT_VALUE
+        : undefined;
+    const planStaffLabel = staffFilterLabel.toLowerCase().includes('health net') ? 'Health Net' : 'Kaiser';
 
     return (
       <div className="space-y-2">
@@ -438,11 +509,20 @@ export function StaffAssignmentDropdown({
         {currentAssignedStaffName ? (
           <p className="text-sm font-medium text-foreground">
             Currently assigned: {currentAssignedStaffName}
+            {currentAssignedStaffId && !assignedInEligibleList && !isLoadingStaff ? (
+              <span className="ml-1 font-normal text-amber-700">
+                (not marked {planStaffLabel} staff in Staff Management)
+              </span>
+            ) : null}
           </p>
         ) : null}
         <Select
-          value={currentAssignedStaffId || undefined}
-          onValueChange={(value) => void handleStaffAssignment(value)}
+          value={selectValue}
+          onValueChange={(value) =>
+            value === KAISER_STAFF_UNASSIGNED_SELECT_VALUE
+              ? void handleUnassigned()
+              : void handleStaffAssignment(value)
+          }
           disabled={isLoading || isLoadingStaff}
         >
           <SelectTrigger>
@@ -457,6 +537,11 @@ export function StaffAssignmentDropdown({
             />
           </SelectTrigger>
           <SelectContent className="max-h-72">
+            {showUnassignedOption ? (
+              <SelectItem value={KAISER_STAFF_UNASSIGNED_SELECT_VALUE}>
+                {KAISER_STAFF_UNASSIGNED_LABEL} (until authorization is received)
+              </SelectItem>
+            ) : null}
             {selectStaffList.length === 0 && !isLoadingStaff ? (
               <div className="px-2 py-3 text-xs text-muted-foreground">
                 No staff loaded. Check Staff Management plan flags.
@@ -495,7 +580,7 @@ export function StaffAssignmentDropdown({
           </p>
         ) : (
           <p className="text-[11px] text-muted-foreground">
-            Choose a staff member from the full {staffFilterLabel.toLowerCase().includes('health net') ? 'Health Net' : 'Kaiser'} list.
+            Only users marked {planStaffLabel} staff in Staff Management appear in this list.
           </p>
         )}
       </div>

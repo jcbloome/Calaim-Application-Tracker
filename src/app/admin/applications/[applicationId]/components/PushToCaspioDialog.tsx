@@ -229,7 +229,9 @@ export function PushToCaspioDialog({
       isValidKaiserMrnSelectedForPush,
       requestedSocialWorkerHold,
       mediCalNumberForReadiness,
-      hasAssignedStaff,
+      staffRequirementMet,
+      unassignedPushAllowed,
+      unassignedStaffChosen,
       kaiserAuthorizationMode,
       isKaiserAuthReceivedIntake,
       derivedCaspioCalAIMStatus,
@@ -718,11 +720,13 @@ export function PushToCaspioDialog({
         options?: { applicationOverrides?: Record<string, any> }
     ) => {
         const pushApplicationData = buildPushApplicationData(options);
-        if (!hasAssignedStaff) {
+        if (!staffRequirementMet) {
             toast({
                 variant: 'destructive',
                 title: 'Staff assignment required',
-                description: 'Assign staff before pushing this application to Caspio.',
+                description: unassignedStaffChosen
+                  ? '"Unassigned" can only be pushed with CalAIM Status Pending and Kaiser Status "T2038 Requested". Change those statuses or assign staff.'
+                  : 'Assign staff (or choose Unassigned for Pending + T2038 Requested) before pushing this application to Caspio.',
             });
             return;
         }
@@ -1704,11 +1708,21 @@ export function PushToCaspioDialog({
                         </AlertDescription>
                     </Alert>
                 )}
-                {!hasAssignedStaff && (
+                {!staffRequirementMet && (
                     <Alert variant="destructive">
                         <AlertTitle>Staff assignment required</AlertTitle>
                         <AlertDescription>
-                            Assign staff in this application before pushing to Caspio.
+                            {unassignedStaffChosen
+                              ? '"Unassigned" is only allowed when CalAIM Status is Pending and Kaiser Status is "T2038 Requested". Change those statuses or assign staff.'
+                              : 'Assign staff in this application before pushing to Caspio. For Kaiser members waiting on authorization, choose "Unassigned" in Assigned staff (CalAIM Pending + Kaiser T2038 Requested).'}
+                        </AlertDescription>
+                    </Alert>
+                )}
+                {unassignedPushAllowed && (
+                    <Alert className="border-amber-200 bg-amber-50 text-amber-950">
+                        <AlertTitle>Staff: Unassigned (until authorization)</AlertTitle>
+                        <AlertDescription>
+                            This member will be pushed with no assigned staff. Assign staff once the authorization is received.
                         </AlertDescription>
                     </Alert>
                 )}

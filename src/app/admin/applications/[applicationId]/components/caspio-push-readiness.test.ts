@@ -46,6 +46,38 @@ assert.deepEqual(
   assert.equal(result.hardPushGateBlocked, true);
 }
 
+// "Unassigned" staff: allowed only when chosen AND CalAIM Pending + Kaiser T2038 Requested.
+{
+  const base = { ...readyKaiser, assignedStaffName: '', assignedStaffId: '', caspioCalAIMStatus: 'Pending' };
+  const ok = computeCaspioPushReadiness({ ...base, kaiserStaffUnassigned: true });
+  assert.equal(ok.unassignedPushAllowed, true);
+  assert.equal(ok.hardPushGateBlocked, false);
+  assert.deepEqual(ok.pushGateMissing, []);
+  assert.ok(!ok.missingRequiredReadiness.some((item) => item.key === 'assignedStaff'));
+
+  // Not explicitly chosen → still blocked.
+  assert.equal(computeCaspioPushReadiness(base).hardPushGateBlocked, true);
+  // Wrong Kaiser status → still blocked.
+  const wrongKaiser = computeCaspioPushReadiness({
+    ...base,
+    kaiserStaffUnassigned: true,
+    kaiserStatus: 'T2038 Received, doc collection',
+  });
+  assert.equal(wrongKaiser.hardPushGateBlocked, true);
+  // Authorized → still blocked.
+  const authorized = computeCaspioPushReadiness({
+    ...base,
+    kaiserStaffUnassigned: true,
+    caspioCalAIMStatus: 'Authorized',
+  });
+  assert.equal(authorized.hardPushGateBlocked, true);
+  // Health Net never gets the waiver.
+  assert.equal(
+    computeCaspioPushReadiness({ ...base, kaiserStaffUnassigned: true, healthPlan: 'Health Net' }).hardPushGateBlocked,
+    true
+  );
+}
+
 // Admin-created drafts are skeleton pushes: no family contact or CS Summary required.
 {
   const keys = missingKeys({

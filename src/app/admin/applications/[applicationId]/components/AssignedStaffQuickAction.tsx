@@ -19,6 +19,7 @@ import {
 import { format } from 'date-fns';
 import { Label } from '@/components/ui/label';
 import { StaffAssignmentDropdown } from './StaffAssignmentDropdown';
+import { isKaiserStaffUnassignedFlag } from '@/lib/kaiser-staff-unassigned';
 import { type MemberActionLogEntry } from '@/lib/member-action-log';
 import {
   isNeedFirstContactKaiserStatus,
@@ -56,7 +57,11 @@ export function AssignedStaffQuickAction({
         <Button variant="outline" className="qa-trigger">
           <User className="h-4 w-4" />
           <span className="qa-label min-w-0 truncate">
-            {assignedStaffName ? `2. Assigned: ${assignedStaffName}` : '2. Assign staff'}
+            {assignedStaffName
+              ? `2. Assigned: ${assignedStaffName}`
+              : isKaiserStaffUnassignedFlag((application as any)?.kaiserStaffUnassigned)
+                ? '2. Staff: Unassigned (until authorization)'
+                : '2. Assign staff'}
           </span>
           <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
             <Badge variant={assignedStaffName ? 'default' : 'outline'} className="text-[10px]">
@@ -77,7 +82,10 @@ export function AssignedStaffQuickAction({
             Assign or reassign primary staff. The dropdown lists all users marked{' '}
             <span className="font-medium">Kaiser staff</span> (or Health Net staff for HN pathways) in
             Staff Access &amp; Settings — pick another name to reassign, or re-notify the current
-            assignee.
+            assignee. For Kaiser members still waiting on authorization, choose{' '}
+            <span className="font-medium">Unassigned</span> so you can push CalAIM Status Pending +
+            Kaiser Status &quot;T2038 Requested&quot; to Caspio, then assign staff once the
+            authorization is received.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
@@ -158,7 +166,11 @@ export function AssignedStaffQuickAction({
                     assignedStaffName: staffName,
                     assignedDate: meta?.assignedDate || new Date().toISOString(),
                     memberActionLog: existingLog,
+                    kaiserStaffUnassigned: Boolean(meta?.unassigned),
                   };
+                  if (meta?.unassigned) {
+                    next.assignedStaffEmail = null;
+                  }
                   if (meta?.staffAssignmentNotifiedAt) {
                     next.staffAssignmentNotifiedAt = meta.staffAssignmentNotifiedAt;
                   }

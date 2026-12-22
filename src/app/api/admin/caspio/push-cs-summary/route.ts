@@ -17,6 +17,7 @@ import {
   stripOriginalIlsImportNotes,
 } from '@/lib/ils-admin-notes';
 import { isValidKaiserMrnForCaspioPush, KAISER_MRN_CASPIO_PUSH_HELP } from '@/lib/kaiser-region';
+import { canPushWithoutAssignedStaff } from '@/lib/kaiser-staff-unassigned';
 
 import {
   buildCaspioPayloadDebugSummary,
@@ -861,12 +862,24 @@ export async function POST(request: NextRequest) {
       );
     }
     // Eligibility is completed by assigned staff on the portal after assignment — not required to push.
-    if (!assignedStaffName && !assignedStaffId) {
+    // Exception: Kaiser members can be pushed as "Unassigned" while CalAIM_Status = Pending and
+    // Kaiser_Status = T2038 Requested (authorization not received yet). Staff are assigned later.
+    const unassignedStaffPushAllowed =
+      isKaiserApplication &&
+      canPushWithoutAssignedStaff({
+        unassignedChosen:
+          (rawApplicationData as Record<string, any> | null)?.kaiserStaffUnassigned ??
+          (applicationData as Record<string, any>)?.kaiserStaffUnassigned,
+        kaiserStatus: requestedKaiserStatus,
+        calaimStatus: requestedCalAIMStatus,
+      });
+    if (!assignedStaffName && !assignedStaffId && !unassignedStaffPushAllowed) {
       return NextResponse.json(
         {
           success: false,
           code: 'missing-assigned-staff',
-          message: 'Assign staff before pushing this application to Caspio.',
+          message:
+            'Assign staff before pushing this application to Caspio. (Choosing "Unassigned" is only allowed with CalAIM Status Pending and Kaiser Status "T2038 Requested".)',
         },
         { status: 400 }
       );
