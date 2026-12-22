@@ -198,6 +198,9 @@ const QUESTION_BY_ID: Record<string, Question> = SOURCE.reduce<Record<string, Qu
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/** Answer key (stored with the draft) for the date the SW actually visited the member (YYYY-MM-DD). */
+const ACTUAL_VISIT_DATE_KEY = 'sw_actual_visit_date';
+
 const todayLocalKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1544,6 +1547,15 @@ export default function SwKaiserAlftPage() {
       });
       return;
     }
+    const actualVisitDate = String(answers[ACTUAL_VISIT_DATE_KEY] || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(actualVisitDate)) {
+      toast({
+        title: 'Actual visit date required',
+        description: 'Enter the date you actually visited the member (next to your signature) before submitting.',
+        variant: 'destructive',
+      });
+      return;
+    }
     const signerName = swSignature.trim() || swName;
     if (!signerName) {
       toast({
@@ -1674,6 +1686,7 @@ export default function SwKaiserAlftPage() {
           prefillSourceLabel: selectedMember.prefillSourceLabel || '',
           prefillPurpose: purposeAtSubmit || selectedMember.prefillPurpose || '',
           expectedVisitDate: expectedVisitDate || '',
+          actualVisitDate,
         },
         // Internal only — never printed on the official ISP/ALFT PDF.
         swTierRecommendation: buildInternalTierRecommendation({
@@ -1797,6 +1810,8 @@ export default function SwKaiserAlftPage() {
   const mswElectronicTs = asText(answers.p14_sw_signed_at);
   const rnElectronicTs = asText(answers.p14_rn_signed_at);
 
+  const actualVisitDateIso = String(answers[ACTUAL_VISIT_DATE_KEY] || '').trim();
+
   const mswSubmitFieldGaps = useMemo(() => {
     const gaps: string[] = [];
     const missingRequired = getMissingAlftRequiredFields(
@@ -1808,6 +1823,9 @@ export default function SwKaiserAlftPage() {
     }
     if (!String(expectedVisitDate || '').trim()) {
       gaps.push('Expected visit date');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(answers[ACTUAL_VISIT_DATE_KEY] || '').trim())) {
+      gaps.push('Actual visit date (next to your signature)');
     }
     if (!hasExtensiveCommentary(answers)) {
       gaps.push('Last-page MSW & RN Commentary (extensive, care-need relevant)');
@@ -2713,6 +2731,7 @@ export default function SwKaiserAlftPage() {
               tier={swRecommendedTier}
               commentary={commentaryForTierMatch}
               titlePrefix="Social worker estimated tier — official description"
+              showPlacementNotes={false}
             />
           ) : (
             <div className="mt-2 text-[11px] text-amber-800">Required before Sign &amp; Submit to Admin</div>
@@ -2721,19 +2740,24 @@ export default function SwKaiserAlftPage() {
         <div className={`grid grid-cols-1 gap-3 ${ispLayoutMode === 'mobile' ? '' : 'md:grid-cols-2'}`}>
           <div className="space-y-1">
             <label className="text-xs font-medium text-zinc-700">
-              Expected visit date <span className="font-semibold text-red-600" title="Required">*</span>
+              Actual visit date <span className="font-semibold text-red-600" title="Required">*</span>
             </label>
             <input
               type="date"
-              value={expectedVisitDate}
-              onChange={(e) => setExpectedVisitDate(e.target.value)}
+              value={actualVisitDateIso}
+              onChange={(e) => {
+                setConfirmEdits(false);
+                setAnswers((prev) => ({ ...prev, [ACTUAL_VISIT_DATE_KEY]: e.target.value }));
+              }}
+              max={todayLocalKey()}
               required
               aria-required
               className={`w-full rounded border bg-white px-2 ${
-                expectedVisitDate ? 'border-zinc-300' : 'border-red-400 ring-1 ring-red-200'
+                actualVisitDateIso ? 'border-zinc-300' : 'border-red-400 ring-1 ring-red-200'
               } ${ispLayoutMode === 'mobile' ? 'h-11 text-base' : 'h-9 text-sm'}`}
-              title="Expected visit date (shown on ISP Tracker; used for RN Visit Assigner reminders)"
+              title="The date you actually visited the member (used for your invoice)"
             />
+            <div className="text-[11px] text-zinc-500">The date you actually visited the member. Used for your invoice.</div>
           </div>
           <div className="space-y-1">
             <label className="text-xs font-medium text-zinc-700">Printed name (auto-filled)</label>

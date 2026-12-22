@@ -51,6 +51,8 @@ type SubmitBody = {
     mediCalNumber?: string;
     kaiserMrn?: string;
     expectedVisitDate?: string;
+    /** Date the social worker actually visited the member (YYYY-MM-DD). Required on digital submit. */
+    actualVisitDate?: string;
     prefillSourceMode?: 'cs_summary_app' | 'caspio_selected_fields' | string;
     prefillSourceLabel?: string;
     prefillPurpose?: 'initial' | 'change_condition' | 'review' | string;
@@ -272,6 +274,16 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error: 'Expected visit date is required before submitting to admin review.',
+        },
+        { status: 400 }
+      );
+    }
+    const actualVisitDateIso = mmDdYyyyToIsoDate(clean(body?.member?.actualVisitDate, 40));
+    if (isDigitalForm && !actualVisitDateIso) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Actual visit date (the date you visited the member) is required before submitting to admin review.',
         },
         { status: 400 }
       );
@@ -562,6 +574,7 @@ export async function POST(request: NextRequest) {
       kaiserMrn: kaiserMrn || null,
       alftUploadDate: uploadDate || null,
       alftExpectedVisitDate: expectedVisitDate || null,
+      alftActualVisitDate: actualVisitDateIso || null,
       // Foundation for collaborative ALFT editing by SW, staff, RN, and admins.
       alftCollaboration: {
         allowAllPartiesEdit: true,
@@ -732,6 +745,7 @@ export async function POST(request: NextRequest) {
         {
           expectedVisitDate: expectedVisitDate || null,
           alftExpectedVisitDate: expectedVisitDate || null,
+          actualVisitDate: actualVisitDateIso || null,
           status: 'submitted',
           workflowStatus: 'awaiting_manager_review_pre_rn',
           workflowStage: 'submitted_by_sw_waiting_manager_review',
@@ -816,6 +830,7 @@ export async function POST(request: NextRequest) {
         }
         if (isActiveSw) {
           const visitDate =
+            actualVisitDateIso ||
             mmDdYyyyToIsoDate(sanitizedExactPacketAnswers.p1_assessment_date) ||
             mmDdYyyyToIsoDate(uploadDate);
           if (visitDate) {

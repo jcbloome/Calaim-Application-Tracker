@@ -1071,7 +1071,10 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
           <strong>$20 for gas per day</strong> (gas is paid once per day, even if you complete more than one ISP that day).
           You can track the progress of your invoices anytime through the
           <a href="${invoicesUrl}" style="color: #1d4ed8; font-weight: 600;">My Invoices</a> link at the top of the
-          Social Worker Portal.
+          Social Worker Portal. You can submit your invoice as soon as you complete the ISP; you do not need to wait for
+          admin review. The invoice only becomes payable after Connections admin approves your ISP (if it is returned
+          for revisions, the invoice stays on hold until you resubmit and it is approved).
+          <strong>All invoices paid within a month are paid at the beginning of the next month.</strong>
         </p>
 
         <p style="margin: 0 0 8px;">
@@ -1729,7 +1732,8 @@ export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprov
             Claims are no longer submitted through Caspio. If you have not already, please
             <strong>submit your invoice for this visit in the Social Worker Portal</strong>
             ($45/hour for a two-hour visit, plus $20 for gas per day). You can track the progress of your invoices
-            anytime under <strong>My Invoices</strong>.
+            anytime under <strong>My Invoices</strong>. Your ISP is approved, so your invoice is now payable. All
+            invoices paid within a month are paid at the beginning of the next month.
           </p>
           <p style="margin: 0 0 14px;">
             <a href="${invoicesUrl}" style="background: #059669; color: #fff; text-decoration: none; padding: 10px 14px; border-radius: 8px; display: inline-block; font-weight: 600;">

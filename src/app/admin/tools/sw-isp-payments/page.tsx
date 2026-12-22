@@ -29,11 +29,16 @@ import {
 
 type StatusFilter = 'all' | 'unpaid' | 'paid';
 
+/** Invoice row + whether admin has approved the social worker's ISP (required before it can be paid). */
+type PaymentRow = SwIspInvoiceRecord & { ispApproved?: boolean; ispWorkflowStatus?: string };
+
+const isOnHold = (r: PaymentRow) => r.status !== 'paid' && r.ispApproved !== true;
+
 export default function SwIspPaymentsPage() {
   const auth = useAuth();
   const { toast } = useToast();
   const { isSuperAdmin, isLoading: isAdminLoading } = useAdmin();
-  const [rows, setRows] = useState<SwIspInvoiceRecord[]>([]);
+  const [rows, setRows] = useState<PaymentRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -99,16 +104,26 @@ export default function SwIspPaymentsPage() {
   }, [rows, search, swFilter, statusFilter, fromDate, toDate]);
 
   const totals = useMemo(() => {
-    const sum = (list: SwIspInvoiceRecord[]) => list.reduce((acc, r) => acc + r.totalCents, 0);
-    const unpaid = filtered.filter((r) => r.status !== 'paid');
+    const sum = (list: PaymentRow[]) => list.reduce((acc, r) => acc + r.totalCents, 0);
+    const unpaid = filtered.filter((r) => r.status !== 'paid' && !isOnHold(r));
+    const onHold = filtered.filter(isOnHold);
     const paid = filtered.filter((r) => r.status === 'paid');
-    return { unpaid: sum(unpaid), unpaidCount: unpaid.length, paid: sum(paid), paidCount: paid.length };
+    return {
+      unpaid: sum(unpaid),
+      unpaidCount: unpaid.length,
+      onHold: sum(onHold),
+      onHoldCount: onHold.length,
+      paid: sum(paid),
+      paidCount: paid.length,
+    };
   }, [filtered]);
 
-  const selectedRows = useMemo(() => filtered.filter((r) => selected.has(r.id)), [filtered, selected]);
+  // On-hold invoices (ISP not yet approved by admin) can't be selected or paid.
+  const selectableRows = useMemo(() => filtered.filter((r) => !isOnHold(r)), [filtered]);
+  const selectedRows = useMemo(() => filtered.filter((r) => selected.has(r.id) && !isOnHold(r)), [filtered, selected]);
   const selectedUnpaid = selectedRows.filter((r) => r.status !== 'paid');
   const selectedPaid = selectedRows.filter((r) => r.status === 'paid');
-  const allVisibleSelected = filtered.length > 0 && filtered.every((r) => selected.has(r.id));
+  const allVisibleSelected = selectableRows.length > 0 && selectableRows.every((r) => selected.has(r.id));
 
   const toggleRow = (id: string, on: boolean) =>
     setSelected((prev) => {
@@ -161,6 +176,7 @@ export default function SwIspPaymentsPage() {
       'Gas',
       'Total',
       'Invoice submitted',
+      'ISP approved by admin',
       'Status',
       'Paid date',
       'Paid by',
@@ -183,6 +199,7 @@ export default function SwIspPaymentsPage() {
           (r.gasFeeCents / 100).toFixed(2),
           (r.totalCents / 100).toFixed(2),
           r.submittedAtIso,
+          r.status === 'paid' || r.ispApproved ? 'Yes' : 'No (on hold)',
           r.status,
           r.paidDate,
           r.paidByName || r.paidByEmail,
@@ -225,7 +242,9 @@ export default function SwIspPaymentsPage() {
                 <Badge variant="outline">Super admin</Badge>
               </div>
               <CardDescription className="mt-1.5">
-                Members visited, visit dates, and invoice amounts. Mark when each social worker has been paid.
+                Members visited, visit dates, and invoice amounts. Social workers can invoice as soon as they submit the
+                ISP, but an invoice is only payable after admin approves the ISP (invoices for ISPs that are returned for
+                revisions stay on hold). Invoices for visits in a month are paid at the beginning of the next month.
               </CardDescription>
             </div>
             <div className="flex gap-2">
@@ -241,10 +260,16 @@ export default function SwIspPaymentsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-md border bg-amber-50/50 p-3">
-              <div className="text-xs text-muted-foreground">Unpaid ({totals.unpaidCount})</div>
+              <div className="text-xs text-muted-foreground">Ready to pay ({totals.unpaidCount})</div>
               <div className="text-2xl font-bold text-amber-800">{formatCents(totals.unpaid)}</div>
+              <div className="text-[11px] text-muted-foreground">ISP approved by admin — pay at the start of next month</div>
+            </div>
+            <div className="rounded-md border bg-red-50/50 p-3">
+              <div className="text-xs text-muted-foreground">On hold ({totals.onHoldCount})</div>
+              <div className="text-2xl font-bold text-red-800">{formatCents(totals.onHold)}</div>
+              <div className="text-[11px] text-muted-foreground">ISP not approved yet or returned for revisions</div>
             </div>
             <div className="rounded-md border bg-green-50/50 p-3">
               <div className="text-xs text-muted-foreground">Paid ({totals.paidCount})</div>
@@ -345,7 +370,7 @@ export default function SwIspPaymentsPage() {
                       <Checkbox
                         checked={allVisibleSelected}
                         onCheckedChange={(v) =>
-                          setSelected(v === true ? new Set(filtered.map((r) => r.id)) : new Set())
+                          setSelected(v === true ? new Set(selectableRows.map((r) => r.id)) : new Set())
                         }
                         aria-label="Select all visible invoices"
                       />
@@ -367,6 +392,7 @@ export default function SwIspPaymentsPage() {
                       <TableCell>
                         <Checkbox
                           checked={selected.has(r.id)}
+                          disabled={isOnHold(r)}
                           onCheckedChange={(v) => toggleRow(r.id, v === true)}
                           aria-label={`Select invoice for ${r.memberName}`}
                         />
@@ -408,9 +434,18 @@ export default function SwIspPaymentsPage() {
                               {[r.paidByName || r.paidByEmail, r.paymentReference].filter(Boolean).join(' · ')}
                             </div>
                           </div>
+                        ) : isOnHold(r) ? (
+                          <div className="space-y-0.5">
+                            <Badge variant="outline" className="border-red-200 bg-red-50 text-red-900">
+                              On hold — ISP not approved
+                            </Badge>
+                            <div className="text-[11px] text-muted-foreground">
+                              Payable after admin approves the social worker&apos;s ISP
+                            </div>
+                          </div>
                         ) : (
                           <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-900">
-                            Unpaid
+                            Ready to pay
                           </Badge>
                         )}
                       </TableCell>
@@ -425,7 +460,13 @@ export default function SwIspPaymentsPage() {
                             Undo
                           </Button>
                         ) : (
-                          <Button size="sm" variant="outline" disabled={saving} onClick={() => void apply([r.id], 'mark_paid')}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={saving || isOnHold(r)}
+                            title={isOnHold(r) ? 'The ISP must be approved by admin before this invoice can be paid' : undefined}
+                            onClick={() => void apply([r.id], 'mark_paid')}
+                          >
                             Mark paid
                           </Button>
                         )}

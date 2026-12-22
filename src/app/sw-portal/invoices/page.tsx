@@ -49,7 +49,8 @@ export default function SwInvoicesPage() {
           <p className="text-sm text-muted-foreground">
             Invoices for your ISP visits. {data ? formatCents(data.rates.visitFeeCents) : '$90.00'} per{' '}
             {data?.rates.visitHours ?? 2}-hour visit, plus {data ? formatCents(data.rates.gasFeeCents) : '$20.00'} gas
-            once per day.
+            once per day. Invoices become payable after admin approves your ISP, and invoices are paid at the beginning
+            of the following month.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void reload()} disabled={loading}>
@@ -75,7 +76,7 @@ export default function SwInvoicesPage() {
             </Card>
             <Card>
               <CardHeader className="pb-1">
-                <CardDescription>Awaiting payment</CardDescription>
+                <CardDescription>Not paid yet</CardDescription>
                 <CardTitle className="text-2xl text-amber-700">{formatCents(totals.outstanding)}</CardTitle>
               </CardHeader>
             </Card>
@@ -196,9 +197,15 @@ export default function SwInvoicesPage() {
                                 Paid{inv.paidDate ? ` ${formatVisitDate(inv.paidDate)}` : ''}
                               </Badge>
                             ) : (
-                              <Badge className="border-amber-200 bg-amber-100 text-amber-900" variant="outline">
-                                Awaiting payment
-                              </Badge>
+                              inv.ispApproved ? (
+                                <Badge className="border-amber-200 bg-amber-100 text-amber-900" variant="outline">
+                                  Approved — paid at start of next month
+                                </Badge>
+                              ) : (
+                                <Badge className="border-slate-300 bg-slate-100 text-slate-800" variant="outline">
+                                  Waiting for ISP approval
+                                </Badge>
+                              )
                             )}
                           </TableCell>
                         </TableRow>

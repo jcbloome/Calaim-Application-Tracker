@@ -61,7 +61,10 @@ export default function SWInstructionsPage() {
               </Link>{' '}
               for the wording to use for each tier.
             </li>
-            <li>Type your e-signature and submit.</li>
+            <li>
+              At the end, enter the <strong>actual visit date</strong> (the day you visited the member), type your
+              e-signature, and submit.
+            </li>
             <li>Staff will review — they may send it back with comments, or approve and send to RN.</li>
             <li>
               After submitting, invoice the visit on the confirmation screen ($45/hour for a two-hour visit, plus $20
@@ -91,6 +94,17 @@ export default function SWInstructionsPage() {
             for you.
           </p>
           <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <strong>Submit your invoice as soon as you complete the ISP.</strong> You do not need to wait for admin
+              review.
+            </li>
+            <li>
+              The invoice is only <strong>payable after Connections admin approves your ISP</strong>. If admin returns
+              the ISP for revisions, the invoice stays on hold until you resubmit and it is approved.
+            </li>
+            <li>
+              <strong>All invoices paid within a month are paid at the beginning of the next month.</strong>
+            </li>
             <li>
               <strong>$45/hour</strong> for a two-hour visit ($90), plus <strong>$20 gas</strong> once per day, even if you
               complete more than one ISP that day.

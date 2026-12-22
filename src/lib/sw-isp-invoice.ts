@@ -26,6 +26,10 @@ export function normalizeSwIspExtraHours(value: unknown): SwIspExtraHours {
   return n === 1 || n === 2 ? n : 0;
 }
 
+/** When invoices are submitted, when they become payable, and when they are paid. */
+export const SW_ISP_INVOICE_TIMING_TEXT =
+  'You can submit your invoice as soon as you complete the ISP, without waiting for admin review. An invoice only becomes payable after Connections admin approves your ISP. If admin returns the ISP for revisions, the invoice stays on hold until you resubmit and it is approved. All invoices paid within a month are paid at the beginning of the next month.';
+
 /** Plain-text invoice instructions for the social worker ISP invite email. */
 export function swIspInvoiceInviteText(invoicesUrl: string): string {
   const hourly = SW_ISP_VISIT_FEE_CENTS / SW_ISP_VISIT_HOURS / 100;
@@ -33,6 +37,7 @@ export function swIspInvoiceInviteText(invoicesUrl: string): string {
     `After you complete the assessment and submit it in the portal, you will submit an invoice to Connections for the member visit: ` +
     `$${hourly}/hour for a ${SW_ISP_VISIT_HOURS}-hour visit ($${SW_ISP_VISIT_FEE_CENTS / 100}), plus $${SW_ISP_GAS_FEE_CENTS / 100} for gas per day ` +
     `(gas is paid once per day, even if you complete more than one ISP that day). ` +
+    `${SW_ISP_INVOICE_TIMING_TEXT} ` +
     `If a super admin approved extra time for the visit, you can add 1 or 2 extra hours ($${SW_ISP_EXTRA_HOUR_FEE_CENTS / 100}/hour) when you submit the invoice. ` +
     `You can track the progress of your invoices anytime through the My Invoices link at the top of the Social Worker Portal: ${invoicesUrl}`
   );

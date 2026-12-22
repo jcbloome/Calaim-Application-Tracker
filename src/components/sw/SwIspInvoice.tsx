@@ -35,7 +35,8 @@ export type SwIspInvoiceRates = {
 
 export type SwIspInvoicesPayload = {
   rates: SwIspInvoiceRates;
-  invoices: SwIspInvoiceRecord[];
+  /** ispApproved: admin has approved the ISP, so the invoice is payable (otherwise on hold). */
+  invoices: Array<SwIspInvoiceRecord & { ispApproved?: boolean }>;
   pendingVisits: SwIspPendingVisit[];
 };
 
@@ -313,6 +314,7 @@ export function SwIspInvoiceCard({ visitId }: { visitId: string | null }) {
         <CardDescription>
           {formatCents(SW_ISP_VISIT_FEE_CENTS)} per {SW_ISP_VISIT_HOURS}-hour visit, plus{' '}
           {formatCents(SW_ISP_GAS_FEE_CENTS)} gas per day. Extra time is only added when a super admin approved it.
+          Invoice now — it becomes payable once admin approves your ISP, and is paid at the beginning of next month.
         </CardDescription>
       </CardHeader>
       <CardContent>

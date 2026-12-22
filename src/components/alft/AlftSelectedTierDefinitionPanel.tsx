@@ -37,12 +37,15 @@ export function AlftSelectedTierDefinitionPanel({
   commentary,
   className = '',
   titlePrefix = 'Selected tier definition',
+  showPlacementNotes = true,
 }: {
   tier: string;
   /** Optional MSW/RN commentary — used to show which definition indicators appear in the notes. */
   commentary?: string;
   className?: string;
   titlePrefix?: string;
+  /** Show the "Placement / review notes" block (hidden on the social worker form). */
+  showPlacementNotes?: boolean;
 }) {
   const def = useMemo(() => getAlftTierDefinition(tier), [tier]);
   const commentaryText = String(commentary || '');
@@ -118,12 +121,14 @@ export function AlftSelectedTierDefinitionPanel({
           </ul>
         </div>
 
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-amber-900">
-            Placement / review notes
+        {showPlacementNotes ? (
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+              Placement / review notes
+            </div>
+            <p className="mt-1 whitespace-pre-wrap leading-relaxed text-amber-950/95">{def.placementReviewNotes}</p>
           </div>
-          <p className="mt-1 whitespace-pre-wrap leading-relaxed text-amber-950/95">{def.placementReviewNotes}</p>
-        </div>
+        ) : null}
       </div>
     </div>
   );

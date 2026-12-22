@@ -103,6 +103,16 @@ export default function SwAlftInstructionsPage() {
             <strong>invoice for that member visit</strong> to Connections ($45/hour for a two-hour visit, plus $20 gas once
             per day). If you skip it, you can invoice the visit later from <strong>My Invoices</strong>.
           </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>You can invoice as soon as you complete the ISP; no need to wait for admin review.</li>
+            <li>
+              The invoice is only payable after Connections admin approves your ISP. If admin returns the ISP for
+              revisions, it stays on hold until you resubmit and it is approved.
+            </li>
+            <li>
+              <strong>All invoices paid within a month are paid at the beginning of the next month.</strong>
+            </li>
+          </ul>
           <Button asChild size="sm" variant="outline">
             <Link href="/sw-portal/invoices">Go to My Invoices</Link>
           </Button>

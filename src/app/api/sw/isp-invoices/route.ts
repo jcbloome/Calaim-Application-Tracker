@@ -13,6 +13,7 @@ import {
   mapVisitDoc,
   normalizeSwIspExtraHours,
 } from '@/lib/sw-isp-invoice';
+import { loadIspApprovalByVisitId } from '@/lib/sw-isp-invoice-approval';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,8 +43,17 @@ export async function GET(req: NextRequest) {
       adminDb.collection(SW_ISP_VISITS_COLLECTION).where('swUid', '==', uid).limit(1000).get(),
     ]);
 
-    const invoices = invoiceSnap.docs
-      .map((d: any) => mapInvoiceDoc(d.id, d.data() || {}))
+    const invoiceDocs = invoiceSnap.docs.map((d: any) => mapInvoiceDoc(d.id, d.data() || {}));
+    // An invoice is only payable once admin has approved the ISP (it stays on hold if the ISP is returned).
+    const approval = await loadIspApprovalByVisitId(
+      adminDb,
+      invoiceDocs.filter((i: any) => i.status !== 'paid').map((i: any) => i.visitId || i.id)
+    );
+    const invoices = invoiceDocs
+      .map((i: any) => ({
+        ...i,
+        ispApproved: i.status === 'paid' ? true : Boolean(approval.get(i.visitId || i.id)?.approved),
+      }))
       .sort((a: any, b: any) => (b.visitDate || '').localeCompare(a.visitDate || '') || b.submittedAtIso.localeCompare(a.submittedAtIso));
     const invoicedVisitIds = new Set(invoices.map((i: any) => i.visitId));
 

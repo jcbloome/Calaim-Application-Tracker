@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { SW_ISP_INVOICES_COLLECTION, mapInvoiceDoc, mmDdYyyyToIsoDate } from '@/lib/sw-isp-invoice';
+import { loadIspApprovalByVisitId } from '@/lib/sw-isp-invoice-approval';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,17 @@ export async function GET(req: NextRequest) {
       .orderBy('visitDate', 'desc')
       .limit(3000)
       .get();
-    const invoices = snap.docs.map((d: any) => mapInvoiceDoc(d.id, d.data() || {}));
+    const base = snap.docs.map((d: any) => mapInvoiceDoc(d.id, d.data() || {}));
+    // Invoices are only payable once admin has approved the social worker's ISP.
+    const approval = await loadIspApprovalByVisitId(
+      authz.adminDb,
+      base.filter((i: any) => i.status !== 'paid').map((i: any) => i.visitId || i.id)
+    );
+    const invoices = base.map((i: any) => {
+      if (i.status === 'paid') return { ...i, ispApproved: true, ispWorkflowStatus: '' };
+      const info = approval.get(i.visitId || i.id);
+      return { ...i, ispApproved: Boolean(info?.approved), ispWorkflowStatus: info?.workflowStatus || '' };
+    });
     return NextResponse.json({ success: true, invoices, fetchedAt: new Date().toISOString() });
   } catch (error: any) {
     console.error('[api/admin/sw-isp-payments GET]', error);
@@ -70,6 +81,29 @@ export async function POST(req: NextRequest) {
     const FieldValue = adminModule.default.firestore.FieldValue;
     const refs = invoiceIds.map((id) => authz.adminDb.collection(SW_ISP_INVOICES_COLLECTION).doc(id));
     const snaps = await authz.adminDb.getAll(...refs);
+
+    // Only invoices whose ISP has been approved by admin can be paid.
+    const notApproved = new Set<string>();
+    if (action === 'mark_paid') {
+      const approval = await loadIspApprovalByVisitId(
+        authz.adminDb,
+        snaps.filter((s: any) => s.exists).map((s: any) => String(s.data()?.visitId || s.id))
+      );
+      snaps.forEach((s: any) => {
+        if (!s.exists) return;
+        if (!approval.get(String(s.data()?.visitId || s.id))?.approved) notApproved.add(s.id);
+      });
+      if (notApproved.size > 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `${notApproved.size} selected invoice${notApproved.size === 1 ? ' is' : 's are'} on hold: the ISP has not been approved by admin yet (or was returned for revisions). Deselect them and try again.`,
+            notApprovedIds: Array.from(notApproved),
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     const batch = authz.adminDb.batch();
     let updated = 0;
