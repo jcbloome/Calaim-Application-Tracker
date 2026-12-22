@@ -286,6 +286,18 @@ export async function POST(req: NextRequest) {
       patch.expectedVisitDateUpdatedByUid = access.uid;
       patch.expectedVisitDateUpdatedByName = access.email || null;
     }
+    // The SW cleared the date: remove the top-level value too, otherwise the old date comes back on reload.
+    if (
+      !nextExpectedVisitDate &&
+      typeof body?.expectedVisitDate === 'string' &&
+      priorExpectedVisitDate
+    ) {
+      patch.expectedVisitDate = admin.firestore.FieldValue.delete();
+      patch.alftExpectedVisitDate = admin.firestore.FieldValue.delete();
+      patch.expectedVisitDateUpdatedAt = admin.firestore.FieldValue.serverTimestamp();
+      patch.expectedVisitDateUpdatedByUid = access.uid;
+      patch.expectedVisitDateUpdatedByName = access.email || null;
+    }
     if (visitDateChanged) {
       patch.ispWorkflowActivityLog = admin.firestore.FieldValue.arrayUnion({
         event: 'expected_visit_date_set',
