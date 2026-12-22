@@ -63,6 +63,7 @@ import {
   applyAlftDiabetesFollowupGate,
   getMissingAlftRequiredFields,
   isAlftCognitiveFollowupLocked,
+  isAlftConditionallyRequiredField,
   isAlftQuestionVisible,
 } from '@/lib/alft-form-rules';
 import {
@@ -575,7 +576,8 @@ const asText = (v: AnswerValue | undefined) => (Array.isArray(v) ? v.join(', ') 
 const optionLabel = (q: Question, value: string) => q.options?.find((o) => o.value === value)?.label || value;
 const isLongText = (q: Question) => q.type === 'textarea' || q.label.toLowerCase().includes('notes') || q.label.toLowerCase().includes('summary');
 const ALWAYS_REQUIRED_SET = new Set<string>(ALFT_ALWAYS_REQUIRED_FIELD_IDS);
-const isQuestionRequired = (q: Question) => Boolean(q.required) || ALWAYS_REQUIRED_SET.has(q.id);
+const isQuestionRequired = (q: Question, answers?: Record<string, unknown> | null) =>
+  Boolean(q.required) || ALWAYS_REQUIRED_SET.has(q.id) || isAlftConditionallyRequiredField(q.id, answers);
 const isLargeCommentary = (q: Question) => q.id === 'p13_commentary_section';
 const isOptionQ = (q: Question) => q.type === 'radio' || q.type === 'select' || q.type === 'checkboxGroup';
 
@@ -2352,7 +2354,7 @@ export default function SwKaiserAlftPage() {
                     <div className={`question-block rounded-sm border border-zinc-300 px-2.5 py-3 ${isLongText(q) ? 'md:col-span-2 alft-col-span-2' : ''} ${isIspAlftLockedField(q.id) || isAlftCognitiveFollowupLocked(q.id, answers) ? 'border-zinc-200 bg-zinc-50' : ''}`}>
                       <div className="font-semibold leading-snug">
                         {formatLabel(q.label)}
-                        {isQuestionRequired(q) &&
+                        {isQuestionRequired(q, answers) &&
                         !isIspAlftLockedField(q.id) &&
                         !isAlftCognitiveFollowupLocked(q.id, answers) ? (
                           <span className="ml-1 font-semibold text-red-600" title="Required">
@@ -2423,8 +2425,8 @@ export default function SwKaiserAlftPage() {
                             )
                           }
                           placeholder={q.placeholder || undefined}
-                          required={Boolean(isQuestionRequired(q))}
-                          aria-required={Boolean(isQuestionRequired(q))}
+                          required={Boolean(isQuestionRequired(q, answers))}
+                          aria-required={Boolean(isQuestionRequired(q, answers))}
                           readOnly={q.id === 'p2_income_ssi'}
                           className={`mt-1 h-7 w-full rounded border px-2 text-[10px] ${
                             q.id === 'p2_income_ssi' ? 'cursor-not-allowed bg-zinc-100 text-zinc-700' : 'bg-white'
@@ -2432,7 +2434,7 @@ export default function SwKaiserAlftPage() {
                             q.id === 'p1_assessment_date' &&
                             !isRequiredMmDdYyyy(toMmDdYyyyOrRaw(String(answers[q.id] || '')))
                               ? 'border-amber-400'
-                              : isQuestionRequired(q) && !String(answers[q.id] || '').trim()
+                              : isQuestionRequired(q, answers) && !String(answers[q.id] || '').trim()
                                 ? 'border-amber-400'
                                 : 'border-zinc-300'
                           }`}
@@ -2474,7 +2476,9 @@ export default function SwKaiserAlftPage() {
                                 value={text}
                                 onChange={(e) => setSingleAnswer(q.id, e.target.value)}
                                 rows={estimatedRows}
-                                className={`mt-1 w-full rounded border border-zinc-300 bg-white px-2 py-1 text-[10px] print:hidden ${
+                                className={`mt-1 w-full rounded border ${
+                                  isQuestionRequired(q, answers) && !text.trim() ? 'border-amber-400' : 'border-zinc-300'
+                                } bg-white px-2 py-1 text-[10px] print:hidden ${
                                   isNotesOrSummary ? 'min-h-[120px] h-auto max-h-none overflow-visible' : ''
                                 }`}
                               />
@@ -2506,7 +2510,7 @@ export default function SwKaiserAlftPage() {
                       q.options?.length ? (
                         <div
                           className={`mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3 ${
-                            isQuestionRequired(q) &&
+                            isQuestionRequired(q, answers) &&
                             !(q.id === 'p1_purpose'
                               ? normalizeIspAssessmentPurpose(answers[q.id])
                               : canonicalizeAlftCodedAnswer(q.id, answers[q.id]) ||
@@ -2540,7 +2544,7 @@ export default function SwKaiserAlftPage() {
                       q.options?.length ? (
                         <div
                           className={`mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3 ${
-                            isQuestionRequired(q) &&
+                            isQuestionRequired(q, answers) &&
                             !(Array.isArray(answers[q.id]) && (answers[q.id] as string[]).length > 0)
                               ? 'rounded border border-amber-400 bg-amber-50/40 p-1.5'
                               : ''

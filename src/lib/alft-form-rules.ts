@@ -136,6 +136,58 @@ export function isAlftDiabetesConditionSelected(
   return values.some((v) => v === 'diabetes' || /(^|[^a-z])diabetes([^a-z]|$)/i.test(v));
 }
 
+const alftConditionValues = (answers: Record<string, unknown> | null | undefined): string[] => {
+  const raw = answers?.p7_conditions;
+  return Array.isArray(raw)
+    ? raw.map((v) => String(v ?? '').trim().toLowerCase())
+    : String(raw ?? '')
+        .split(/[,|;]/)
+        .map((v) => v.trim().toLowerCase())
+        .filter(Boolean);
+};
+
+/** Q28 Alzheimer's/Dementia checked → dementia severity is required. */
+export function isAlftDementiaConditionSelected(
+  answers: Record<string, unknown> | null | undefined
+): boolean {
+  return alftConditionValues(answers).some((v) => v === 'alzheimers_dementia');
+}
+
+/** Q28 Judgement/decision-making impairment checked → judgement severity is required. */
+export function isAlftJudgementConditionSelected(
+  answers: Record<string, unknown> | null | undefined
+): boolean {
+  return alftConditionValues(answers).some((v) => v === 'judgement_impairment');
+}
+
+/** Q24 fall risk answered Yes → explanation is required. */
+export function isAlftFallRiskYes(
+  answers: Record<string, unknown> | null | undefined
+): boolean {
+  return (
+    String(answers?.p4_fall_risk ?? '')
+      .trim()
+      .toLowerCase() === 'yes'
+  );
+}
+
+/** Fields that become required only because of another answer (Q24 / Q28 follow-ups). */
+export function isAlftConditionallyRequiredField(
+  fieldId: string,
+  answers?: Record<string, unknown> | null
+): boolean {
+  switch (String(fieldId || '').trim()) {
+    case 'p4_fall_risk_reason':
+      return isAlftFallRiskYes(answers);
+    case 'p7_dementia_severity':
+      return isAlftDementiaConditionSelected(answers);
+    case 'p7_judgement_severity':
+      return isAlftJudgementConditionSelected(answers);
+    default:
+      return false;
+  }
+}
+
 /** Visibility — hide Q29 self-admin unless Diabetes is checked on Q28. */
 export function isAlftQuestionVisible(
   fieldId: string,
@@ -427,6 +479,28 @@ export function getMissingAlftRequiredFields(
     missing.push({
       id: 'p8_diabetes_self_administer',
       label: labels.p8_diabetes_self_administer,
+    });
+  }
+
+  // Q24: fall risk Yes → explain why.
+  if (isAlftFallRiskYes(answers) && !String(answers?.p4_fall_risk_reason ?? '').trim()) {
+    missing.push({
+      id: 'p4_fall_risk_reason',
+      label: 'Q24 Member is a fall risk — please explain why',
+    });
+  }
+
+  // Q28: Alzheimer's/Dementia → dementia severity; Judgement impairment → judgement severity.
+  if (isAlftDementiaConditionSelected(answers) && !String(answers?.p7_dementia_severity ?? '').trim()) {
+    missing.push({
+      id: 'p7_dementia_severity',
+      label: "Q28 Dementia severity (required when Alzheimer's/Dementia is checked)",
+    });
+  }
+  if (isAlftJudgementConditionSelected(answers) && !String(answers?.p7_judgement_severity ?? '').trim()) {
+    missing.push({
+      id: 'p7_judgement_severity',
+      label: 'Q28 Judgement impairment severity (required when Judgement/decision-making impairment is checked)',
     });
   }
 
