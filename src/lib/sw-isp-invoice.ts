@@ -16,6 +16,16 @@ export const SW_ISP_VISIT_HOURS = 2;
 export const SW_ISP_VISIT_FEE_CENTS = 9000;
 export const SW_ISP_GAS_FEE_CENTS = 2000;
 
+/** Extra visit time (only when approved by a super admin), billed at the same hourly rate as the visit. */
+export const SW_ISP_EXTRA_HOUR_FEE_CENTS = SW_ISP_VISIT_FEE_CENTS / SW_ISP_VISIT_HOURS;
+export const SW_ISP_EXTRA_HOUR_OPTIONS = [1, 2] as const;
+export type SwIspExtraHours = 0 | (typeof SW_ISP_EXTRA_HOUR_OPTIONS)[number];
+
+export function normalizeSwIspExtraHours(value: unknown): SwIspExtraHours {
+  const n = Number(value);
+  return n === 1 || n === 2 ? n : 0;
+}
+
 /** Plain-text invoice instructions for the social worker ISP invite email. */
 export function swIspInvoiceInviteText(invoicesUrl: string): string {
   const hourly = SW_ISP_VISIT_FEE_CENTS / SW_ISP_VISIT_HOURS / 100;
@@ -23,6 +33,7 @@ export function swIspInvoiceInviteText(invoicesUrl: string): string {
     `After you complete the assessment and submit it in the portal, you will submit an invoice to Connections for the member visit: ` +
     `$${hourly}/hour for a ${SW_ISP_VISIT_HOURS}-hour visit ($${SW_ISP_VISIT_FEE_CENTS / 100}), plus $${SW_ISP_GAS_FEE_CENTS / 100} for gas per day ` +
     `(gas is paid once per day, even if you complete more than one ISP that day). ` +
+    `If a super admin approved extra time for the visit, you can add 1 or 2 extra hours ($${SW_ISP_EXTRA_HOUR_FEE_CENTS / 100}/hour) when you submit the invoice. ` +
     `You can track the progress of your invoices anytime through the My Invoices link at the top of the Social Worker Portal: ${invoicesUrl}`
   );
 }
@@ -59,6 +70,11 @@ export type SwIspInvoiceRecord = {
   visitDate: string;
   visitHours: number;
   visitFeeCents: number;
+  /** Extra hours (0, 1 or 2) the social worker reported as approved by a super admin. */
+  extraHours: number;
+  extraFeeCents: number;
+  /** Name of the super admin who approved the extra time (as entered by the social worker). */
+  extraApprovedBy: string;
   gasFeeCents: number;
   totalCents: number;
   /** Set when gas was not billed because another invoice already claimed it that day. */
@@ -169,6 +185,8 @@ export function mapVisitDoc(id: string, data: Record<string, unknown>): SwIspVis
 export function mapInvoiceDoc(id: string, data: Record<string, unknown>): SwIspInvoiceRecord {
   const visitFeeCents = Number(data.visitFeeCents) || 0;
   const gasFeeCents = Number(data.gasFeeCents) || 0;
+  const extraHours = normalizeSwIspExtraHours(data.extraHours);
+  const extraFeeCents = extraHours > 0 ? Number(data.extraFeeCents) || extraHours * SW_ISP_EXTRA_HOUR_FEE_CENTS : 0;
   return {
     id,
     visitId: clean(data.visitId) || id,
@@ -182,8 +200,11 @@ export function mapInvoiceDoc(id: string, data: Record<string, unknown>): SwIspI
     visitDate: clean(data.visitDate),
     visitHours: Number(data.visitHours) || SW_ISP_VISIT_HOURS,
     visitFeeCents,
+    extraHours,
+    extraFeeCents,
+    extraApprovedBy: extraHours > 0 ? clean(data.extraApprovedBy) : '',
     gasFeeCents,
-    totalCents: Number(data.totalCents) || visitFeeCents + gasFeeCents,
+    totalCents: Number(data.totalCents) || visitFeeCents + extraFeeCents + gasFeeCents,
     gasNote: clean(data.gasNote),
     notes: clean(data.notes),
     status: clean(data.status) === 'paid' ? 'paid' : 'submitted',

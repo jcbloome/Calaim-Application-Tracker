@@ -222,6 +222,7 @@ const ALFT_MARITAL_STATUS_VALUES = new Set([
   'partnered',
   'separated',
   'widowed',
+  'unknown',
 ]);
 const ALFT_RACE_VALUES = new Set([
   'american_indian_alaska_native',

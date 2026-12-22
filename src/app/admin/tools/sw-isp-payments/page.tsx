@@ -155,6 +155,9 @@ export default function SwIspPaymentsPage() {
       'Social worker',
       'SW email',
       'Visit fee',
+      'Extra hours (super admin approved)',
+      'Extra hours fee',
+      'Extra hours approved by',
       'Gas',
       'Total',
       'Invoice submitted',
@@ -174,6 +177,9 @@ export default function SwIspPaymentsPage() {
           r.swName,
           r.swEmail,
           (r.visitFeeCents / 100).toFixed(2),
+          r.extraHours || 0,
+          ((r.extraFeeCents || 0) / 100).toFixed(2),
+          r.extraApprovedBy || '',
           (r.gasFeeCents / 100).toFixed(2),
           (r.totalCents / 100).toFixed(2),
           r.submittedAtIso,
@@ -376,7 +382,15 @@ export default function SwIspPaymentsPage() {
                         <div>{r.swName || '—'}</div>
                         {r.swEmail ? <div className="text-xs text-muted-foreground">{r.swEmail}</div> : null}
                       </TableCell>
-                      <TableCell className="text-right">{formatCents(r.visitFeeCents)}</TableCell>
+                      <TableCell className="text-right">
+                        {formatCents(r.visitFeeCents)}
+                        {r.extraHours > 0 ? (
+                          <div className="text-xs font-medium text-amber-700">
+                            + {formatCents(r.extraFeeCents)} ({r.extraHours} extra hr{r.extraHours === 1 ? '' : 's'},
+                            approved by {r.extraApprovedBy || 'super admin'} per SW)
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="text-right" title={r.gasNote || undefined}>
                         {formatCents(r.gasFeeCents)}
                       </TableCell>

@@ -8,9 +8,13 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  SW_ISP_EXTRA_HOUR_FEE_CENTS,
+  SW_ISP_EXTRA_HOUR_OPTIONS,
   SW_ISP_GAS_FEE_CENTS,
   SW_ISP_VISIT_FEE_CENTS,
   SW_ISP_VISIT_HOURS,
@@ -26,6 +30,7 @@ export type SwIspInvoiceRates = {
   visitHours: number;
   visitFeeCents: number;
   gasFeeCents: number;
+  extraHourFeeCents?: number;
 };
 
 export type SwIspInvoicesPayload = {
@@ -38,6 +43,7 @@ export const DEFAULT_SW_ISP_RATES: SwIspInvoiceRates = {
   visitHours: SW_ISP_VISIT_HOURS,
   visitFeeCents: SW_ISP_VISIT_FEE_CENTS,
   gasFeeCents: SW_ISP_GAS_FEE_CENTS,
+  extraHourFeeCents: SW_ISP_EXTRA_HOUR_FEE_CENTS,
 };
 
 export function useSwIspInvoices() {
@@ -93,9 +99,17 @@ export function SwIspInvoiceForm({
   const [attest, setAttest] = useState(false);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** '' = not answered yet, 'no' | 'yes' */
+  const [extraTimeAnswer, setExtraTimeAnswer] = useState<'' | 'yes' | 'no'>('');
+  const [extraHours, setExtraHours] = useState<0 | 1 | 2>(0);
+  const [extraApprovedBy, setExtraApprovedBy] = useState('');
 
+  const extraHourFeeCents = rates.extraHourFeeCents ?? SW_ISP_EXTRA_HOUR_FEE_CENTS;
+  const extraApproved = extraTimeAnswer === 'yes';
+  const extraCents = extraApproved ? extraHours * extraHourFeeCents : 0;
   const gasCents = visit.gasEligible ? rates.gasFeeCents : 0;
-  const totalCents = rates.visitFeeCents + gasCents;
+  const totalCents = rates.visitFeeCents + extraCents + gasCents;
+  const extraTimeReady = extraTimeAnswer === 'no' || (extraTimeAnswer === 'yes' && extraHours > 0 && extraApprovedBy.trim().length > 0);
 
   const submit = async () => {
     const user = auth?.currentUser;
@@ -109,7 +123,14 @@ export function SwIspInvoiceForm({
       const res = await fetch('/api/sw/isp-invoices', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ visitId: visit.id, attest, notes }),
+        body: JSON.stringify({
+          visitId: visit.id,
+          attest,
+          notes,
+          extraTimeApproved: extraApproved,
+          extraHours: extraApproved ? extraHours : 0,
+          extraApprovedBy: extraApproved ? extraApprovedBy.trim() : '',
+        }),
       });
       const body = await res.json().catch(() => ({} as any));
       if (!res.ok || !body?.success) throw new Error(body?.error || `Invoice failed (HTTP ${res.status})`);
@@ -145,6 +166,14 @@ export function SwIspInvoiceForm({
           <span>ISP visit ({rates.visitHours}-hour)</span>
           <span className="font-medium">{formatCents(rates.visitFeeCents)}</span>
         </div>
+        {extraApproved && extraHours > 0 ? (
+          <div className="mt-1 flex items-center justify-between">
+            <span>
+              Extra time approved by super admin ({extraHours} hour{extraHours === 1 ? '' : 's'})
+            </span>
+            <span className="font-medium">{formatCents(extraCents)}</span>
+          </div>
+        ) : null}
         <div className="mt-1 flex items-center justify-between">
           <span>Gas (once per day)</span>
           <span className="font-medium">{formatCents(gasCents)}</span>
@@ -164,6 +193,71 @@ export function SwIspInvoiceForm({
           <span>Total</span>
           <span>{formatCents(totalCents)}</span>
         </div>
+      </div>
+
+      <div className="space-y-2 rounded-md border p-3">
+        <div className="text-sm font-medium">
+          Was extra time approved by a super admin for this visit? <span className="text-red-600">*</span>
+        </div>
+        <RadioGroup
+          value={extraTimeAnswer}
+          onValueChange={(v) => {
+            const next = v === 'yes' ? 'yes' : 'no';
+            setExtraTimeAnswer(next);
+            if (next === 'no') setExtraHours(0);
+          }}
+          className="flex gap-6"
+        >
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="no" id={`invoice-extra-no-${visit.id}`} />
+            <Label htmlFor={`invoice-extra-no-${visit.id}`} className="font-normal">
+              No
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="yes" id={`invoice-extra-yes-${visit.id}`} />
+            <Label htmlFor={`invoice-extra-yes-${visit.id}`} className="font-normal">
+              Yes
+            </Label>
+          </div>
+        </RadioGroup>
+        {extraApproved ? (
+          <div className="space-y-1.5 pt-1">
+            <div className="text-sm">
+              How many extra hours were approved? ({formatCents(extraHourFeeCents)}/hour){' '}
+              <span className="text-red-600">*</span>
+            </div>
+            <RadioGroup
+              value={extraHours ? String(extraHours) : ''}
+              onValueChange={(v) => setExtraHours(v === '2' ? 2 : v === '1' ? 1 : 0)}
+              className="flex gap-6"
+            >
+              {SW_ISP_EXTRA_HOUR_OPTIONS.map((h) => (
+                <div key={h} className="flex items-center gap-2">
+                  <RadioGroupItem value={String(h)} id={`invoice-extra-hours-${h}-${visit.id}`} />
+                  <Label htmlFor={`invoice-extra-hours-${h}-${visit.id}`} className="font-normal">
+                    {h} extra hour{h === 1 ? '' : 's'} (+{formatCents(h * extraHourFeeCents)})
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+            <div className="space-y-1">
+              <Label htmlFor={`invoice-extra-by-${visit.id}`} className="text-sm font-normal">
+                Which super admin approved it? <span className="text-red-600">*</span>
+              </Label>
+              <Input
+                id={`invoice-extra-by-${visit.id}`}
+                value={extraApprovedBy}
+                onChange={(e) => setExtraApprovedBy(e.target.value)}
+                maxLength={120}
+                placeholder="Super admin's name"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Only add extra time that a super admin approved. Extra time is reviewed before payment.
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <div className="space-y-1.5">
@@ -190,7 +284,7 @@ export function SwIspInvoiceForm({
         </Label>
       </div>
 
-      <Button onClick={() => void submit()} disabled={!attest || submitting}>
+      <Button onClick={() => void submit()} disabled={!attest || !extraTimeReady || submitting}>
         {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <DollarSign className="mr-2 h-4 w-4" />}
         {submitting ? 'Submitting…' : `Submit invoice (${formatCents(totalCents)})`}
       </Button>
@@ -218,7 +312,7 @@ export function SwIspInvoiceCard({ visitId }: { visitId: string | null }) {
         </CardTitle>
         <CardDescription>
           {formatCents(SW_ISP_VISIT_FEE_CENTS)} per {SW_ISP_VISIT_HOURS}-hour visit, plus{' '}
-          {formatCents(SW_ISP_GAS_FEE_CENTS)} gas per day.
+          {formatCents(SW_ISP_GAS_FEE_CENTS)} gas per day. Extra time is only added when a super admin approved it.
         </CardDescription>
       </CardHeader>
       <CardContent>

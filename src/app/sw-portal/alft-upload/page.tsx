@@ -2805,7 +2805,13 @@ export default function SwKaiserAlftPage() {
         </div>
         <div className={`mt-3 flex gap-2 ${ispLayoutMode === 'mobile' ? 'flex-col' : 'items-start justify-between'}`}>
           <div className="min-w-0 flex-1 space-y-2">
-            <div className="text-xs text-zinc-500">Next step after signature: ALFT manager review queue.</div>
+            <div className="space-y-0.5 text-xs text-zinc-500">
+              <div>Next step after signature: ALFT manager review queue.</div>
+              <div>
+                <span className="font-semibold text-zinc-700">Then submit your invoice</span> for this assessment on the
+                confirmation screen right after you submit (or later from My Invoices).
+              </div>
+            </div>
             {mswSubmitGaps.length > 0 ? (
               <div
                 className="rounded-md border-2 border-amber-400 bg-amber-50 px-3 py-3 text-sm text-amber-950 shadow-sm"

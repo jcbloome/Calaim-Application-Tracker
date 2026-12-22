@@ -104,6 +104,7 @@ export const EXACT_ALFT_PAGES: ExactAlftPage[] = [
           { value: 'partnered', label: 'Partnered' },
           { value: 'separated', label: 'Separated' },
           { value: 'widowed', label: 'Widowed' },
+          { value: 'unknown', label: 'Unknown' },
         ],
       },
     ],

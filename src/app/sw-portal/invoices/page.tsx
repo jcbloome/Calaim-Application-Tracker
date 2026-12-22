@@ -174,7 +174,15 @@ export default function SwInvoicesPage() {
                             ) : null}
                           </TableCell>
                           <TableCell>{inv.facilityName || '—'}</TableCell>
-                          <TableCell className="text-right">{formatCents(inv.visitFeeCents)}</TableCell>
+                          <TableCell className="text-right">
+                            {formatCents(inv.visitFeeCents)}
+                            {inv.extraHours > 0 ? (
+                              <div className="text-xs text-muted-foreground">
+                                + {formatCents(inv.extraFeeCents)} ({inv.extraHours} extra hr
+                                {inv.extraHours === 1 ? '' : 's'}, approved by {inv.extraApprovedBy || 'super admin'})
+                              </div>
+                            ) : null}
+                          </TableCell>
                           <TableCell className="text-right" title={inv.gasNote || undefined}>
                             {formatCents(inv.gasFeeCents)}
                           </TableCell>

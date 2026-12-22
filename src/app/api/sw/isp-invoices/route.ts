@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireStaffOrSocialWorkerApiAuth } from '@/lib/admin-api-auth';
 import {
   SW_ISP_GAS_DAYS_COLLECTION,
+  SW_ISP_EXTRA_HOUR_FEE_CENTS,
   SW_ISP_GAS_FEE_CENTS,
   SW_ISP_INVOICES_COLLECTION,
   SW_ISP_VISITS_COLLECTION,
@@ -10,6 +11,7 @@ import {
   buildSwIspGasDayId,
   mapInvoiceDoc,
   mapVisitDoc,
+  normalizeSwIspExtraHours,
 } from '@/lib/sw-isp-invoice';
 
 export const runtime = 'nodejs';
@@ -65,6 +67,7 @@ export async function GET(req: NextRequest) {
         visitHours: SW_ISP_VISIT_HOURS,
         visitFeeCents: SW_ISP_VISIT_FEE_CENTS,
         gasFeeCents: SW_ISP_GAS_FEE_CENTS,
+        extraHourFeeCents: SW_ISP_EXTRA_HOUR_FEE_CENTS,
       },
       invoices,
       pendingVisits: pendingVisits.map((v: any) => ({
@@ -96,6 +99,12 @@ export async function POST(req: NextRequest) {
       visitId?: string;
       attest?: boolean;
       notes?: string;
+      /** true = a super admin approved extra time for this visit. */
+      extraTimeApproved?: boolean;
+      /** 1 or 2 extra hours (only used when extraTimeApproved is true). */
+      extraHours?: number;
+      /** Name of the super admin who approved the extra time. */
+      extraApprovedBy?: string;
     };
     const visitId = String(body?.visitId || '').trim();
     if (!visitId) {
@@ -108,6 +117,22 @@ export async function POST(req: NextRequest) {
       );
     }
     const notes = String(body?.notes || '').trim().slice(0, 1000);
+    const extraTimeApproved = body?.extraTimeApproved === true;
+    const extraHours = extraTimeApproved ? normalizeSwIspExtraHours(body?.extraHours) : 0;
+    if (extraTimeApproved && extraHours === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Choose 1 or 2 extra hours that were approved by a super admin.' },
+        { status: 400 }
+      );
+    }
+    const extraApprovedBy = extraTimeApproved ? String(body?.extraApprovedBy || '').trim().slice(0, 120) : '';
+    if (extraTimeApproved && !extraApprovedBy) {
+      return NextResponse.json(
+        { success: false, error: 'Enter the name of the super admin who approved the extra time.' },
+        { status: 400 }
+      );
+    }
+    const extraFeeCents = extraHours * SW_ISP_EXTRA_HOUR_FEE_CENTS;
 
     const { adminDb, uid } = authz;
     const adminModule = await import('@/firebase-admin');
@@ -146,8 +171,12 @@ export async function POST(req: NextRequest) {
         visitDate: visit.visitDate,
         visitHours: SW_ISP_VISIT_HOURS,
         visitFeeCents,
+        extraTimeApproved,
+        extraHours,
+        extraFeeCents,
+        extraApprovedBy,
         gasFeeCents,
-        totalCents: visitFeeCents + gasFeeCents,
+        totalCents: visitFeeCents + extraFeeCents + gasFeeCents,
         gasNote: gasAvailable ? '' : 'Gas already billed for another visit on this date',
         notes,
         status: 'submitted',
