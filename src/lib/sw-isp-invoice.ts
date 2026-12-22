@@ -5,11 +5,126 @@
  *  - sw_isp_visits            one doc per submitted ISP visit (visit log, written by /api/alft/submit)
  *  - sw_isp_invoices          one doc per visit invoice (doc id === visit id)
  *  - sw_isp_invoice_gas_days  one doc per social worker per day, locks the single daily gas reimbursement
+ *  - sw_isp_invoice_log       append-only record of every invoice event (submitted / paid / unpaid / deleted).
+ *                             Never edited or deleted, so records survive invoice deletion.
  */
 
 export const SW_ISP_VISITS_COLLECTION = 'sw_isp_visits';
 export const SW_ISP_INVOICES_COLLECTION = 'sw_isp_invoices';
 export const SW_ISP_GAS_DAYS_COLLECTION = 'sw_isp_invoice_gas_days';
+export const SW_ISP_INVOICE_LOG_COLLECTION = 'sw_isp_invoice_log';
+
+export type SwIspInvoiceLogEventType = 'submitted' | 'paid' | 'unpaid' | 'deleted';
+
+/** One immutable line in the invoice record-keeping log (includes a snapshot of the invoice at that time). */
+export type SwIspInvoiceLogEntry = {
+  id: string;
+  invoiceId: string;
+  event: SwIspInvoiceLogEventType;
+  atIso: string;
+  byUid: string;
+  byEmail: string;
+  byName: string;
+  /** Free text: delete reason, payment reference, etc. */
+  detail: string;
+  swUid: string;
+  swName: string;
+  swEmail: string;
+  memberName: string;
+  memberMrn: string;
+  facilityName: string;
+  /** YYYY-MM-DD */
+  visitDate: string;
+  visitFeeCents: number;
+  extraHours: number;
+  extraFeeCents: number;
+  gasFeeCents: number;
+  totalCents: number;
+};
+
+/** Plain object (Firestore-safe, no timestamps) for a log entry built from an invoice record/doc. */
+export function buildInvoiceLogDoc(
+  invoice: Record<string, unknown>,
+  event: SwIspInvoiceLogEventType,
+  actor: { uid?: string; email?: string; name?: string },
+  detail = ''
+) {
+  const c = (v: unknown) => String(v ?? '').trim();
+  const n = (v: unknown) => Number(v) || 0;
+  return {
+    invoiceId: c(invoice.id) || c(invoice.visitId),
+    event,
+    atIso: new Date().toISOString(),
+    byUid: c(actor.uid),
+    byEmail: c(actor.email),
+    byName: c(actor.name),
+    detail: c(detail).slice(0, 500),
+    swUid: c(invoice.swUid),
+    swName: c(invoice.swName),
+    swEmail: c(invoice.swEmail),
+    memberName: c(invoice.memberName),
+    memberMrn: c(invoice.memberMrn),
+    facilityName: c(invoice.facilityName),
+    visitDate: c(invoice.visitDate),
+    visitFeeCents: n(invoice.visitFeeCents),
+    extraHours: n(invoice.extraHours),
+    extraFeeCents: n(invoice.extraFeeCents),
+    gasFeeCents: n(invoice.gasFeeCents),
+    totalCents: n(invoice.totalCents),
+  };
+}
+
+export function mapInvoiceLogDoc(id: string, data: Record<string, unknown>): SwIspInvoiceLogEntry {
+  const c = (v: unknown) => String(v ?? '').trim();
+  const n = (v: unknown) => Number(v) || 0;
+  const ev = c(data.event);
+  return {
+    id,
+    invoiceId: c(data.invoiceId),
+    event: ev === 'paid' || ev === 'unpaid' || ev === 'deleted' ? ev : 'submitted',
+    atIso: c(data.atIso),
+    byUid: c(data.byUid),
+    byEmail: c(data.byEmail),
+    byName: c(data.byName),
+    detail: c(data.detail),
+    swUid: c(data.swUid),
+    swName: c(data.swName),
+    swEmail: c(data.swEmail),
+    memberName: c(data.memberName),
+    memberMrn: c(data.memberMrn),
+    facilityName: c(data.facilityName),
+    visitDate: c(data.visitDate),
+    visitFeeCents: n(data.visitFeeCents),
+    extraHours: n(data.extraHours),
+    extraFeeCents: n(data.extraFeeCents),
+    gasFeeCents: n(data.gasFeeCents),
+    totalCents: n(data.totalCents),
+  };
+}
+
+/** YYYY-MM-DD → YYYY-MM (the month of the visit). */
+export function monthKeyFromIsoDate(isoDate: string): string {
+  const m = String(isoDate ?? '').trim().match(/^(\d{4})-(\d{2})-\d{2}$/);
+  return m ? `${m[1]}-${m[2]}` : '';
+}
+
+/** YYYY-MM → "December 2026". */
+export function formatMonthKey(key: string): string {
+  const m = String(key ?? '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return key || 'Unknown month';
+  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+/** YYYY-MM → first day of the next month, e.g. "Jan 1, 2027" (invoices are paid at the start of the next month). */
+export function nextMonthPayDateLabel(key: string): string {
+  const m = String(key ?? '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return '—';
+  return new Date(Number(m[1]), Number(m[2]), 1).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 /** Pay rates (cents). $90 per 2-hour ISP visit, $20 gas once per social worker per day. */
 export const SW_ISP_VISIT_HOURS = 2;

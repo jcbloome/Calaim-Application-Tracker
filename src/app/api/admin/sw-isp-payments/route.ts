@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
-import { SW_ISP_INVOICES_COLLECTION, mapInvoiceDoc, mmDdYyyyToIsoDate } from '@/lib/sw-isp-invoice';
+import {
+  SW_ISP_GAS_DAYS_COLLECTION,
+  SW_ISP_INVOICES_COLLECTION,
+  SW_ISP_INVOICE_LOG_COLLECTION,
+  buildInvoiceLogDoc,
+  buildSwIspGasDayId,
+  mapInvoiceDoc,
+  mmDdYyyyToIsoDate,
+} from '@/lib/sw-isp-invoice';
 import { loadIspApprovalByVisitId } from '@/lib/sw-isp-invoice-approval';
 
 export const runtime = 'nodejs';
@@ -40,7 +48,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** Super admin: mark invoices paid (with the date the social worker was paid) or undo. */
+/** Super admin: mark invoices paid (with the date the social worker was paid), undo, or delete (logged). */
 export async function POST(req: NextRequest) {
   const authz = await requireAdminApiAuth(req, { requireSuperAdmin: true });
   if (!authz.ok) {
@@ -53,6 +61,8 @@ export async function POST(req: NextRequest) {
       action?: string;
       paidDate?: string;
       paymentReference?: string;
+      /** Optional note stored in the log when deleting. */
+      reason?: string;
     };
     const invoiceIds = Array.isArray(body?.invoiceIds)
       ? Array.from(new Set(body.invoiceIds.map((id) => String(id || '').trim()).filter(Boolean)))
@@ -64,9 +74,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Select 400 invoices or fewer at a time' }, { status: 400 });
     }
     const action = String(body?.action || '').trim();
-    if (action !== 'mark_paid' && action !== 'mark_unpaid') {
+    if (action !== 'mark_paid' && action !== 'mark_unpaid' && action !== 'delete') {
       return NextResponse.json({ success: false, error: 'Invalid action' }, { status: 400 });
     }
+    const deleteReason = String(body?.reason || '').trim().slice(0, 300);
 
     let paidDate = '';
     if (action === 'mark_paid') {
@@ -105,49 +116,96 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const batch = authz.adminDb.batch();
+    // Collect write operations, then commit in chunks (Firestore batches max out at 500 writes).
+    const ops: Array<(b: any) => void> = [];
     let updated = 0;
     const missing: string[] = [];
     const nowIso = new Date().toISOString();
+    const actor = { uid: authz.uid, email: authz.email, name: authz.name || authz.email };
+    const logRef = () => authz.adminDb.collection(SW_ISP_INVOICE_LOG_COLLECTION).doc();
+
     snaps.forEach((snap: any, idx: number) => {
       if (!snap.exists) {
         missing.push(invoiceIds[idx]);
         return;
       }
+      const data = (snap.data() || {}) as Record<string, unknown>;
+      const record = mapInvoiceDoc(snap.id, data);
       if (action === 'mark_paid') {
-        batch.set(
-          snap.ref,
-          {
-            status: 'paid',
-            paidDate,
-            paidAtIso: nowIso,
-            paidByName: authz.name || authz.email,
-            paidByEmail: authz.email,
-            paymentReference,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
+        ops.push((b) =>
+          b.set(
+            snap.ref,
+            {
+              status: 'paid',
+              paidDate,
+              paidAtIso: nowIso,
+              paidByName: authz.name || authz.email,
+              paidByEmail: authz.email,
+              paymentReference,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          )
+        );
+        ops.push((b) =>
+          b.set(logRef(), {
+            ...buildInvoiceLogDoc(record as any, 'paid', actor, [`Paid ${paidDate}`, paymentReference].filter(Boolean).join(' · ')),
+            createdAt: FieldValue.serverTimestamp(),
+          })
+        );
+      } else if (action === 'mark_unpaid') {
+        ops.push((b) =>
+          b.set(
+            snap.ref,
+            {
+              status: 'submitted',
+              paidDate: '',
+              paidAtIso: '',
+              paidByName: '',
+              paidByEmail: '',
+              paymentReference: '',
+              unpaidAtIso: nowIso,
+              unpaidByEmail: authz.email,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          )
+        );
+        ops.push((b) =>
+          b.set(logRef(), {
+            ...buildInvoiceLogDoc(record as any, 'unpaid', actor, 'Marked unpaid'),
+            createdAt: FieldValue.serverTimestamp(),
+          })
         );
       } else {
-        batch.set(
-          snap.ref,
-          {
-            status: 'submitted',
-            paidDate: '',
-            paidAtIso: '',
-            paidByName: '',
-            paidByEmail: '',
-            paymentReference: '',
-            unpaidAtIso: nowIso,
-            unpaidByEmail: authz.email,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
+        // delete: the invoice is removed, but a full snapshot stays in the permanent log.
+        ops.push((b) =>
+          b.set(logRef(), {
+            ...buildInvoiceLogDoc(
+              record as any,
+              'deleted',
+              actor,
+              [record.status === 'paid' ? 'Deleted while marked paid' : '', deleteReason].filter(Boolean).join(' · ')
+            ),
+            createdAt: FieldValue.serverTimestamp(),
+          })
         );
+        ops.push((b) => b.delete(snap.ref));
+        // Free the once-per-day gas reimbursement if this invoice was holding it.
+        if (record.gasFeeCents > 0 && record.swUid && record.visitDate) {
+          const gasRef = authz.adminDb
+            .collection(SW_ISP_GAS_DAYS_COLLECTION)
+            .doc(buildSwIspGasDayId(record.swUid, record.visitDate));
+          ops.push((b) => b.delete(gasRef));
+        }
       }
       updated += 1;
     });
-    if (updated > 0) await batch.commit();
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = authz.adminDb.batch();
+      ops.slice(i, i + 400).forEach((op) => op(batch));
+      await batch.commit();
+    }
 
     return NextResponse.json({ success: true, updated, missing });
   } catch (error: any) {

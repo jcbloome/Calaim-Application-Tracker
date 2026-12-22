@@ -5,9 +5,11 @@ import {
   SW_ISP_EXTRA_HOUR_FEE_CENTS,
   SW_ISP_GAS_FEE_CENTS,
   SW_ISP_INVOICES_COLLECTION,
+  SW_ISP_INVOICE_LOG_COLLECTION,
   SW_ISP_VISITS_COLLECTION,
   SW_ISP_VISIT_FEE_CENTS,
   SW_ISP_VISIT_HOURS,
+  buildInvoiceLogDoc,
   buildSwIspGasDayId,
   mapInvoiceDoc,
   mapVisitDoc,
@@ -201,6 +203,15 @@ export async function POST(req: NextRequest) {
       };
 
       tx.set(invoiceRef, doc);
+      // Permanent record-keeping log (never deleted, even if the invoice is later deleted).
+      tx.set(adminDb.collection(SW_ISP_INVOICE_LOG_COLLECTION).doc(), {
+        ...buildInvoiceLogDoc({ ...doc, id: visitId }, 'submitted', {
+          uid,
+          email: authz.email || visit.swEmail,
+          name: visit.swName || authz.name || authz.email,
+        }),
+        createdAt: FieldValue.serverTimestamp(),
+      });
       if (gasAvailable) {
         tx.set(gasRef, {
           swUid: uid,
