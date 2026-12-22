@@ -2889,10 +2889,15 @@ export default function SwKaiserAlftPage() {
                 ? `Complete ${mswSubmitGaps.length} required item(s) first`
                 : 'Submit ALFT to admin review'
             }
-            className={`bg-green-600 hover:bg-green-700 text-white shrink-0 ${ispLayoutMode === 'mobile' ? 'h-11 w-full' : ''}`}
+            className={`h-auto bg-green-600 py-2 hover:bg-green-700 text-white shrink-0 ${ispLayoutMode === 'mobile' ? 'w-full' : ''}`}
           >
             {submitting ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1.5 h-3.5 w-3.5" />}
-            {submitting ? 'Submitting…' : 'Sign & Submit to Admin'}
+            <span className="flex flex-col items-start leading-tight">
+              <span>{submitting ? 'Submitting…' : 'Sign & Submit to Admin for Review'}</span>
+              {!submitting ? (
+                <span className="text-[10px] font-normal text-green-50">Then go to the next step: submit your invoice</span>
+              ) : null}
+            </span>
           </Button>
         </div>
       </div>
