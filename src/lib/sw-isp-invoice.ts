@@ -126,9 +126,10 @@ export function nextMonthPayDateLabel(key: string): string {
   });
 }
 
-/** Pay rates (cents). $90 per 2-hour ISP visit, $20 gas once per social worker per day. */
+/** Pay rates (cents). $35/hour → $70 per 2-hour ISP visit, $20 gas once per social worker per day. */
 export const SW_ISP_VISIT_HOURS = 2;
-export const SW_ISP_VISIT_FEE_CENTS = 9000;
+export const SW_ISP_HOURLY_RATE_CENTS = 3500;
+export const SW_ISP_VISIT_FEE_CENTS = SW_ISP_HOURLY_RATE_CENTS * SW_ISP_VISIT_HOURS;
 export const SW_ISP_GAS_FEE_CENTS = 2000;
 
 /** Extra visit time (only when approved by a super admin), billed at the same hourly rate as the visit. */

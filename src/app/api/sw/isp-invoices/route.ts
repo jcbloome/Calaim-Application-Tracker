@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** Submit an invoice for one ISP visit: $90 visit + $20 gas (gas only once per social worker per day). */
+/** Submit an invoice for one ISP visit: $70 visit ($35/hour x 2) + $20 gas (gas only once per social worker per day). */
 export async function POST(req: NextRequest) {
   const authz = await requireStaffOrSocialWorkerApiAuth(req);
   if (!authz.ok) {

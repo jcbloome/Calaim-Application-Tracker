@@ -47,7 +47,7 @@ export default function SwInvoicesPage() {
         <div>
           <h1 className="text-2xl font-bold">My Invoices</h1>
           <p className="text-sm text-muted-foreground">
-            Invoices for your ISP visits. {data ? formatCents(data.rates.visitFeeCents) : '$90.00'} per{' '}
+            Invoices for your ISP visits. {data ? formatCents(data.rates.visitFeeCents) : '$70.00'} per{' '}
             {data?.rates.visitHours ?? 2}-hour visit, plus {data ? formatCents(data.rates.gasFeeCents) : '$20.00'} gas
             once per day. Invoices become payable after admin approves your ISP, and invoices are paid at the beginning
             of the following month.
