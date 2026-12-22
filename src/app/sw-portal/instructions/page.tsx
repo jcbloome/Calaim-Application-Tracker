@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Laptop } from 'lucide-react';
 import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
+import { AlftInformantNote } from '@/components/alft/AlftInformantNote';
 
 export default function SWInstructionsPage() {
   return (
@@ -23,6 +24,8 @@ export default function SWInstructionsPage() {
         </p>
       </div>
 
+      <AlftInformantNote />
+
       <AlftCommentaryImportanceNote />
 
       <Card>
@@ -38,6 +41,10 @@ export default function SWInstructionsPage() {
             <li>
               Select the assigned member and enter the <strong>Expected visit date</strong> (required) as soon as the
               visit is scheduled.
+            </li>
+            <li>
+              Visit the member in person, and get most of the answers from the <strong>caregiver, staff, or family</strong>{' '}
+              (the member may not be a reliable source for their own care needs).
             </li>
             <li>
               Complete the assessment form, including every ADL status, DME, and health conditions (choose{' '}

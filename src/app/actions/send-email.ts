@@ -1041,6 +1041,13 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
           for final sign-off and final approval.
         </p>
 
+        <p style="margin: 0 0 16px; padding: 10px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; color: #1e3a8a;">
+          <strong>Who to ask:</strong> you are required to <strong>visit the member in person</strong>. However, the
+          member may not be a reliable source for their own care needs, so <strong>most of the questions should be
+          answered by the caregiver, facility staff, family</strong>, or other person who knows the member's daily care.
+          Please note on the form when someone besides the member answered.
+        </p>
+
         <p style="margin: 0 0 16px; padding: 10px 12px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; color: #78350f;">
           <strong>Please give the last-page commentary the most attention.</strong> Each ALFT requires
           <strong>extensive commentary on the last page</strong> of the tool (Additional Details / Commentary), and it

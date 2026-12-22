@@ -2,7 +2,7 @@ import type { AlftTrackerState } from './use-alft-tracker-state';
 import { AlftAssignmentQueueRow, DEFAULT_PRE_REVIEW_MANAGER_EMAIL, DEFAULT_PRE_REVIEW_MANAGER_NAME, DEFAULT_SIGNATURE_PHONE, StaffOption, StandaloneUpload, fmtTimeline, hasRnElectronicallySigned, isAlft, matchesAllTokens, toLabel, toMs, toTitleCaseCity } from './components/alft-tracker-helpers';
 import { SW_LOGIN_URL, SW_PORTAL_INVOICES_URL, SW_TIER_DEFINITIONS_URL } from '@/lib/app-urls';
 import { swTierWordingInviteText } from '@/lib/alft-tier-wording-guide';
-import { ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT } from '@/lib/alft-tier-recommendation';
+import { ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT, ALFT_INFORMANT_EMAIL_TEXT } from '@/lib/alft-tier-recommendation';
 import { swIspInvoiceInviteText } from '@/lib/sw-isp-invoice';
 import { alftActionAudience, overlayAlftAssignmentWorkflow } from '@/lib/alft-workflow-status';
 import { collection, doc, getDoc, getDocs, onSnapshot } from 'firebase/firestore';
@@ -525,6 +525,8 @@ export function useAlftTrackerQueue({ state, isAdmin, isSuperAdmin, user, firest
         '- When it’s completed',
         '',
         'After you submit the ALFT in the portal, it goes to Connections admin for review. It may be returned to you for additional edits. If approved, it goes to the RN at Connections for final sign-off and final approval.',
+        '',
+        ALFT_INFORMANT_EMAIL_TEXT,
         '',
         ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT,
         '',

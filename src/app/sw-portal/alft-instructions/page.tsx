@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Laptop } from 'lucide-react';
 import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
+import { AlftInformantNote } from '@/components/alft/AlftInformantNote';
 
 export default function SwAlftInstructionsPage() {
   const firestore = useFirestore();
@@ -75,6 +76,8 @@ export default function SwAlftInstructionsPage() {
           laptop or desktop, not on a mobile phone.
         </p>
       </div>
+
+      <AlftInformantNote />
 
       <AlftCommentaryImportanceNote />
 

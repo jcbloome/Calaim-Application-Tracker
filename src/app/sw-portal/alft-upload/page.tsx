@@ -805,6 +805,11 @@ function SwAlftInstructionBox() {
       <AlertDescription className="space-y-3 text-blue-950">
         <div className="font-semibold">ALFT guidance (SW / MSW portal)</div>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>
+            <strong>Visit the member in person, but get most answers from the caregiver, staff, or family.</strong> The
+            member may not be a reliable source for their own care needs. Mark &quot;someone besides client answering&quot;
+            when they supply the answers.
+          </li>
           <li>Complete all ALFT sections before submitting. Do not leave required clinical sections blank.</li>
           <li>
             Required before submit includes:{' '}

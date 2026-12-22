@@ -31,6 +31,21 @@ export const ALFT_COMMENTARY_IMPORTANCE_POINTS: string[] = [
 export const ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT =
   'Please give the last-page commentary (Additional Details / Commentary) the most attention. It should summarize the entire form, the MSW commentary is reviewed by the RN, and Kaiser gives it heavy weight when deciding whether our suggested tier level (reviewed by an RN) is correct. Include only information that is directly relevant to care needs and tier-level decisions, and make sure it supports the tier you suggest. You must confirm this before you can submit.';
 
+/** Who to interview: the SW must visit the member, but caregivers/family should supply most answers. */
+export const ALFT_INFORMANT_HEADLINE = 'Visit the member, but get most answers from the caregiver or family';
+
+export const ALFT_INFORMANT_SUMMARY =
+  'You are required to visit the member in person. However, the member may not be a reliable source for their own care needs, so most of the questions should be answered by the caregiver, facility staff, family, or other person who knows the member’s daily care.';
+
+export const ALFT_INFORMANT_POINTS: string[] = [
+  'Observe the member and talk with them during the visit, but do not rely on the member alone for ADLs, medications, health conditions, cognition, behavior, or supervision needs.',
+  'Ask the caregiver, facility staff, or family who provide daily care for the details, and compare what they tell you with what you observe.',
+  'On the form, mark that someone besides the client answered (and enter their name and relationship) whenever the caregiver or family supplies the answers.',
+];
+
+export const ALFT_INFORMANT_EMAIL_TEXT =
+  'You are required to visit the member in person. However, the member may not be a reliable source for their own care needs, so most of the questions should be answered by the caregiver, facility staff, family, or other person who knows the member’s daily care. Please note on the form when someone besides the member answered.';
+
 /** Kaiser / ALFT assisted-living care tiers (1–5). */
 export const ALFT_TIER_OPTIONS = ['1', '2', '3', '4', '5'] as const;
 export type AlftTierOption = (typeof ALFT_TIER_OPTIONS)[number];
