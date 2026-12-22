@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { diffIlsMifMemberLists, ilsMifRowPendingAuthAlreadyOnFile, extractMifGeneratedDateKey, formatMifGeneratedDateLabel, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifRowNeedsAuthExtensionUpdate, ilsMifRowHasCaspioAuthDates, ilsMifRowNeedsAuthorizedUpdate, isIlsMifRowNotInterested, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ILS_MIF_FIRESTORE_REMOVE_BATCH_SIZE, ILS_MIF_FIRESTORE_DELETE_BATCH_SIZE, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_DECLINED_COLLECTION, ILS_MIF_MASTER_COLLECTION, ILS_MIF_REMOVED_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, ILS_MIF_RUN_REMOVED_SUBCOLLECTION, ILS_MIF_UPLOADED_FILES_COLLECTION, ILS_MIF_UPLOADED_MEMBERS_SUBCOLLECTION, IlsMifMasterRow, IlsMifUploadedFileRecord, isIlsMifCreateAppCandidate, masterRowToCreateAppImportShape, writeIlsMifConsolidatorHandoff } from '@/lib/ils-mif-parse';
+import { diffIlsMifMemberLists, ilsMifRowPendingAuthAlreadyOnFile, extractMifGeneratedDateKey, formatMifGeneratedDateLabel, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifRowNeedsAuthExtensionUpdate, ilsMifRowHasCaspioAuthDates, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowInactiveOutcome, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ILS_MIF_FIRESTORE_REMOVE_BATCH_SIZE, ILS_MIF_FIRESTORE_DELETE_BATCH_SIZE, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_DECLINED_COLLECTION, ILS_MIF_MASTER_COLLECTION, ILS_MIF_REMOVED_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, ILS_MIF_RUN_REMOVED_SUBCOLLECTION, ILS_MIF_UPLOADED_FILES_COLLECTION, ILS_MIF_UPLOADED_MEMBERS_SUBCOLLECTION, IlsMifMasterRow, IlsMifUploadedFileRecord, isIlsMifCreateAppCandidate, masterRowToCreateAppImportShape, writeIlsMifConsolidatorHandoff } from '@/lib/ils-mif-parse';
 import { ILS_DECISION_CC, ILS_DECISION_TO } from '@/lib/ils-decision-email';
 import { appConfirm } from '@/components/AppDialogHost';
 import { CaspioUpdateLog } from './components/CaspioUpdateLog';
@@ -633,6 +633,9 @@ export default function IlsMifConsolidatorPage() {
     pushAuthFieldsToCaspio,
     executePushAuthFieldsToCaspio,
     refreshMemberRowFromCaspio,
+    settingInactiveRowId,
+    canSetCalAimInactive,
+    setCalAimInactiveInCaspio,
   } = useCaspioSync({
     toast,
     user,
@@ -1206,11 +1209,17 @@ export default function IlsMifConsolidatorPage() {
     if (!hasCheckedCaspio) {
       return <Badge className="bg-slate-100 text-slate-700 hover:bg-slate-100">Awaiting Caspio check</Badge>;
     }
-    if (isIlsMifRowNotInterested(row)) {
+    const inactiveOutcome = ilsMifRowInactiveOutcome(row);
+    if (inactiveOutcome) {
       return (
-        <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">
-          Not interested · services discontinued
-        </Badge>
+        <div className="space-y-0.5">
+          <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">
+            {inactiveOutcome === 'Non-Active' ? 'Inactive' : inactiveOutcome} · services discontinued
+          </Badge>
+          <div className="text-[11px] font-normal text-slate-700">
+            Saved for the Monthly MIF status report to ILS
+          </div>
+        </div>
       );
     }
     if (
@@ -1865,6 +1874,9 @@ export default function IlsMifConsolidatorPage() {
               canPushAuthToCaspio={canPushAuthToCaspio}
               pushingAuthRowId={pushingAuthRowId}
               pushAuthFieldsToCaspio={pushAuthFieldsToCaspio}
+              settingInactiveRowId={settingInactiveRowId}
+              canSetCalAimInactive={canSetCalAimInactive}
+              setCalAimInactiveInCaspio={setCalAimInactiveInCaspio}
               hasCheckedCaspio={hasCheckedCaspio}
               isDownloadingServiceDeliveryPdf={isDownloadingServiceDeliveryPdf}
               isServiceDeliveryEligibleRow={isServiceDeliveryEligibleRow}

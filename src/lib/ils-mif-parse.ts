@@ -1,6 +1,7 @@
 import { extractIdentitySignals, identityTokenLookupKeys, normalizeIdentityToken } from '@/lib/member-identity';
 import { findCountyByCityAndZip } from '@/lib/california-cities';
 import { sanitizeRelationshipLabel } from '@/lib/sanitize-relationship-label';
+import { canonicalInactiveCalaimStatus, type InactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 
 export type IlsMifMasterRow = {
   rowId: string;
@@ -2078,14 +2079,27 @@ export function isIlsMifNotInterestedStatus(value: unknown): boolean {
   );
 }
 
+/**
+ * Inactive outcome for a Caspio-matched row, from CalAIM_Status first, then Kaiser_Status:
+ * Not Interested / Member Died / Non-Active (Inactive) / Closed / Denied. Null = still active.
+ * These members are reported to ILS on the Monthly MIF RTF as services discontinued.
+ */
+export function ilsMifRowInactiveOutcome(
+  row: Pick<IlsMifMasterRow, 'caspioExists' | 'caspioCalAIMStatus' | 'caspioKaiserStatus'>
+): InactiveCalaimStatus | null {
+  if (!row.caspioExists) return null;
+  const fromCalaim = canonicalInactiveCalaimStatus(row.caspioCalAIMStatus);
+  if (fromCalaim) return fromCalaim;
+  if (isIlsMifNotInterestedStatus(row.caspioCalAIMStatus)) return 'Not Interested';
+  if (isIlsMifNotInterestedStatus(row.caspioKaiserStatus)) return 'Not Interested';
+  return canonicalInactiveCalaimStatus(row.caspioKaiserStatus);
+}
+
+/** True for not interested AND other inactive outcomes (Member Died, Non-Active, Closed, Denied). */
 export function isIlsMifRowNotInterested(
   row: Pick<IlsMifMasterRow, 'caspioExists' | 'caspioCalAIMStatus' | 'caspioKaiserStatus'>
 ): boolean {
-  if (!row.caspioExists) return false;
-  return (
-    isIlsMifNotInterestedStatus(row.caspioCalAIMStatus) ||
-    isIlsMifNotInterestedStatus(row.caspioKaiserStatus)
-  );
+  return ilsMifRowInactiveOutcome(row) !== null;
 }
 
 /** Consolidator master rows must come from an uploaded MIF (not Caspio-only patches). */
@@ -2239,7 +2253,8 @@ export function resolveIlsMifNeedsAuthorizedUpdate(
   if (!caspioMatched) return false;
   if (
     isIlsMifNotInterestedStatus(caspioCalAIMStatus) ||
-    isIlsMifNotInterestedStatus(options?.caspioKaiserStatus)
+    isIlsMifNotInterestedStatus(options?.caspioKaiserStatus) ||
+    canonicalInactiveCalaimStatus(caspioCalAIMStatus)
   ) {
     return false;
   }
@@ -2703,7 +2718,9 @@ export function annotateIlsMifRowsWithCaspioMembers(
     const calAimStatus = normalizeIlsMifCalAimStatus(match.calAimStatus);
     const kaiserStatus = String(match.kaiserStatus || '').trim();
     const isNotInterested =
-      isIlsMifNotInterestedStatus(calAimStatus) || isIlsMifNotInterestedStatus(kaiserStatus);
+      isIlsMifNotInterestedStatus(calAimStatus) ||
+      isIlsMifNotInterestedStatus(kaiserStatus) ||
+      Boolean(canonicalInactiveCalaimStatus(calAimStatus));
     const isPending = isIlsMifCaspioPendingStatus(calAimStatus);
     const isAuthorized = isIlsMifCaspioAuthorizedStatus(calAimStatus);
     const caspioAuthorizationStartT2038 = String(match.authorizationStartT2038 || '').trim();

@@ -1,4 +1,5 @@
 import { appendCaspioClientNote } from '@/lib/caspio-client-notes';
+import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import {
   buildIlsMifCaspioReferralNoteText,
   ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
@@ -869,6 +870,165 @@ export async function pushIlsMifT2038RequestedToReceivedInCaspio(params: {
         memberName,
         reason: String(error?.message || 'Unexpected error'),
       });
+    }
+  }
+
+  return outcome;
+}
+
+/** Caspio CalAIM_Status choice used for inactive members ("Inactive" in the UI). */
+export const ILS_MIF_CASPIO_INACTIVE_CALAIM_STATUS = 'Non-Active';
+
+export type IlsMifCaspioSetInactiveMemberInput = Pick<
+  IlsMifMasterRow,
+  | 'rowId'
+  | 'memberFirstName'
+  | 'memberLastName'
+  | 'memberMrn'
+  | 'memberMediCalNum'
+  | 'clientId2'
+  | 'caspioMatchedClientId2'
+  | 'caspioCalAIMStatus'
+  | 'sourceFileName'
+> & {
+  /** Optional reason shown in the Caspio member note (e.g. "Member moved out of area"). */
+  reason?: string;
+};
+
+export type IlsMifCaspioSetInactiveOutcome = {
+  updated: Array<{
+    rowId: string;
+    memberName: string;
+    clientId2: string;
+    previousCalAimStatus: string;
+    newCalAimStatus: string;
+    caspioPkId?: string;
+    noteStatus?: 'inserted' | 'skipped' | 'failed';
+    noteError?: string;
+  }>;
+  skipped: Array<{ rowId: string; memberName: string; reason: string }>;
+  failed: Array<{ rowId: string; memberName: string; reason: string }>;
+};
+
+/**
+ * Set CalAIM_Status to Inactive (Caspio value "Non-Active") for members already in Caspio, and add a
+ * member note. The status then flows into the Monthly MIF RTF as services discontinued.
+ */
+export async function setIlsMifMembersCalAimInactiveInCaspio(params: {
+  baseUrl: string;
+  token: string;
+  members: IlsMifCaspioSetInactiveMemberInput[];
+  actorName?: string;
+}): Promise<IlsMifCaspioSetInactiveOutcome> {
+  const outcome: IlsMifCaspioSetInactiveOutcome = { updated: [], skipped: [], failed: [] };
+
+  for (const member of params.members) {
+    const rowId = clean(member.rowId);
+    const memberName =
+      `${clean(member.memberLastName)}, ${clean(member.memberFirstName)}`.replace(/^,\s*/, '') ||
+      rowId ||
+      'Member';
+
+    if (!resolveIlsMifCaspioClientId2(member) && !clean(member.memberMrn) && !clean(member.memberMediCalNum)) {
+      outcome.skipped.push({
+        rowId,
+        memberName,
+        reason: 'Missing Caspio match identity (Client_ID2, MRN, or CIN)',
+      });
+      continue;
+    }
+
+    try {
+      const caspioRow = await findCaspioMemberForIlsMifPush(
+        params.baseUrl,
+        params.token,
+        member,
+        'PK_ID,Client_ID2,CalAIM_Status,Kaiser_Status'
+      );
+      if (!caspioRow) {
+        outcome.failed.push({ rowId, memberName, reason: 'Caspio member not found' });
+        continue;
+      }
+
+      const previousCalAimStatus = clean(
+        caspioRow.CalAIM_Status || caspioRow.calaim_status || member.caspioCalAIMStatus
+      );
+      if (canonicalInactiveCalaimStatus(previousCalAimStatus)) {
+        outcome.skipped.push({
+          rowId,
+          memberName,
+          reason: `CalAIM_Status is already "${previousCalAimStatus}" in Caspio`,
+        });
+        continue;
+      }
+
+      const pkId = clean(caspioRow.PK_ID || caspioRow.pk_id);
+      const clientId2 = clean(
+        caspioRow.Client_ID2 || caspioRow.client_ID2 || resolveIlsMifCaspioClientId2(member)
+      );
+      const updateWhere = pkId ? `PK_ID=${esc(pkId)}` : buildEqualsClause('Client_ID2', clientId2);
+      if (!updateWhere) {
+        outcome.failed.push({ rowId, memberName, reason: 'Unable to build Caspio update key' });
+        continue;
+      }
+
+      const response = await fetch(
+        `${params.baseUrl}/tables/${ILS_MIF_CASPIO_MEMBERS_TABLE}/records?q.where=${encodeURIComponent(updateWhere)}`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${params.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ CalAIM_Status: ILS_MIF_CASPIO_INACTIVE_CALAIM_STATUS }),
+        }
+      );
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        outcome.failed.push({
+          rowId,
+          memberName,
+          reason: `Caspio update failed (HTTP ${response.status})${errorText ? `: ${clean(errorText).slice(0, 180)}` : ''}`,
+        });
+        continue;
+      }
+
+      let noteStatus: 'inserted' | 'skipped' | 'failed' = 'skipped';
+      let noteError: string | undefined;
+      if (clientId2) {
+        const noteLines = [
+          `CalAIM_Status switched from ${previousCalAimStatus || 'unknown'} to Inactive (${ILS_MIF_CASPIO_INACTIVE_CALAIM_STATUS}) from the ILS MIF Consolidator.`,
+          'Will be reported to ILS on the Monthly MIF status report (services discontinued).',
+          clean(member.reason) ? `Reason: ${clean(member.reason)}` : '',
+          clean(params.actorName) ? `Updated by: ${clean(params.actorName)}` : '',
+          clean(member.sourceFileName) ? `Source MIF: ${clean(member.sourceFileName)}` : '',
+        ].filter(Boolean);
+        const noteResult = await appendCaspioClientNote({
+          clientId2,
+          comments: noteLines.join('\n'),
+          assignedStaffName: null,
+          sourceTag: 'ILS MIF Consolidator',
+        });
+        if (noteResult.reason === 'inserted') noteStatus = 'inserted';
+        else if (noteResult.success && noteResult.skipped) noteStatus = 'skipped';
+        else {
+          noteStatus = 'failed';
+          noteError = noteResult.error || 'Failed to append status-change member note';
+        }
+      }
+
+      outcome.updated.push({
+        rowId,
+        memberName,
+        clientId2,
+        previousCalAimStatus,
+        newCalAimStatus: ILS_MIF_CASPIO_INACTIVE_CALAIM_STATUS,
+        caspioPkId: pkId || undefined,
+        noteStatus,
+        noteError,
+      });
+    } catch (error: any) {
+      outcome.failed.push({ rowId, memberName, reason: String(error?.message || 'Unexpected error') });
     }
   }
 

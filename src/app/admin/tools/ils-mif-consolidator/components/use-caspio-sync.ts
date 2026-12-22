@@ -7,7 +7,7 @@ import type { useToast } from '@/hooks/use-toast';
 import type { useUser } from '@/firebase';
 import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
 import { isCaspioTokenError, forDisplay, isFirebaseCredentialError, needsAuthorizeStatusPush, declinedDocIdForRow } from './consolidator-helpers';
-import { IlsMifMasterRow, dedupeIlsMifMasterRows, filterIlsMifNonDuplicateRows, ILS_MIF_MASTER_COLLECTION, isIlsMifPersistedMasterRow, withResolvedIlsMifMasterRowDate, ilsMifRowHasMifSourceData, ilsMifIdentityAliasKeys, recoverIlsMifRowProvenance, annotateIlsMifRowsWithCaspioMembers, annotateIlsMifRowsWithOtherPlanMembers, isNorthernCounty, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifNeedsStatusUpdate, ilsMifRowNeedsAuthExtensionUpdate, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ilsMifRowHasT2038AuthForPush, mifAuthorizationExtendsPastCaspio, mergeMifOriginalColumnsPreferNonEmpty, resolveIlsMifAuthorizationFields, hydrateIlsMifRowFromOriginalColumns, isIlsMifCaspioAuthorizedStatus, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, isIlsMifRowInCaspio } from '@/lib/ils-mif-parse';
+import { IlsMifMasterRow, dedupeIlsMifMasterRows, filterIlsMifNonDuplicateRows, ILS_MIF_MASTER_COLLECTION, isIlsMifPersistedMasterRow, withResolvedIlsMifMasterRowDate, ilsMifRowHasMifSourceData, ilsMifIdentityAliasKeys, recoverIlsMifRowProvenance, annotateIlsMifRowsWithCaspioMembers, annotateIlsMifRowsWithOtherPlanMembers, isNorthernCounty, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifNeedsStatusUpdate, ilsMifRowNeedsAuthExtensionUpdate, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ilsMifRowHasT2038AuthForPush, mifAuthorizationExtendsPastCaspio, mergeMifOriginalColumnsPreferNonEmpty, resolveIlsMifAuthorizationFields, hydrateIlsMifRowFromOriginalColumns, isIlsMifCaspioAuthorizedStatus, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, isIlsMifRowInCaspio, ilsMifRowInactiveOutcome } from '@/lib/ils-mif-parse';
 import { API_PATHS } from '@/lib/api-paths';
 import { firebaseAuthHeaders, adminFetch } from '@/lib/admin-fetch';
 import { getDocs, collection, setDoc, doc } from 'firebase/firestore';
@@ -52,6 +52,7 @@ export function useCaspioSync({
 }: UseCaspioSyncParams) {
   const [authDetailRow, setAuthDetailRow] = useState<IlsMifMasterRow | null>(null);
   const [pushingAuthRowId, setPushingAuthRowId] = useState('');
+  const [settingInactiveRowId, setSettingInactiveRowId] = useState('');
   const [authPushDialogRow, setAuthPushDialogRow] = useState<IlsMifMasterRow | null>(null);
   const [authPushAssignment, setAuthPushAssignment] = useState('');
   const [staffAssignmentOptions, setStaffAssignmentOptions] = useState<
@@ -707,7 +708,99 @@ export function useCaspioSync({
     }
   };
 
+  /** Members in Caspio that are not already Inactive / Member Died / Not Interested / Closed / Denied. */
+  const canSetCalAimInactive = (row: IlsMifMasterRow) =>
+    hasCheckedCaspio &&
+    Boolean(row.caspioExists) &&
+    row.mergeStatus !== 'duplicate_in_batch' &&
+    !ilsMifRowInactiveOutcome(row);
+
+  const setCalAimInactiveInCaspio = async (row: IlsMifMasterRow) => {
+    if (!user) {
+      toast({ variant: 'destructive', title: 'Sign in required' });
+      return;
+    }
+    const name = `${row.memberLastName}, ${row.memberFirstName}`;
+    const ok = await appConfirm({
+      title: `Set ${name} to Inactive in Caspio?`,
+      description:
+        `CalAIM_Status will change from "${row.caspioCalAIMStatus || 'unknown'}" to Inactive (Caspio "Non-Active").\n\n` +
+        'A member note is added in Caspio, and this member is reported to ILS on the Monthly MIF status report as services discontinued.',
+      confirmText: 'Set Inactive',
+    });
+    if (!ok) return;
+
+    setSettingInactiveRowId(row.rowId);
+    try {
+      const body = await adminFetch('/api/admin/ils-mif/set-calaim-inactive', {
+        method: 'POST',
+        user,
+        json: {
+          members: [
+            {
+              rowId: row.rowId,
+              memberFirstName: row.memberFirstName,
+              memberLastName: row.memberLastName,
+              memberMrn: row.memberMrn,
+              memberMediCalNum: row.memberMediCalNum,
+              clientId2: row.clientId2,
+              caspioMatchedClientId2: row.caspioMatchedClientId2,
+              caspioCalAIMStatus: row.caspioCalAIMStatus,
+              sourceFileName: row.sourceFileName,
+            },
+          ],
+        },
+      });
+      const updated = Array.isArray(body.updated) ? body.updated : [];
+      const skipped = Array.isArray(body.skipped) ? body.skipped : [];
+      const failed = Array.isArray(body.failed) ? body.failed : [];
+      const hit = updated.find((entry: any) => entry.rowId === row.rowId);
+      if (hit) {
+        setRows((prev) =>
+          prev.map((r) =>
+            r.rowId === row.rowId
+              ? {
+                  ...r,
+                  caspioCalAIMStatus: hit.newCalAimStatus || 'Non-Active',
+                  needsAuthorizedUpdate: false,
+                  needsT2038ReceivedUpdate: false,
+                  statusNote: 'CalAIM_Status set to Inactive · reported on Monthly MIF status report',
+                }
+              : r
+          )
+        );
+        toast({
+          title: 'CalAIM_Status set to Inactive',
+          description:
+            `${hit.memberName}: ${hit.previousCalAimStatus || 'status'} → Inactive.` +
+            (hit.noteStatus === 'inserted' ? ' Member note added.' : '') +
+            (hit.noteStatus === 'failed' ? ` Member note failed: ${hit.noteError || 'unknown error'}.` : ''),
+          className: 'bg-green-100 text-green-900 border-green-200',
+        });
+        await refreshMemberRowFromCaspio(row);
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Caspio not updated',
+          description: skipped[0]?.reason || failed[0]?.reason || 'No changes applied.',
+        });
+      }
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Could not set Inactive',
+        description: String(error?.message || 'Unknown error'),
+      });
+    } finally {
+      setSettingInactiveRowId('');
+      setCaspioLogRefreshKey((key) => key + 1);
+    }
+  };
+
   return {
+    settingInactiveRowId,
+    canSetCalAimInactive,
+    setCalAimInactiveInCaspio,
     authDetailRow,
     setAuthDetailRow,
     pushingAuthRowId,

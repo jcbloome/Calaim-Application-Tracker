@@ -6,6 +6,7 @@ import {
   ilsMifRowNeedsAuthorizedUpdate,
   isNorthernCounty,
   ilsMifRowPendingAuthAlreadyOnFile,
+  ilsMifRowInactiveOutcome,
   isIlsMifCaspioPendingStatus,
   isIlsMifCreateAppCandidate,
   type IlsMifMasterRow,
@@ -41,6 +42,9 @@ export interface MasterRowsTableProps {
   canPushAuthToCaspio: (row: IlsMifMasterRow) => boolean;
   pushingAuthRowId: string;
   pushAuthFieldsToCaspio: (row: IlsMifMasterRow) => Promise<void>;
+  settingInactiveRowId: string;
+  canSetCalAimInactive: (row: IlsMifMasterRow) => boolean;
+  setCalAimInactiveInCaspio: (row: IlsMifMasterRow) => Promise<void>;
   hasCheckedCaspio: boolean;
   isDownloadingServiceDeliveryPdf: boolean;
   isServiceDeliveryEligibleRow: (row: IlsMifMasterRow) => boolean;
@@ -74,6 +78,9 @@ export function MasterRowsTable({
   canPushAuthToCaspio,
   pushingAuthRowId,
   pushAuthFieldsToCaspio,
+  settingInactiveRowId,
+  canSetCalAimInactive,
+  setCalAimInactiveInCaspio,
   hasCheckedCaspio,
   isDownloadingServiceDeliveryPdf,
   isServiceDeliveryEligibleRow,
@@ -444,7 +451,14 @@ export function MasterRowsTable({
                         className={
                           isIlsMifCaspioPendingStatus(row.caspioCalAIMStatus)
                             ? 'font-medium text-violet-800'
-                            : ''
+                            : ilsMifRowInactiveOutcome(row)
+                              ? 'font-medium text-slate-900 underline decoration-dotted'
+                              : ''
+                        }
+                        title={
+                          ilsMifRowInactiveOutcome(row)
+                            ? 'Inactive — reported to ILS on the Monthly MIF status report'
+                            : undefined
                         }
                       >
                         {row.caspioCalAIMStatus || '—'}
@@ -667,6 +681,24 @@ export function MasterRowsTable({
                         <Eye className="mr-1 h-3.5 w-3.5" />
                         Auth
                       </Button>
+                      {canSetCalAimInactive(row) ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 shrink-0 px-2 text-slate-800"
+                          disabled={
+                            Boolean(settingInactiveRowId) || isSaving || isMatching || isParsing
+                          }
+                          title="Set CalAIM_Status to Inactive in Caspio (adds a member note; reported on the Monthly MIF status report)"
+                          onClick={() => void setCalAimInactiveInCaspio(row)}
+                        >
+                          {settingInactiveRowId === row.rowId ? (
+                            <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          Set Inactive
+                        </Button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
