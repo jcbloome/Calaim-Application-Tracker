@@ -78,6 +78,34 @@ export default function SWInstructionsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Card className="border-green-300">
+        <CardHeader>
+          <CardTitle>Last step: submit your invoice for the assessment</CardTitle>
+          <CardDescription>The invoice is the final step of every ISP / ALFT assessment.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p>
+            At the end of the ISP, right after you submit the assessment, the confirmation screen asks you to submit your{' '}
+            <strong>invoice for that member visit</strong> to Connections. Submitting the invoice completes the assessment
+            for you.
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <strong>$45/hour</strong> for a two-hour visit ($90), plus <strong>$20 gas</strong> once per day, even if you
+              complete more than one ISP that day.
+            </li>
+            <li>
+              If you skip it on the confirmation screen, you can invoice the visit later from{' '}
+              <strong>My Invoices</strong> at the top of the portal.
+            </li>
+            <li>Track the status of every invoice (submitted or paid) anytime from My Invoices.</li>
+          </ul>
+          <Button asChild variant="outline">
+            <Link href="/sw-portal/invoices">Go to My Invoices</Link>
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -93,6 +93,22 @@ export default function SwAlftInstructionsPage() {
         </AlertDescription>
       </Alert>
 
+      <Card className="border-green-300">
+        <CardHeader>
+          <CardTitle className="text-base">Last step: submit your invoice for the assessment</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <p>
+            At the end of the ISP, right after you submit the assessment, the confirmation screen asks you to submit your{' '}
+            <strong>invoice for that member visit</strong> to Connections ($45/hour for a two-hour visit, plus $20 gas once
+            per day). If you skip it, you can invoice the visit later from <strong>My Invoices</strong>.
+          </p>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/sw-portal/invoices">Go to My Invoices</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-wrap gap-2">
