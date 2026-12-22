@@ -3,6 +3,7 @@ export const DEFAULT_APP_BASE_URL = 'https://connectcalaim.com';
 export const SW_LOGIN_URL = `${DEFAULT_APP_BASE_URL}/sw-login`;
 export const SW_PORTAL_ALFT_UPLOAD_URL = `${DEFAULT_APP_BASE_URL}/sw-portal/alft-upload`;
 export const SW_PORTAL_INVOICES_URL = `${DEFAULT_APP_BASE_URL}/sw-portal/invoices`;
+export const SW_TIER_DEFINITIONS_URL = `${DEFAULT_APP_BASE_URL}/sw-portal/tier-level-definitions`;
 
 function isLocalHostname(hostname: string): boolean {
   const host = String(hostname || '').trim().toLowerCase();

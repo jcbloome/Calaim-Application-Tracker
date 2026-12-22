@@ -14,7 +14,7 @@ type Audience = 'admin' | 'sw' | 'auto';
 export function TierLevelDefinitionsLink({
   audience = 'auto',
   className,
-  label = 'Tier Level Definitions',
+  label = 'Tier Level Descriptions',
 }: {
   audience?: Audience;
   className?: string;

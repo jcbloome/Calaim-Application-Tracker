@@ -24,6 +24,13 @@ export default function SWInstructionsPage() {
               Open <strong>ISP Tools → ALFT Assessment</strong> (or Start ISP assessment from Home).
             </li>
             <li>Select the assigned member and complete the assessment form.</li>
+            <li>
+              Before writing the CS Summary / commentary, review the{' '}
+              <Link href="/sw-portal/tier-level-definitions" className="font-medium text-violet-800 underline">
+                Tier Level Descriptions
+              </Link>{' '}
+              for the wording to use for each tier.
+            </li>
             <li>Type your e-signature and submit.</li>
             <li>Staff will review — they may send it back with comments, or approve and send to RN.</li>
             <li>

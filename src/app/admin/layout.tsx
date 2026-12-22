@@ -181,7 +181,7 @@ const adminNavLinks: AdminNavLink[] = [
       { href: '/admin/kaiser-not-interested-log', label: 'Not Interested Log', icon: UserX },
       { href: '/admin/tools/kaiser-operations-monitor', label: 'Kaiser Operations Monitor', icon: AlertTriangle },
       { href: '/admin/tools/kaiser-rcfe-facility-list', label: 'Kaiser RCFE Facility List', icon: FileSpreadsheet },
-      { href: '/admin/tools/tier-level-definitions', label: 'Tier Level Definitions', icon: FileText },
+      { href: '/admin/tools/tier-level-definitions', label: 'Tier Level Descriptions', icon: FileText },
       { href: '/admin/tools/kaiser-t2038-claim-audit', label: 'Kaiser T2038 Claim Audit / SDS', icon: ClipboardCheck },
       { href: '/admin/tools/kaiser-t2038-auth-check', label: 'Kaiser T2038 Auth Number Check', icon: ClipboardCheck },
       { href: '/admin/tools/kaiser-mif-compare', label: 'Kaiser MIF Compare', icon: FileSpreadsheet },

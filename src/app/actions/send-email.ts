@@ -928,6 +928,7 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
     const baseUrl = resolveAppBaseUrl();
     const loginUrl = resolveAppPathUrl('/sw-login');
     const invoicesUrl = resolveAppPathUrl('/sw-portal/invoices');
+    const tierDefinitionsUrl = resolveAppPathUrl('/sw-portal/tier-level-definitions');
 
     const socialWorkerName = String(payload.socialWorkerName || '').trim() || 'Social Worker';
     const socialWorkerFirstName = String(
@@ -1045,6 +1046,13 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
           (Additional Details / Commentary). Include only information that is
           <strong>directly relevant to care needs</strong> and tier-level decisions — not general or
           non-clinical remarks. You must confirm this before you can submit.
+        </p>
+
+        <p style="margin: 0 0 16px; padding: 10px 12px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px; color: #4c1d95;">
+          <strong>Tier level wording:</strong> before you write the CS Summary / commentary, please review the
+          <a href="${tierDefinitionsUrl}" style="color: #1d4ed8; font-weight: 600;">Tier Level Descriptions</a>
+          for the wording that should be used for each tier. It has plain-language summaries, words to use and avoid,
+          example sentences, a search box, and a PDF download.
         </p>
 
         <p style="margin: 0 0 16px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #14532d;">

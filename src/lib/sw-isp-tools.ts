@@ -34,9 +34,9 @@ export const DEFAULT_SW_ISP_TOOLS: SwIspToolItem[] = [
   },
   {
     id: 'tier-level-definitions',
-    label: 'Tier Level Definitions',
+    label: 'Tier Level Descriptions',
     href: '/sw-portal/tier-level-definitions',
-    description: 'Five-tier definitions used for ALFT / assisted-living tier recommendations',
+    description: 'Searchable tier wording guide for the CS Summary (words to use, examples, PDF download)',
     active: true,
     sortOrder: 30,
   },

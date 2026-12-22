@@ -5,7 +5,8 @@ import type { useIspMemberSelection } from './use-isp-member-selection';
 import { AGENCY_NAME, AnswerMap, CASPIO_REFRESHABLE_FIELD_IDS, buildBlankAnswers, clean, clientIdOf, isUsableSwEmail, renderPdfPagesToBlobs, swFirstNameOf, toMmDdYyyy, toName } from './components/isp-workflow-helpers';
 import { type AlftParsedAnswerMap, listAlftAuthoritativeFieldIdsForPdfPages, mergeAlftParsedAnswers, refineAlftTherapiesServicesAnswers } from '@/lib/alft/parse-alft-completed-pdf';
 import { ISP_ALFT_LOCKED_FIELD_IDS, applyAlftPlanIdFromMrn, applyIspAlftLockedFieldDefaults, isIspAlftLockedField } from '@/lib/isp-alft-field-rules';
-import { SW_LOGIN_URL, SW_PORTAL_INVOICES_URL } from '@/lib/app-urls';
+import { SW_LOGIN_URL, SW_PORTAL_INVOICES_URL, SW_TIER_DEFINITIONS_URL } from '@/lib/app-urls';
+import { swTierWordingInviteText } from '@/lib/alft-tier-wording-guide';
 import { swIspInvoiceInviteText } from '@/lib/sw-isp-invoice';
 import { arrayUnion, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { buildIspWorkflowActivityEntry } from '@/lib/isp-workflow-activity';
@@ -978,6 +979,8 @@ export function useIspPrefillRouting({ state, derived, loaders, selection, toast
       assessorType === 'rn'
         ? 'The last page MSW & RN Commentary is for clinical notes only (care needs). Enter an estimated tier rate for admin review (not printed on the form). Path: RN assessor submits → Admin reviews → same RN final signature with suggested tier → Admin final review.'
         : 'The last page MSW & RN Commentary is for MSW and RN clinical notes only (care needs). MSW also enters an estimated tier rate separately for admin/RN review (not printed on the form). Path: MSW estimates tier → Admin reviews → RN agrees or suggests another tier from the definitions → Admin final review.',
+      '',
+      swTierWordingInviteText(SW_TIER_DEFINITIONS_URL),
       '',
       swIspInvoiceInviteText(SW_PORTAL_INVOICES_URL),
       '',
