@@ -17,7 +17,7 @@ export const ALFT_COMMENTARY_IMPORTANCE_HEADLINE =
   'The last-page commentary is the most important part of the ALFT';
 
 export const ALFT_COMMENTARY_IMPORTANCE_SUMMARY =
-  'The commentary should summarize the entire form. Kaiser gives heavy weight to it when deciding whether our suggested tier level (reviewed by an RN) is correct, so the tier you suggest must be clearly supported by what you write.';
+  'The commentary should summarize the entire form. The MSW commentary is reviewed by the RN, and Kaiser gives heavy weight to it when deciding whether our suggested tier level (reviewed by an RN) is correct, so the tier you suggest must be clearly supported by what you write.';
 
 export const ALFT_COMMENTARY_IMPORTANCE_POINTS: string[] = [
   'Summarize the whole assessment, not just one section: ADLs/IADLs, health conditions, medications, cognition, behavior, supervision, and safety.',
@@ -29,7 +29,7 @@ export const ALFT_COMMENTARY_IMPORTANCE_POINTS: string[] = [
 
 /** One-paragraph plain-text version for emails. */
 export const ALFT_COMMENTARY_IMPORTANCE_EMAIL_TEXT =
-  'Please give the last-page commentary (Additional Details / Commentary) the most attention. It should summarize the entire form, and Kaiser gives it heavy weight when deciding whether our suggested tier level (reviewed by an RN) is correct. Include only information that is directly relevant to care needs and tier-level decisions, and make sure it supports the tier you suggest. You must confirm this before you can submit.';
+  'Please give the last-page commentary (Additional Details / Commentary) the most attention. It should summarize the entire form, the MSW commentary is reviewed by the RN, and Kaiser gives it heavy weight when deciding whether our suggested tier level (reviewed by an RN) is correct. Include only information that is directly relevant to care needs and tier-level decisions, and make sure it supports the tier you suggest. You must confirm this before you can submit.';
 
 /** Kaiser / ALFT assisted-living care tiers (1–5). */
 export const ALFT_TIER_OPTIONS = ['1', '2', '3', '4', '5'] as const;

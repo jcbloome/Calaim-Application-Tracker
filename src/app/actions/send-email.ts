@@ -1044,7 +1044,8 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
         <p style="margin: 0 0 16px; padding: 10px 12px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; color: #78350f;">
           <strong>Please give the last-page commentary the most attention.</strong> Each ALFT requires
           <strong>extensive commentary on the last page</strong> of the tool (Additional Details / Commentary), and it
-          should <strong>summarize the entire form</strong>. Kaiser gives this commentary heavy weight when deciding
+          should <strong>summarize the entire form</strong>. The MSW commentary is <strong>reviewed by the RN</strong>, and
+          Kaiser gives this commentary heavy weight when deciding
           whether our suggested tier level (reviewed by an RN) is correct, so it must support the tier you suggest.
           Include only information that is <strong>directly relevant to care needs</strong> and tier-level
           decisions — not general or non-clinical remarks. You must confirm this before you can submit.

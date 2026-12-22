@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Laptop } from 'lucide-react';
 import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
 
 export default function SWInstructionsPage() {
@@ -11,6 +12,14 @@ export default function SWInstructionsPage() {
         <p className="text-sm text-muted-foreground">
           This portal is used for Kaiser ISP / ALFT assessments (initial and every six months) and for invoicing each
           visit.
+        </p>
+      </div>
+
+      <div className="flex items-start gap-3 rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-950">
+        <Laptop className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <p>
+          <strong>Use a laptop or desktop computer.</strong> The ALFT / ISP form is long and should be filled out on a
+          laptop or desktop, not on a mobile phone.
         </p>
       </div>
 

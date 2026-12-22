@@ -818,8 +818,11 @@ function SwAlftInstructionBox() {
             enter the detail. A warning list appears before submit if any of these are missing.
           </li>
           <li>
-            The last-page <strong>MSW &amp; RN Commentary</strong> is for MSW and RN clinical notes. Include only
-            information that is <strong>directly relevant to care needs</strong> — you must verify this before submit.
+            The last-page <strong>MSW &amp; RN Commentary</strong> is for MSW and RN clinical notes. The{' '}
+            <strong>MSW commentary is reviewed by the RN</strong> (who may add to it) before final approval. It should
+            summarize the entire form, and Kaiser gives it heavy weight when deciding whether our suggested tier is
+            correct. Include only information that is <strong>directly relevant to care needs</strong> — you must verify
+            this before submit.
           </li>
           <li>
             Separately, enter your <strong>estimated tier rate</strong> (1–5) from Tier Level Definitions. That estimate

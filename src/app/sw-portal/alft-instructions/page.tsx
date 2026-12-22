@@ -7,6 +7,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Laptop } from 'lucide-react';
 import { AlftCommentaryImportanceNote } from '@/components/alft/AlftCommentaryImportanceNote';
 
 export default function SwAlftInstructionsPage() {
@@ -66,6 +67,14 @@ export default function SwAlftInstructionsPage() {
           </CardDescription>
         </CardHeader>
       </Card>
+
+      <div className="flex items-start gap-3 rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-950">
+        <Laptop className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <p>
+          <strong>Use a laptop or desktop computer.</strong> The ALFT / ISP form is long and should be filled out on a
+          laptop or desktop, not on a mobile phone.
+        </p>
+      </div>
 
       <AlftCommentaryImportanceNote />
 
