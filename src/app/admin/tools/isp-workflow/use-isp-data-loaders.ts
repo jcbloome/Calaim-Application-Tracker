@@ -4,6 +4,7 @@ import { ActiveIntake, AnswerMap, DEFAULT_RN_EMAIL, KaiserMember, StaffOption, b
 import { applyAlftPlanIdFromMrn, applyIspAlftLockedFieldDefaults } from '@/lib/isp-alft-field-rules';
 import { collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { formatAlftSexValue } from '@/lib/alft-proper-case';
+import { friendlyCaspioError } from '@/lib/caspio-error-message';
 import { formatKaiserMembersFetchError } from '@/lib/fetch-kaiser-members';
 import { parseMedListAttachment } from '@/components/alft/AlftMedListUpload';
 import { useCallback, useEffect } from 'react';
@@ -397,12 +398,17 @@ export function useIspDataLoaders({ state, derived, toast, user, firestore, inta
         (error instanceof DOMException && error.name === 'AbortError') ||
         String(error?.name || '') === 'AbortError' ||
         /aborted|abort/i.test(String(error?.message || ''));
+      const friendly = friendlyCaspioError(error, 'Could not refresh Kaiser members from Caspio.');
       toast({
         variant: 'destructive',
-        title: timedOut ? 'Refresh timed out' : 'Caspio refresh failed',
+        title: timedOut
+          ? 'Refresh timed out'
+          : friendly.unavailable
+            ? 'Caspio temporarily unavailable'
+            : 'Caspio refresh failed',
         description: timedOut
           ? 'Kaiser refresh took too long. Try Refresh from Caspio again, or refresh a single member from the checklist.'
-          : String(error?.message || 'Could not refresh Kaiser members from Caspio.'),
+          : friendly.message,
       });
     } finally {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);

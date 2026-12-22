@@ -1499,8 +1499,23 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     console.error('❌ Error syncing Caspio members cache:', error);
+    const rawMessage = String(error?.message || '');
+    // Caspio itself is down / throttled (HTML 5xx page). Return a clear message instead of raw HTML.
+    const upstream = rawMessage.match(/^Caspio fetch failed \((50[0-4])\)/);
+    if (upstream) {
+      const code = upstream[1];
+      return NextResponse.json(
+        {
+          success: false,
+          caspioUnavailable: true,
+          caspioStatus: Number(code),
+          error: `Caspio is temporarily unavailable (HTTP ${code}). Showing the last cached data — try Sync again in a few minutes. If it keeps failing, check Caspio's status or API usage limits.`,
+        },
+        { status: 502 }
+      );
+    }
     return NextResponse.json(
-      { success: false, error: error?.message || 'Failed to sync members cache' },
+      { success: false, error: rawMessage || 'Failed to sync members cache' },
       { status: 500 }
     );
   }

@@ -13,6 +13,7 @@ import { arrayUnion, doc, getDoc, serverTimestamp, setDoc } from 'firebase/fires
 import { buildIspWorkflowActivityEntry } from '@/lib/isp-workflow-activity';
 import { buildSwAssignmentHistoryEntry, swEmailsDiffer } from '@/lib/sw-assignment-history';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { friendlyCaspioError } from '@/lib/caspio-error-message';
 import { formatAlftSexValue, normalizeAlftAnswersCapitalization } from '@/lib/alft-proper-case';
 import { formatIspContact2PlainLines, resolveIspContact2 } from '@/lib/isp-contact-2';
 import { formatIspContactBlockForSwEmail, formatIspVisitTypeForSwEmail, getRcfeLocationSnapshot, normalizeIspAssessmentPurpose } from '@/lib/isp-visit-location';
@@ -318,8 +319,8 @@ export function useIspPrefillRouting({ state, derived, loaders, selection, toast
     } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: 'Caspio refresh failed',
-        description: String(error?.message || error),
+        title: friendlyCaspioError(error).unavailable ? 'Caspio temporarily unavailable' : 'Caspio refresh failed',
+        description: friendlyCaspioError(error).message,
       });
     } finally {
       setIsRefreshingCaspioFields(false);

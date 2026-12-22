@@ -800,8 +800,9 @@ function KaiserTrackerPageContent() {
       void Promise.all([loadCachedMembers({ quiet: true }), loadMembersCacheSyncTimestamp()]);
     } catch (error: any) {
       const aborted = error?.name === 'AbortError';
+      const caspioDown = /Caspio is temporarily unavailable/i.test(String(error?.message || ''));
       toast({
-        title: 'Caspio Sync Failed',
+        title: caspioDown ? 'Caspio Temporarily Unavailable' : 'Caspio Sync Failed',
         description: aborted
           ? 'Sync timed out in the browser. Try again, or use Full rebuild only if needed.'
           : error?.message || 'Could not sync Kaiser members cache from Caspio.',
