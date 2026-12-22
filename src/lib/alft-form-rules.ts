@@ -161,7 +161,6 @@ export const ALFT_ALWAYS_REQUIRED_FIELD_IDS = [
   'p2_imminent_nursing_home_risk',
   'p2_primary_caregiver',
   'p2_living_situation',
-  'p2_income_ssi',
   'p3_oriented_to',
   'p3_cognitive_problems_present',
   'p4_adl_bathing',
@@ -287,19 +286,11 @@ const raceIncludesOther = (value: unknown) => {
   return values.some((entry) => normalizeOptionValue(entry) === 'other');
 };
 
-const isFilledMoneyOrAmount = (value: unknown) => {
-  const raw = String(value ?? '').trim();
-  if (!raw) return false;
-  const lower = raw.toLowerCase();
-  if (lower === 'n/a' || lower === 'na' || lower === 'none') return false;
-  return true;
-};
-
 /**
  * Missing required fields for MSW ISP/ALFT submit.
  * Core required set includes assessment site, APS risk, imminent nursing-home risk,
  * primary caregiver, living situation, race, primary language, limited English, marital status,
- * Q12 Social Security (SSI), Q21 oriented-to, Q22 cognitive problems present,
+ * Q21 oriented-to, Q22 cognitive problems present,
  * someone besides client answering, current location type,
  * Q37 three or more prescribed/OTC medications a day,
  * and Q29 diabetes self-admin only when Diabetes is checked on Q28.
@@ -328,7 +319,6 @@ export function getMissingAlftRequiredFields(
     p2_primary_caregiver: 'Q10 Is there a primary caregiver? (Yes or No)',
     p2_living_situation: 'Q11 Living situation',
     p2_living_situation_other: 'Q11 Living situation — With other (specify)',
-    p2_income_ssi: 'Q12 Social Security (SSI) $/Mo',
     p3_oriented_to: 'Q21 Member is alert and oriented to (select at least one)',
     p3_cognitive_problems_present: 'Q22 In your opinion, are cognitive problems present?',
     p8_diabetes_self_administer: 'Q29 Can member self-administer diabetes medication / insulin? (Yes or No)',
@@ -414,10 +404,6 @@ export function getMissingAlftRequiredFields(
     missing.push({ id: 'p2_living_situation', label: labels.p2_living_situation });
   } else if (livingSituation === 'with_other' && !String(answers?.p2_living_situation_other ?? '').trim()) {
     missing.push({ id: 'p2_living_situation_other', label: labels.p2_living_situation_other });
-  }
-
-  if (!isFilledMoneyOrAmount(answers?.p2_income_ssi)) {
-    missing.push({ id: 'p2_income_ssi', label: labels.p2_income_ssi });
   }
 
   if (!hasOrientedToSelection(answers?.p3_oriented_to)) {

@@ -518,6 +518,9 @@ function applyLatestCriticalPrefill(input: Record<string, AnswerValue>, member: 
     next.p2_mail_state = normalizeStateForDisplay(mailState) || 'CA';
   }
   if (mailZip) next.p2_mail_zip = mailZip;
+  // Q12 Social Security (SSI) $/Mo comes from the member record (CalAIM_tbl_Members) via the admin ISP workflow.
+  const latestSsi = pickResolved('p2_income_ssi');
+  if (latestSsi) next.p2_income_ssi = latestSsi;
   next.p2_alwp_agency = 'N/A';
   // Keep editable defaults when still blank (do not overwrite staff Yes).
   if (!String(next.p2_alwp_waitlist || '').trim()) next.p2_alwp_waitlist = 'no';
@@ -812,8 +815,7 @@ function SwAlftInstructionBox() {
             <strong>Q6 Assessor/CM assessment site</strong>,{' '}
             <strong>Q10 primary caregiver</strong> (Yes/No),{' '}
             <strong>Q11 living situation</strong>,{' '}
-            <strong>Q12 Social Security (SSI) $/Mo</strong>, and{' '}
-            <strong>Q29 diabetes self-admin</strong> (Yes/No) only if Diabetes is checked on Q28. If Yes for other
+            and <strong>Q29 diabetes self-admin</strong> (Yes/No) only if Diabetes is checked on Q28. If Yes for other
             responder, enter name and relationship. If location type / assessment site / living situation / race is Other,
             enter the detail. A warning list appears before submit if any of these are missing.
           </li>
@@ -2337,6 +2339,9 @@ export default function SwKaiserAlftPage() {
                         {isIspAlftLockedField(q.id) ? (
                           <span className="ml-1 font-normal text-zinc-500">(N/A — not required for ISP)</span>
                         ) : null}
+                        {q.id === 'p2_income_ssi' ? (
+                          <span className="ml-1 font-normal text-zinc-500">(from member record — set by Connections)</span>
+                        ) : null}
                         {isPurposeFieldLocked(q.id) ? (
                           <span className="ml-1 font-normal text-zinc-500">(from ISP workflow setup)</span>
                         ) : null}
@@ -2397,7 +2402,10 @@ export default function SwKaiserAlftPage() {
                           placeholder={q.placeholder || undefined}
                           required={Boolean(isQuestionRequired(q))}
                           aria-required={Boolean(isQuestionRequired(q))}
-                          className={`mt-1 h-7 w-full rounded border bg-white px-2 text-[10px] ${
+                          readOnly={q.id === 'p2_income_ssi'}
+                          className={`mt-1 h-7 w-full rounded border px-2 text-[10px] ${
+                            q.id === 'p2_income_ssi' ? 'cursor-not-allowed bg-zinc-100 text-zinc-700' : 'bg-white'
+                          } ${
                             q.id === 'p1_assessment_date' &&
                             !isRequiredMmDdYyyy(toMmDdYyyyOrRaw(String(answers[q.id] || '')))
                               ? 'border-amber-400'

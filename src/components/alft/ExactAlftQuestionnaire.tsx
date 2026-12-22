@@ -220,7 +220,7 @@ export const EXACT_ALFT_PAGES: ExactPage[] = [
         ],
       },
       { id: 'p2_living_situation_other', label: 'Q11: With other (specify)', type: 'text' },
-      { id: 'p2_income_ssi', label: 'Q12: Social Security (SSI) $/Mo', type: 'text', required: true },
+      { id: 'p2_income_ssi', label: 'Q12: Social Security (SSI) $/Mo', type: 'text' },
       { id: 'p2_income_retirement', label: 'Q12: Retirement $/Mo', type: 'text' },
       { id: 'p2_income_ssdi', label: 'Q12: SSDI $/Mo', type: 'text' },
       { id: 'p2_income_other', label: 'Q12: Other income $/Mo', type: 'text' },

@@ -251,6 +251,7 @@ export const REQUIRED_CASPIO_FIELDS: Array<{ id: string; label: string }> = [
   { id: 'p1_member_name', label: 'Member Name' },
   { id: 'p1_mrn', label: 'MRN (MCP_CIN)' },
   { id: 'p1_dob', label: 'Date of Birth' },
+  { id: 'p2_income_ssi', label: 'Social Security (SSI) $/Mo (Caspio member record)' },
   { id: 'p1_assessor_name', label: 'Social Worker / Assessor' },
   { id: 'isp_facility', label: 'Facility / ISP Location' },
   { id: 'isp_address', label: 'ISP Address' },
@@ -287,6 +288,7 @@ export const resolveRequiredCaspioFieldValue = (
     case 'p1_member_name':
     case 'p1_mrn':
     case 'p1_dob':
+    case 'p2_income_ssi':
       return fromResolved(fieldId);
     case 'p1_assessor_name': {
       // RN override: do not require Caspio Social_Worker_Assigned — use RN assessor / RN_Assigned.
