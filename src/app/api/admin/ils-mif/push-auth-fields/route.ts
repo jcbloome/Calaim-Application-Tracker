@@ -9,6 +9,7 @@ import {
 } from '@/lib/ils-mif-caspio-authorize-push';
 import { ILS_MIF_TARGET_T2038_RECEIVED_STATUS } from '@/lib/ils-mif-parse';
 import { writeChangeEvents } from '@/lib/global-change-log-server';
+import { realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
 import {
   describeMifAuthPush,
   mifMemberRecordUrl,
@@ -22,7 +23,7 @@ export const maxDuration = 120;
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
-/** Always notified on Pending→Authorized so claims submission can start. */
+/** Notified on every successful MIF auth push (incl. Pending→Authorized) so claims submission can start. */
 const CLAIMS_NOTIFY_EMAIL = 'alberto@carehomefinders.com';
 
 const normalizeMemberInput = (raw: unknown): IlsMifCaspioAuthorizePushMemberInput | null => {
@@ -60,6 +61,8 @@ async function notifyClaimsSubmitter(params: {
   authNumber: string;
   authStart: string;
   authEnd: string;
+  /** True when this push flipped CalAIM_Status Pending → Authorized; false when already Authorized. */
+  calaimStatusUpdated?: boolean;
 }): Promise<{ emailed: boolean; email: string; error?: string }> {
   const memberLink = mifMemberRecordUrl(params.clientId2);
   const authLine = [
@@ -70,7 +73,9 @@ async function notifyClaimsSubmitter(params: {
     .join(' ');
   const subject = `Begin submitting claims: ${params.memberName}`;
   const message = [
-    `${params.memberName} was set to CalAIM Authorized from the ILS MIF consolidator.`,
+    params.calaimStatusUpdated === false
+      ? `${params.memberName} has a new T2038 authorization pushed to Caspio from the ILS MIF consolidator (CalAIM Authorized).`
+      : `${params.memberName} was set to CalAIM Authorized from the ILS MIF consolidator.`,
     authLine ? authLine : '',
     params.assignmentName ? `Kaiser_User_Assignment: ${params.assignmentName}` : '',
     'Please begin submitting claims for this member.',
@@ -204,7 +209,7 @@ export async function POST(request: NextRequest) {
     // The claims-team notice (alberto@) still goes out only when CalAIM_Status flips to Authorized.
     for (const entry of outcome.authorized) {
       const ctx = memberContext(entry.rowId);
-      const assignmentName = clean(entry.kaiserUserAssignment);
+      const assignmentName = realStaffAssignmentName(entry.kaiserUserAssignment);
       const clientId2 = entry.clientId2 || ctx.clientId2;
 
       let notify: MifStaffNotifyResult = {
@@ -239,8 +244,11 @@ export async function POST(request: NextRequest) {
       }
 
       let claimsNotify: { emailed: boolean; email: string; error?: string } | null = null;
-      if (entry.calaimStatusUpdated) {
+      // Alberto is told to begin submitting claims on every successful MIF auth push (new auth / dates),
+      // not only when CalAIM_Status flips Pending → Authorized.
+      {
         claimsNotify = await notifyClaimsSubmitter({
+          calaimStatusUpdated: Boolean(entry.calaimStatusUpdated),
           actorEmail: staff.staffEmail,
           actorName: staff.staffName,
           memberName: entry.memberName,

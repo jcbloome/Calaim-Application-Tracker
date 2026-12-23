@@ -4,6 +4,8 @@
  * in `resolveStaffContactByAssignmentName`, using the staff list already loaded in the page.
  */
 
+import { realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
+
 export type MifStaffEmailOption = { name: string; email: string };
 
 const key = (value: unknown) =>
@@ -35,7 +37,7 @@ export function describeMifStaffEmailNotice(
   assignment: unknown,
   options: MifStaffEmailOption[]
 ): string {
-  const raw = String(assignment ?? '').trim();
+  const raw = realStaffAssignmentName(assignment);
   if (!raw) {
     return 'No staff assigned (Kaiser_User_Assignment is blank) — no staff email will be sent.';
   }

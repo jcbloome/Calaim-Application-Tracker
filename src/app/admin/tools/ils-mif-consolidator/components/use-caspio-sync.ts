@@ -10,6 +10,7 @@ import { isCaspioTokenError, forDisplay, isFirebaseCredentialError, needsAuthori
 import { IlsMifMasterRow, dedupeIlsMifMasterRows, filterIlsMifNonDuplicateRows, ILS_MIF_MASTER_COLLECTION, isIlsMifPersistedMasterRow, withResolvedIlsMifMasterRowDate, ilsMifRowHasMifSourceData, ilsMifIdentityAliasKeys, recoverIlsMifRowProvenance, annotateIlsMifRowsWithCaspioMembers, annotateIlsMifRowsWithOtherPlanMembers, isNorthernCounty, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifNeedsStatusUpdate, ilsMifRowNeedsAuthExtensionUpdate, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ilsMifRowHasT2038AuthForPush, mifAuthorizationExtendsPastCaspio, mergeMifOriginalColumnsPreferNonEmpty, resolveIlsMifAuthorizationFields, hydrateIlsMifRowFromOriginalColumns, isIlsMifCaspioAuthorizedStatus, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, isIlsMifRowInCaspio, ilsMifRowInactiveOutcome } from '@/lib/ils-mif-parse';
 import { API_PATHS } from '@/lib/api-paths';
 import { describeMifStaffEmailNotice } from '@/lib/ils-mif-staff-email-preview';
+import { realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
 import { firebaseAuthHeaders, adminFetch } from '@/lib/admin-fetch';
 import { getDocs, collection, setDoc, doc } from 'firebase/firestore';
 import { appConfirm } from '@/components/AppDialogHost';
@@ -339,14 +340,16 @@ export function useCaspioSync({
       return;
     }
     const setAuthorizedWhenPending = Boolean(options?.setAuthorizedWhenPending);
-    const kaiserUserAssignment = String(
-      options?.kaiserUserAssignment || row.caspioKaiserUserAssignment || ''
-    ).trim();
-    if (setAuthorizedWhenPending && !kaiserUserAssignment) {
+    // "Unassigned" in Caspio is a placeholder, not a real assignment.
+    const kaiserUserAssignment =
+      realStaffAssignmentName(options?.kaiserUserAssignment) ||
+      realStaffAssignmentName(row.caspioKaiserUserAssignment);
+    if (!kaiserUserAssignment) {
       toast({
         variant: 'destructive',
         title: 'Staff assignment required',
-        description: 'Assign Kaiser_User_Assignment before setting CalAIM_Status to Authorized.',
+        description:
+          'This member is Unassigned in Caspio. Assign Kaiser staff before updating Caspio.',
       });
       return;
     }
@@ -494,9 +497,12 @@ export function useCaspioSync({
       toast({ variant: 'destructive', title: 'Sign in required' });
       return;
     }
-    if (needsAuthorizeStatusPush(row)) {
+    // Staff must be assigned before ANY Caspio update (not just Pending → Authorized): open the dialog
+    // so one can be picked when Kaiser_User_Assignment is blank / "Unassigned".
+    if (needsAuthorizeStatusPush(row) || !realStaffAssignmentName(row.caspioKaiserUserAssignment)) {
       setAuthPushDialogRow(row);
-      setAuthPushAssignment(String(row.caspioKaiserUserAssignment || '').trim());
+      // Never prefill the "Unassigned" placeholder — staff must pick a real Kaiser staff member.
+      setAuthPushAssignment(realStaffAssignmentName(row.caspioKaiserUserAssignment));
       void loadStaffAssignmentOptions();
       return;
     }

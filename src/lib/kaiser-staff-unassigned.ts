@@ -17,6 +17,27 @@ const token = (value: unknown) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
+/**
+ * True when a Caspio `Kaiser_User_Assignment` value means "no real staff yet" — blank or a placeholder
+ * such as "Unassigned". Used so Pending → Authorized (MIF Consolidator) can't go through with a placeholder.
+ */
+export const isUnassignedStaffName = (value: unknown) => {
+  const t = token(value);
+  return (
+    !t ||
+    t === 'unassigned' ||
+    t === 'notassigned' ||
+    t === 'noneassigned' ||
+    t === 'none' ||
+    t === 'na' ||
+    t === 'tbd'
+  );
+};
+
+/** Trimmed assignment name, or '' when it is blank / a placeholder like "Unassigned". */
+export const realStaffAssignmentName = (value: unknown) =>
+  isUnassignedStaffName(value) ? '' : String(value ?? '').trim();
+
 export const isT2038RequestedKaiserStatus = (value: unknown) => token(value) === 't2038requested';
 
 export const isPendingCalAimStatus = (value: unknown) => token(value) === 'pending';

@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import Link from 'next/link';
+import { realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
 import { type Dispatch, type SetStateAction, type JSX } from 'react';
 
 export interface MasterRowsTableProps {
@@ -222,7 +223,7 @@ export function MasterRowsTable({
                         {hasCheckedCaspio &&
                         (ilsMifRowNeedsAuthorizedUpdate(row) ||
                           ilsMifRowPendingAuthAlreadyOnFile(row)) ? (
-                          String(row.caspioKaiserUserAssignment || '').trim() ? (
+                          realStaffAssignmentName(row.caspioKaiserUserAssignment) ? (
                             <span
                               className="inline-flex h-7 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-900"
                               title="Kaiser_User_Assignment on Caspio member"
@@ -232,9 +233,9 @@ export function MasterRowsTable({
                           ) : (
                             <span
                               className="inline-flex h-7 items-center rounded-md border border-amber-200 bg-amber-50 px-2 text-xs font-medium text-amber-900"
-                              title="Assign staff in Update Caspio before authorizing"
+                              title="Assign Kaiser staff in Update Caspio before authorizing"
                             >
-                              No staff assigned
+                              Unassigned — assign staff before Authorize
                             </span>
                           )
                         ) : null}
@@ -671,7 +672,7 @@ export function MasterRowsTable({
                     <div className="flex flex-nowrap items-center gap-1.5">
                       {ilsMifRowNeedsAuthorizedUpdate(row) ||
                       ilsMifRowPendingAuthAlreadyOnFile(row) ? (
-                        String(row.caspioKaiserUserAssignment || '').trim() ? (
+                        realStaffAssignmentName(row.caspioKaiserUserAssignment) ? (
                           <span
                             className="inline-flex h-7 shrink-0 items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-900"
                             title="Kaiser_User_Assignment on Caspio member"
@@ -681,9 +682,9 @@ export function MasterRowsTable({
                         ) : (
                           <span
                             className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-2 text-xs font-medium text-amber-900"
-                            title="Assign staff in Update Caspio before authorizing"
+                            title="Assign Kaiser staff in Update Caspio before authorizing"
                           >
-                            No staff assigned
+                            Unassigned — assign staff before Authorize
                           </span>
                         )
                       ) : null}

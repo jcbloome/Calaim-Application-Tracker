@@ -37,7 +37,7 @@ import { useDeclineComposer } from './components/use-decline-composer';
 import { useCaspioSync } from './components/use-caspio-sync';
 import { useConsolidatorState } from './components/use-consolidator-state';
 import { useMasterListIo } from './components/use-master-list-io';
-import { memberKey, mifDateLabelForRow, forDisplay, collectPossibleDeclinedDocIds, isServiceDeliveryEligibleRow, declinedDocIdForRow } from './components/consolidator-helpers';
+import { memberKey, mifDateLabelForRow, forDisplay, collectPossibleDeclinedDocIds, isServiceDeliveryEligibleRow, declinedDocIdForRow, needsAuthorizeStatusPush } from './components/consolidator-helpers';
 import { useConsolidatorDerived } from './use-consolidator-derived';
 import { useConsolidatorRunsView } from './use-consolidator-runs-view';
 
@@ -2134,9 +2134,9 @@ export default function IlsMifConsolidatorPage() {
                 : ''}
             </DialogTitle>
             <DialogDescription>
-              Push MIF auth # / dates, set CalAIM_Status Pending → Authorized, set Kaiser_Status to
-              T2038 received, doc collection (with today&apos;s Kaiser_T2038_Received date), email
-              assigned staff, and notify alberto@carehomefinders.com to begin submitting claims.
+              {authPushDialogRow && !needsAuthorizeStatusPush(authPushDialogRow)
+                ? 'Push MIF auth # / dates to Caspio, email the assigned staff, and notify alberto@carehomefinders.com to begin submitting claims. Kaiser staff must be assigned before any Caspio update.'
+                : 'Push MIF auth # / dates, set CalAIM_Status Pending → Authorized, set Kaiser_Status to T2038 received, doc collection (with today\u2019s Kaiser_T2038_Received date), email assigned staff, and notify alberto@carehomefinders.com to begin submitting claims.'}
             </DialogDescription>
           </DialogHeader>
           {authPushDialogRow ? (
@@ -2152,25 +2152,34 @@ export default function IlsMifConsolidatorPage() {
                     {authPushDialogRow.authorizationEndT2038 || '—'}
                   </span>
                 </div>
-                <div>
-                  Current CalAIM_Status:{' '}
-                  <span className="font-medium">{authPushDialogRow.caspioCalAIMStatus || 'Pending'}</span>
-                  {' → '}
-                  <span className="font-medium text-violet-800">Authorized</span>
-                </div>
-                <div>
-                  Kaiser_Status:{' '}
-                  <span className="font-medium">
-                    {authPushDialogRow.caspioKaiserStatus || 'T2038 Requested'}
-                  </span>
-                  {' → '}
-                  <span className="font-medium text-fuchsia-800">
-                    {ILS_MIF_TARGET_T2038_RECEIVED_STATUS}
-                  </span>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Kaiser_T2038_Received date will be set to today&apos;s push date.
-                </div>
+                {needsAuthorizeStatusPush(authPushDialogRow) ? (
+                  <>
+                    <div>
+                      Current CalAIM_Status:{' '}
+                      <span className="font-medium">{authPushDialogRow.caspioCalAIMStatus || 'Pending'}</span>
+                      {' → '}
+                      <span className="font-medium text-violet-800">Authorized</span>
+                    </div>
+                    <div>
+                      Kaiser_Status:{' '}
+                      <span className="font-medium">
+                        {authPushDialogRow.caspioKaiserStatus || 'T2038 Requested'}
+                      </span>
+                      {' → '}
+                      <span className="font-medium text-fuchsia-800">
+                        {ILS_MIF_TARGET_T2038_RECEIVED_STATUS}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Kaiser_T2038_Received date will be set to today&apos;s push date.
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-muted-foreground">
+                    CalAIM_Status ({authPushDialogRow.caspioCalAIMStatus || '—'}) is not changed — only auth # and
+                    dates are updated.
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="mif-kaiser-assignment">Kaiser_User_Assignment</Label>
@@ -2245,7 +2254,7 @@ export default function IlsMifConsolidatorPage() {
               onClick={() => {
                 if (!authPushDialogRow) return;
                 void executePushAuthFieldsToCaspio(authPushDialogRow, {
-                  setAuthorizedWhenPending: true,
+                  setAuthorizedWhenPending: needsAuthorizeStatusPush(authPushDialogRow),
                   kaiserUserAssignment: authPushAssignment.trim(),
                 });
               }}
@@ -2253,7 +2262,9 @@ export default function IlsMifConsolidatorPage() {
               {pushingAuthRowId && authPushDialogRow?.rowId === pushingAuthRowId ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Update Caspio · Authorize
+              {authPushDialogRow && !needsAuthorizeStatusPush(authPushDialogRow)
+                ? 'Update Caspio'
+                : 'Update Caspio · Authorize'}
             </Button>
           </DialogFooter>
         </DialogContent>

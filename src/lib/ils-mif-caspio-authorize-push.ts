@@ -1,5 +1,6 @@
 import { appendCaspioClientNote } from '@/lib/caspio-client-notes';
 import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
+import { realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
 import {
   buildIlsMifCaspioReferralNoteText,
   ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
@@ -491,15 +492,17 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
       rowId ||
       'Member';
     const setAuthorizedWhenPending = Boolean(member.setAuthorizedWhenPending);
-    const kaiserUserAssignment = clean(
-      member.kaiserUserAssignment || member.caspioKaiserUserAssignment
-    );
+    // "Unassigned" (or blank) is not a real assignment — staff must be picked before Authorized.
+    const kaiserUserAssignment =
+      realStaffAssignmentName(member.kaiserUserAssignment) ||
+      realStaffAssignmentName(member.caspioKaiserUserAssignment);
 
     if (setAuthorizedWhenPending && !kaiserUserAssignment) {
       outcome.skipped.push({
         rowId,
         memberName,
-        reason: 'Kaiser_User_Assignment required before setting CalAIM_Status to Authorized',
+        reason:
+          'Kaiser_User_Assignment is blank/Unassigned — assign Kaiser staff before setting CalAIM_Status to Authorized',
       });
       continue;
     }
@@ -597,6 +600,15 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
           caspioRow.kaiser_user_assignment ||
           member.caspioKaiserUserAssignment
       );
+      // Kaiser staff must be assigned (in this request or already on the live Caspio record) before ANY update.
+      if (!kaiserUserAssignment && !realStaffAssignmentName(previousAssignment)) {
+        outcome.skipped.push({
+          rowId,
+          memberName,
+          reason: 'Kaiser_User_Assignment is blank/Unassigned — assign Kaiser staff before updating Caspio',
+        });
+        continue;
+      }
       let assignmentUpdated = false;
       if (kaiserUserAssignment && kaiserUserAssignment !== previousAssignment) {
         payload.Kaiser_User_Assignment = kaiserUserAssignment;
@@ -651,7 +663,7 @@ export async function pushIlsMifAuthFieldsToCaspio(params: {
       const pushedAuthNumber = !caspioHasLaterEnd && fieldNames.number ? authNumber : '';
       const pushedAuthStart = !caspioHasLaterEnd && fieldNames.start ? authStart : '';
       const pushedAuthEnd = !caspioHasLaterEnd && fieldNames.end ? authEnd : '';
-      const resolvedAssignment = kaiserUserAssignment || previousAssignment;
+      const resolvedAssignment = kaiserUserAssignment || realStaffAssignmentName(previousAssignment);
 
       let noteStatus: IlsMifCaspioAuthorizePushResultRow['noteStatus'] = 'skipped';
       let noteError: string | undefined =
