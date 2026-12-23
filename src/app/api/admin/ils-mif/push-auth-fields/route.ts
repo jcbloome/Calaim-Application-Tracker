@@ -7,9 +7,14 @@ import {
   pushIlsMifAuthFieldsToCaspio,
   type IlsMifCaspioAuthorizePushMemberInput,
 } from '@/lib/ils-mif-caspio-authorize-push';
+import { ILS_MIF_TARGET_T2038_RECEIVED_STATUS } from '@/lib/ils-mif-parse';
 import { writeChangeEvents } from '@/lib/global-change-log-server';
-import { resolveAppPathUrl } from '@/lib/app-urls';
-import { resolveStaffContactByAssignmentName } from '@/lib/kaiser-staff-contact';
+import {
+  describeMifAuthPush,
+  mifMemberRecordUrl,
+  notifyKaiserUserAssignmentOfMifUpdate,
+  type MifStaffNotifyResult,
+} from '@/lib/ils-mif-staff-notify';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,14 +24,6 @@ const clean = (value: unknown) => String(value ?? '').trim();
 
 /** Always notified on Pending→Authorized so claims submission can start. */
 const CLAIMS_NOTIFY_EMAIL = 'alberto@carehomefinders.com';
-
-/** Absolute Member 360 / consolidator link for staff emails (never calaimtracker.com). */
-const memberRecordUrl = (clientId2: string) =>
-  resolveAppPathUrl(
-    clientId2
-      ? `/admin/members/${encodeURIComponent(clientId2)}`
-      : '/admin/tools/ils-mif-consolidator'
-  );
 
 const normalizeMemberInput = (raw: unknown): IlsMifCaspioAuthorizePushMemberInput | null => {
   if (!raw || typeof raw !== 'object') return null;
@@ -54,131 +51,6 @@ const normalizeMemberInput = (raw: unknown): IlsMifCaspioAuthorizePushMemberInpu
   } as IlsMifCaspioAuthorizePushMemberInput;
 };
 
-async function notifyAssignedStaff(params: {
-  adminDb: any;
-  actorEmail: string;
-  actorName: string;
-  memberName: string;
-  clientId2: string;
-  assignmentName: string;
-  authNumber: string;
-  authStart: string;
-  authEnd: string;
-  calaimStatusUpdated: boolean;
-}): Promise<{ emailed: boolean; notifiedInApp: boolean; email?: string; error?: string }> {
-  const contact = await resolveStaffContactByAssignmentName(params.adminDb, params.assignmentName);
-  if (!contact?.email) {
-    return {
-      emailed: false,
-      notifiedInApp: false,
-      error: `No email found for Kaiser_User_Assignment "${params.assignmentName}"`,
-    };
-  }
-
-  const memberHref = params.clientId2
-    ? `/admin/members/${encodeURIComponent(params.clientId2)}`
-    : '/admin/tools/ils-mif-consolidator';
-  const memberLink = memberRecordUrl(params.clientId2);
-  const authLine = [
-    params.authNumber ? `Auth #${params.authNumber}` : '',
-    params.authStart || params.authEnd ? `(${params.authStart || '—'} – ${params.authEnd || '—'})` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const title = params.calaimStatusUpdated
-    ? `CalAIM Authorized: ${params.memberName}`
-    : `MIF auth updated: ${params.memberName}`;
-  const message = params.calaimStatusUpdated
-    ? `${params.memberName} was set to Authorized from the ILS MIF consolidator${authLine ? ` · ${authLine}` : ''}. You are assigned as Kaiser_User_Assignment.`
-    : `${params.memberName} MIF auth fields were pushed to Caspio${authLine ? ` · ${authLine}` : ''}.`;
-
-  let notifiedInApp = false;
-  try {
-    const uid =
-      contact.uid ||
-      (
-        await params.adminDb
-          .collection('users')
-          .where('email', '==', contact.email)
-          .limit(1)
-          .get()
-      ).docs[0]?.id;
-    if (uid) {
-      await params.adminDb.collection('staff_notifications').add({
-        userId: uid,
-        recipientName: contact.name,
-        title,
-        message,
-        memberName: params.memberName,
-        clientId2: params.clientId2 || null,
-        type: 'mif_consolidator_authorized',
-        priority: 'Priority',
-        status: 'Open',
-        isRead: false,
-        requiresStaffAction: true,
-        followUpRequired: true,
-        senderName: params.actorName || params.actorEmail || 'MIF Consolidator',
-        assignedByEmail: params.actorEmail || null,
-        actionUrl: memberHref,
-        source: 'ils-mif-push-auth-fields',
-        timestamp: new Date(),
-      });
-      notifiedInApp = true;
-    }
-  } catch (error) {
-    console.warn('[ils-mif push-auth] in-app notification failed:', error);
-  }
-
-  let emailed = false;
-  let emailError: string | undefined;
-  const resendKey = clean(process.env.RESEND_API_KEY);
-  if (!resendKey) {
-    emailError = 'Resend API key is not configured';
-  } else {
-    try {
-      const resend = new Resend(resendKey);
-      const from =
-        clean(process.env.EMAIL_FROM) || 'Connections CalAIM <noreply@carehomefinders.com>';
-      const { error } = await resend.emails.send({
-        from,
-        to: [contact.email],
-        subject: title,
-        text: [
-          `Hi ${contact.name},`,
-          '',
-          message,
-          '',
-          `Updated by: ${params.actorName || params.actorEmail || 'staff'}`,
-          `Open member: ${memberLink}`,
-          '',
-          '— CalAIM Application Tracker · ILS MIF Consolidator',
-        ].join('\n'),
-        html: `
-          <p>Hi ${contact.name},</p>
-          <p>${message}</p>
-          <p><strong>Updated by:</strong> ${params.actorName || params.actorEmail || 'staff'}</p>
-          <p><a href="${memberLink}">Open member record</a></p>
-          <p style="color:#64748b;font-size:12px;">CalAIM Application Tracker · ILS MIF Consolidator</p>
-        `,
-      });
-      if (error) {
-        emailError = error.message || 'Resend send failed';
-      } else {
-        emailed = true;
-      }
-    } catch (error: any) {
-      emailError = String(error?.message || 'Failed to send email');
-    }
-  }
-
-  return {
-    emailed,
-    notifiedInApp,
-    email: contact.email,
-    ...(emailError ? { error: emailError } : {}),
-  };
-}
-
 async function notifyClaimsSubmitter(params: {
   actorEmail: string;
   actorName: string;
@@ -189,7 +61,7 @@ async function notifyClaimsSubmitter(params: {
   authStart: string;
   authEnd: string;
 }): Promise<{ emailed: boolean; email: string; error?: string }> {
-  const memberLink = memberRecordUrl(params.clientId2);
+  const memberLink = mifMemberRecordUrl(params.clientId2);
   const authLine = [
     params.authNumber ? `Auth #${params.authNumber}` : '',
     params.authStart || params.authEnd ? `(${params.authStart || '—'} – ${params.authEnd || '—'})` : '',
@@ -328,51 +200,70 @@ export async function POST(request: NextRequest) {
       claimsEmailError?: string;
     }> = [];
 
+    // Every successful Caspio update emails the staff member named in Kaiser_User_Assignment.
+    // The claims-team notice (alberto@) still goes out only when CalAIM_Status flips to Authorized.
     for (const entry of outcome.authorized) {
       const ctx = memberContext(entry.rowId);
       const assignmentName = clean(entry.kaiserUserAssignment);
-      if (!entry.calaimStatusUpdated) continue;
+      const clientId2 = entry.clientId2 || ctx.clientId2;
 
-      let notify: {
-        emailed: boolean;
-        notifiedInApp: boolean;
-        email?: string;
-        error?: string;
-      } = { emailed: false, notifiedInApp: false };
+      let notify: MifStaffNotifyResult = {
+        emailed: false,
+        notifiedInApp: false,
+        ...(assignmentName ? {} : { error: 'No Kaiser_User_Assignment in Caspio — no staff email sent' }),
+      };
       if (assignmentName) {
-        notify = await notifyAssignedStaff({
-          adminDb: authz.adminDb as any,
-          actorEmail: staff.staffEmail,
-          actorName: staff.staffName,
+        const description = describeMifAuthPush({
           memberName: entry.memberName,
-          clientId2: entry.clientId2 || ctx.clientId2,
-          assignmentName,
           authNumber: entry.authorizationNumberT2038,
           authStart: entry.authorizationStartT2038,
           authEnd: entry.authorizationEndT2038,
           calaimStatusUpdated: Boolean(entry.calaimStatusUpdated),
+          kaiserStatusUpdated: Boolean(entry.kaiserStatusUpdated),
+          kaiserStatusLabel: ILS_MIF_TARGET_T2038_RECEIVED_STATUS,
+          assignmentUpdated: Boolean(entry.assignmentUpdated),
+        });
+        notify = await notifyKaiserUserAssignmentOfMifUpdate({
+          adminDb: authz.adminDb as any,
+          actorEmail: staff.staffEmail,
+          actorName: staff.staffName,
+          memberName: entry.memberName,
+          clientId2,
+          assignmentName,
+          title: description.title,
+          message: description.message,
+          notificationType: entry.calaimStatusUpdated
+            ? 'mif_consolidator_authorized'
+            : 'mif_consolidator_updated',
         });
       }
 
-      const claimsNotify = await notifyClaimsSubmitter({
-        actorEmail: staff.staffEmail,
-        actorName: staff.staffName,
-        memberName: entry.memberName,
-        clientId2: entry.clientId2 || ctx.clientId2,
-        assignmentName,
-        authNumber: entry.authorizationNumberT2038,
-        authStart: entry.authorizationStartT2038,
-        authEnd: entry.authorizationEndT2038,
-      });
+      let claimsNotify: { emailed: boolean; email: string; error?: string } | null = null;
+      if (entry.calaimStatusUpdated) {
+        claimsNotify = await notifyClaimsSubmitter({
+          actorEmail: staff.staffEmail,
+          actorName: staff.staffName,
+          memberName: entry.memberName,
+          clientId2,
+          assignmentName,
+          authNumber: entry.authorizationNumberT2038,
+          authStart: entry.authorizationStartT2038,
+          authEnd: entry.authorizationEndT2038,
+        });
+      }
 
       notifications.push({
         rowId: entry.rowId,
         memberName: entry.memberName,
         assignmentName,
         ...notify,
-        claimsEmailed: claimsNotify.emailed,
-        claimsEmail: claimsNotify.email,
-        ...(claimsNotify.error ? { claimsEmailError: claimsNotify.error } : {}),
+        ...(claimsNotify
+          ? {
+              claimsEmailed: claimsNotify.emailed,
+              claimsEmail: claimsNotify.email,
+              ...(claimsNotify.error ? { claimsEmailError: claimsNotify.error } : {}),
+            }
+          : {}),
       });
     }
 
@@ -419,7 +310,7 @@ export async function POST(request: NextRequest) {
               staffEmailSent: Boolean(notify?.emailed),
               staffInAppNotified: Boolean(notify?.notifiedInApp),
               staffNotifyError: notify?.error || '',
-              claimsEmailNotified: notify?.claimsEmail || CLAIMS_NOTIFY_EMAIL,
+              claimsEmailNotified: notify?.claimsEmail || (entry.calaimStatusUpdated ? CLAIMS_NOTIFY_EMAIL : ''),
               claimsEmailSent: Boolean(notify?.claimsEmailed),
               claimsEmailError: notify?.claimsEmailError || '',
               caspioPkId: entry.caspioPkId || '',

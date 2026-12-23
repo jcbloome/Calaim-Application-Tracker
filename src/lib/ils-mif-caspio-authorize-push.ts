@@ -902,6 +902,8 @@ export type IlsMifCaspioSetInactiveOutcome = {
     clientId2: string;
     previousCalAimStatus: string;
     newCalAimStatus: string;
+    /** Caspio Kaiser_User_Assignment at the time of the update (staff to notify). */
+    kaiserUserAssignment?: string;
     caspioPkId?: string;
     noteStatus?: 'inserted' | 'skipped' | 'failed';
     noteError?: string;
@@ -943,7 +945,7 @@ export async function setIlsMifMembersCalAimInactiveInCaspio(params: {
         params.baseUrl,
         params.token,
         member,
-        'PK_ID,Client_ID2,CalAIM_Status,Kaiser_Status'
+        'PK_ID,Client_ID2,CalAIM_Status,Kaiser_Status,Kaiser_User_Assignment'
       );
       if (!caspioRow) {
         outcome.failed.push({ rowId, memberName, reason: 'Caspio member not found' });
@@ -1023,6 +1025,9 @@ export async function setIlsMifMembersCalAimInactiveInCaspio(params: {
         clientId2,
         previousCalAimStatus,
         newCalAimStatus: ILS_MIF_CASPIO_INACTIVE_CALAIM_STATUS,
+        kaiserUserAssignment: clean(
+          caspioRow.Kaiser_User_Assignment || caspioRow.kaiser_user_assignment
+        ),
         caspioPkId: pkId || undefined,
         noteStatus,
         noteError,

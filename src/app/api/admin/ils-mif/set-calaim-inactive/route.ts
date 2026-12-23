@@ -7,6 +7,10 @@ import {
   type IlsMifCaspioSetInactiveMemberInput,
 } from '@/lib/ils-mif-caspio-authorize-push';
 import { writeChangeEvents } from '@/lib/global-change-log-server';
+import {
+  notifyKaiserUserAssignmentOfMifUpdate,
+  type MifStaffNotifyResult,
+} from '@/lib/ils-mif-staff-notify';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -69,6 +73,38 @@ export async function POST(request: NextRequest) {
       actorName: staff.staffName,
     });
 
+    // Email the staff member named in Caspio Kaiser_User_Assignment about the status change.
+    const notifications: Array<
+      { rowId: string; memberName: string; assignmentName: string } & MifStaffNotifyResult
+    > = [];
+    for (const entry of outcome.updated) {
+      const assignmentName = clean(entry.kaiserUserAssignment);
+      const reason = clean(members.find((m) => m.rowId === entry.rowId)?.reason);
+      let notify: MifStaffNotifyResult = {
+        emailed: false,
+        notifiedInApp: false,
+        ...(assignmentName ? {} : { error: 'No Kaiser_User_Assignment in Caspio — no staff email sent' }),
+      };
+      if (assignmentName) {
+        notify = await notifyKaiserUserAssignmentOfMifUpdate({
+          adminDb: authz.adminDb as any,
+          actorEmail: staff.staffEmail,
+          actorName: staff.staffName,
+          memberName: entry.memberName,
+          clientId2: entry.clientId2,
+          assignmentName,
+          title: `CalAIM Inactive: ${entry.memberName}`,
+          message:
+            `${entry.memberName} was set to CalAIM_Status Inactive (${entry.newCalAimStatus}) in Caspio from the ILS MIF Consolidator` +
+            ` (was ${entry.previousCalAimStatus || 'unknown'}).` +
+            (reason ? ` Reason: ${reason}.` : '') +
+            ' You are assigned as Kaiser_User_Assignment.',
+          notificationType: 'mif_consolidator_inactive',
+        });
+      }
+      notifications.push({ rowId: entry.rowId, memberName: entry.memberName, assignmentName, ...notify });
+    }
+
     const memberById = new Map(members.map((m) => [m.rowId, m]));
     const ctx = (rowId: string, fallbackClientId2 = '') => {
       const member = memberById.get(rowId);
@@ -102,6 +138,10 @@ export async function POST(request: NextRequest) {
               reason: c.reason,
               memberNoteStatus: entry.noteStatus || '',
               memberNoteError: entry.noteError || '',
+              kaiserUserAssignment: entry.kaiserUserAssignment || '',
+              staffEmailNotified: notifications.find((n) => n.rowId === entry.rowId)?.email || '',
+              staffEmailSent: Boolean(notifications.find((n) => n.rowId === entry.rowId)?.emailed),
+              staffNotifyError: notifications.find((n) => n.rowId === entry.rowId)?.error || '',
               caspioPkId: entry.caspioPkId || '',
             },
           };
@@ -139,6 +179,7 @@ export async function POST(request: NextRequest) {
       updated: outcome.updated,
       skipped: outcome.skipped,
       failed: outcome.failed,
+      notifications,
     });
   } catch (error: any) {
     console.error('ILS MIF set CalAIM inactive failed:', error);

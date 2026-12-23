@@ -384,7 +384,7 @@ export function useCaspioSync({
             : (hit.calaimStatusUpdated || hit.kaiserStatusUpdated) && hit.noteStatus === 'failed'
               ? ` Member note failed: ${hit.noteError || 'unknown error'}.`
               : '';
-        const notifyBit = hit.calaimStatusUpdated
+        const notifyBit = notify || hit.calaimStatusUpdated
           ? [
               notify?.emailed
                 ? `Emailed ${notify.email || kaiserUserAssignment}.`
@@ -774,7 +774,15 @@ export function useCaspioSync({
           description:
             `${hit.memberName}: ${hit.previousCalAimStatus || 'status'} → Inactive.` +
             (hit.noteStatus === 'inserted' ? ' Member note added.' : '') +
-            (hit.noteStatus === 'failed' ? ` Member note failed: ${hit.noteError || 'unknown error'}.` : ''),
+            (hit.noteStatus === 'failed' ? ` Member note failed: ${hit.noteError || 'unknown error'}.` : '') +
+            (() => {
+              const notify = (Array.isArray(body.notifications) ? body.notifications : []).find(
+                (entry: any) => entry.rowId === row.rowId
+              );
+              if (notify?.emailed) return ` Emailed ${notify.email || notify.assignmentName}.`;
+              if (notify?.error) return ` Staff email not sent: ${notify.error}.`;
+              return '';
+            })(),
           className: 'bg-green-100 text-green-900 border-green-200',
         });
         await refreshMemberRowFromCaspio(row);
