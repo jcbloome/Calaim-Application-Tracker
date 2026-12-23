@@ -15,6 +15,7 @@ import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
 import type { ConsolidatorState } from './use-consolidator-state';
 import type { useCaspioSync } from './use-caspio-sync';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { saveIlsMifWorkbookCopy } from '@/lib/ils-mif-workbook-client';
 
 type Toast = ReturnType<typeof useToast>['toast'];
 type AuthUser = ReturnType<typeof useUser>['user'];
@@ -226,6 +227,9 @@ export function useMasterListIo({
         if (!parsed.members.length) continue;
         parsedByFile.set(file.name, parsed.members);
         names.push(file.name);
+        // Keep the original workbook (RTF return tab included) so the Monthly MIF → RTF report can
+        // pull the latest one on demand. Best-effort; never blocks the consolidation.
+        void saveIlsMifWorkbookCopy(file);
         if (parsed.companionSheets.length) {
           uploadCompanionSheets = mergeIlsMifCompanionSheets(
             uploadCompanionSheets,

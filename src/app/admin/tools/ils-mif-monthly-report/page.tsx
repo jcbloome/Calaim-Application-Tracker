@@ -38,12 +38,13 @@ import {
 } from '@/lib/ils-mif-rtf-cs';
 import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { extractIdentitySignals, identityTokenLookupKeys } from '@/lib/member-identity';
+import { fetchLatestIlsMifWorkbookFile, saveIlsMifWorkbookCopy } from '@/lib/ils-mif-workbook-client';
 
 /** RTF return: Authorized + Not interested + Member Died / other inactive CalAIM outcomes. */
 const isMonthlyReportReturnRow = (row: {
   caspioExists: boolean;
-  caspioCalAIMStatus: string;
-  caspioKaiserStatus: string;
+  caspioCalAIMStatus?: string;
+  caspioKaiserStatus?: string;
 }) => {
   if (!row.caspioExists) return false;
   if (isIlsMifNotInterestedStatus(row.caspioCalAIMStatus) || isIlsMifNotInterestedStatus(row.caspioKaiserStatus)) {
@@ -293,6 +294,8 @@ export default function IlsMifMonthlyReportPage() {
   const [loadingMif, setLoadingMif] = useState(false);
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  /** True when the report was built from the consolidator's latest master list (no workbook uploaded). */
+  const [masterOnlyLoaded, setMasterOnlyLoaded] = useState(false);
   const [notesProgress, setNotesProgress] = useState<NotesProgress | null>(null);
   const [rtfProductionDate, setRtfProductionDate] = useState(defaultRtfProductionDate());
   const [rtfReportingPeriod, setRtfReportingPeriod] = useState(defaultRtfReportingPeriod());
@@ -441,12 +444,15 @@ export default function IlsMifMonthlyReportPage() {
   );
 
   const handleUploadMif = useCallback(
-    async (file: File) => {
+    async (file: File, options?: { skipSave?: boolean }) => {
       setLoadingMif(true);
       try {
+        // Save a copy so "Pull latest ILS MIF" works next time without re-uploading.
+        if (!options?.skipSave) void saveIlsMifWorkbookCopy(file);
         const workbookBuffer = await file.arrayBuffer();
         originalWorkbookRef.current = workbookBuffer;
         mifSourceMembersRef.current = [];
+        setMasterOnlyLoaded(false);
         setConsolidatorMatchLabel('');
 
         const parsed = await parseIlsMifSpreadsheetWorkbook(file);
@@ -507,14 +513,92 @@ export default function IlsMifMonthlyReportPage() {
     [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]
   );
 
-  const refreshCaspioAndNotes = useCallback(async () => {
-    const baseMembers = mifSourceMembersRef.current;
-    if (!baseMembers.length) {
+  /** Pull the latest saved ILS MIF workbook (RTF tab included) and run the normal load — no upload needed. */
+  const pullLatestIlsMif = useCallback(async () => {
+    setLoadingMif(true);
+    let file: File;
+    try {
+      file = await fetchLatestIlsMifWorkbookFile();
+    } catch (error: any) {
+      setLoadingMif(false);
       toast({
-        title: 'No MIF loaded',
-        description: 'Upload the monthly MIF once, then use Refresh to pull latest Caspio status and notes.',
+        title: 'No saved ILS MIF found',
+        description: error?.message || 'Upload the original ILS CS MIF workbook once, then pull it on demand.',
         variant: 'destructive',
       });
+      return;
+    }
+    setLoadingMif(false);
+    await handleUploadMif(file, { skipSave: true });
+  }, [handleUploadMif, toast]);
+
+  /** Without an uploaded workbook only the return-list members need notes (keeps the pull fast). */
+  const notesTargetRows = useCallback(
+    (annotated: IlsMifMasterRow[]) =>
+      originalWorkbookRef.current ? annotated : annotated.filter((row) => isMonthlyReportReturnRow(row)),
+    []
+  );
+
+  /**
+   * Build the report straight from the MIF Consolidator's latest master list (+ live Caspio status + notes)
+   * on demand — no workbook upload needed. Upload the original workbook afterwards only to export the RTF.
+   */
+  const loadLatestMasterOnDemand = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const [masterRows, res] = await Promise.all([
+        loadConsolidatorLatestMaster(),
+        fetch('/api/kaiser-members'),
+      ]);
+      if (!masterRows.length) {
+        throw new Error('The MIF Consolidator master list is empty. Upload MIFs in the consolidator first.');
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Failed to load Caspio members (HTTP ${res.status})`);
+      }
+      const members = Array.isArray(data?.members) ? data.members : [];
+      caspioLookupRef.current = buildCaspioLookupMap(members);
+
+      // No workbook is attached to a master-only report; clear any previous upload so export can't mix them.
+      originalWorkbookRef.current = null;
+      rtfTemplateRef.current = null;
+      setSourceFileName('');
+      mifSourceMembersRef.current = masterRows;
+      notesByClientIdRef.current = {};
+
+      const annotated = annotateIlsMifRowsWithCaspioMembers(masterRows, members);
+      setMasterOnlyLoaded(true);
+      setConsolidatorMatchLabel(`Latest consolidator master: ${masterRows.length} members`);
+      setRows(buildRowsFromAnnotated(annotated));
+      toast({
+        title: 'Latest master list loaded',
+        description: `${masterRows.length} members · ${annotated.filter((r) => isMonthlyReportReturnRow(r)).length} on the return list. Loading notes…`,
+      });
+
+      await loadNotesForRows(notesTargetRows(annotated));
+      setRows(buildRowsFromAnnotated(annotated));
+      toast({
+        title: 'Master list ready',
+        description: 'Upload the original ILS MIF workbook when you are ready to download the filled RTF.',
+      });
+    } catch (error: any) {
+      toast({
+        title: 'Could not load master list',
+        description: error?.message || 'Failed to load the consolidator master list.',
+        variant: 'destructive',
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, notesTargetRows, toast]);
+
+  const refreshCaspioAndNotes = useCallback(async () => {
+    const baseMembers = mifSourceMembersRef.current;
+    if (!baseMembers.length || !originalWorkbookRef.current) {
+      // Nothing loaded yet, or a master-only report — re-pull the latest master list on demand
+      // (picks up members added to the consolidator since) instead of requiring an upload.
+      await loadLatestMasterOnDemand();
       return;
     }
 
@@ -547,7 +631,7 @@ export default function IlsMifMonthlyReportPage() {
         description: `Re-matched ${annotated.filter((r) => r.caspioExists).length} of ${annotated.length} (${masterHits} via master). Loading notes…`,
       });
 
-      await loadNotesForRows(annotated);
+      await loadNotesForRows(notesTargetRows(annotated));
       setRows(buildRowsFromAnnotated(annotated));
 
       toast({
@@ -563,7 +647,7 @@ export default function IlsMifMonthlyReportPage() {
     } finally {
       setRefreshing(false);
     }
-  }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]);
+  }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadLatestMasterOnDemand, loadNotesForRows, notesTargetRows, toast]);
 
   const updateRow = useCallback((rowId: string, patch: Partial<MonthlyReportRow>) => {
     setRows((prev) =>
@@ -629,7 +713,7 @@ export default function IlsMifMonthlyReportPage() {
     if (!originalWorkbookRef.current) {
       toast({
         title: 'Original MIF required',
-        description: 'Upload the original ILS MIF workbook first.',
+        description: 'Upload the original ILS MIF workbook to download the filled RTF (the master list alone has no workbook to fill).',
         variant: 'destructive',
       });
       return;
@@ -716,23 +800,45 @@ export default function IlsMifMonthlyReportPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">ILS Monthly MIF → RTF</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Upload the original ILS CS MIF workbook, match the MIF Consolidator latest master list (+ Caspio),
-            auto-fill RTF response fields only, then download the same workbook with RTF populated. Includes
-            Authorized, Not interested, and Member Died / other inactive CalAIM statuses.
+            Pull the latest ILS CS MIF workbook (saved from the MIF Consolidator / previous uploads, RTF tab included),
+            match it to the consolidator master list + live Caspio, auto-fill RTF response fields only, then download
+            the same workbook with RTF populated. Includes Authorized, Not interested, and Member Died / other
+            inactive CalAIM statuses.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
+            disabled={loadingMif || loadingNotes || refreshing}
+            onClick={() => void pullLatestIlsMif()}
+          >
+            {loadingMif ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4 mr-2" />
+            )}
+            Pull latest ILS MIF
+          </Button>
+          <Button
+            type="button"
             variant="outline"
-            disabled={!sourceFileName || loadingMif || loadingNotes || refreshing}
-            onClick={() => void refreshCaspioAndNotes()}
+            disabled={loadingMif || loadingNotes || refreshing}
+            onClick={() => void loadLatestMasterOnDemand()}
           >
             {refreshing || loadingNotes ? (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4 mr-2" />
             )}
+            Load latest master list
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={(!sourceFileName && !masterOnlyLoaded) || loadingMif || loadingNotes || refreshing}
+            onClick={() => void refreshCaspioAndNotes()}
+          >
+            <RefreshCw className="h-4 w-4 mr-2" />
             Refresh Caspio + consolidator + notes
           </Button>
           <Button type="button" disabled={!filteredRows.length || !sourceFileName} onClick={exportFilledWorkbook}>
@@ -746,9 +852,10 @@ export default function IlsMifMonthlyReportPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Original ILS MIF workbook</CardTitle>
           <CardDescription>
-            Upload once. Rows are matched to the MIF Consolidator latest master list, then Kaiser Caspio cache for
-            live status. Use Refresh to re-pull master + Caspio + notes without uploading again. RTF columns come from
-            this workbook&apos;s RTF tab.
+            Click &ldquo;Pull latest ILS MIF&rdquo; to load the most recent saved workbook (every workbook uploaded here or
+            in the MIF Consolidator is saved automatically). You only need to choose a file below for a MIF that hasn&apos;t
+            been uploaded anywhere yet. &ldquo;Load latest master list&rdquo; previews the report without a workbook. RTF
+            columns come from the workbook&apos;s RTF tab.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -769,7 +876,9 @@ export default function IlsMifMonthlyReportPage() {
                 ? `Loaded: ${sourceFileName}${
                     rtfTemplateRef.current ? ` · RTF tab: ${rtfTemplateRef.current.sheetName}` : ''
                   }${consolidatorMatchLabel ? ` · ${consolidatorMatchLabel}` : ''}`
-                : 'No MIF loaded yet'}
+                : masterOnlyLoaded
+                  ? `Showing latest consolidator master${consolidatorMatchLabel ? ` · ${consolidatorMatchLabel}` : ''} — upload the workbook to download the filled RTF`
+                  : 'No MIF loaded yet — click "Pull latest ILS MIF" (or upload a workbook)'}
           </p>
         </CardContent>
       </Card>
@@ -916,7 +1025,7 @@ export default function IlsMifMonthlyReportPage() {
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
-                      Upload the original ILS CS MIF workbook to begin.
+                      Click &ldquo;Pull latest ILS MIF&rdquo; (or upload the original ILS CS MIF workbook) to begin.
                     </td>
                   </tr>
                 ) : (
