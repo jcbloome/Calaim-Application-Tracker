@@ -25,6 +25,33 @@ export async function resolveStaffContactByAssignmentName(
     return { email: emailDirect.toLowerCase(), name: emailDirect.split('@')[0] || emailDirect };
   }
 
+  const matchUserDoc = (docSnap: { id: string; data: () => unknown }): StaffContact | null => {
+    const data = docSnap.data() as Record<string, unknown>;
+    const email = clean(data.email).toLowerCase();
+    if (!email) return null;
+    const fullName = [clean(data.firstName), clean(data.lastName)].filter(Boolean).join(' ');
+    const displayName = clean(data.displayName) || fullName || email;
+    const candidates = [displayName, fullName, email, clean(data.firstName), clean(data.lastName)]
+      .map(normalizeNameKey)
+      .filter(Boolean);
+    if (candidates.includes(targetKey) || candidates.some((c) => c.includes(targetKey) || targetKey.includes(c))) {
+      return { email, name: displayName || fullName || email, uid: docSnap.id };
+    }
+    return null;
+  };
+
+  try {
+    // Users marked Kaiser Staff in Staff Management (may not hold an admin role).
+    const kaiserUsersSnap = await adminDb.collection('users').where('isKaiserStaff', '==', true).get();
+    for (const docSnap of kaiserUsersSnap.docs) {
+      if (Boolean((docSnap.data() as Record<string, unknown>)?.accessSuspended)) continue;
+      const hit = matchUserDoc(docSnap);
+      if (hit) return hit;
+    }
+  } catch (error) {
+    console.warn('[kaiser-staff-contact] Kaiser staff lookup failed:', error);
+  }
+
   try {
     const [adminRolesSnap, superAdminRolesSnap] = await Promise.all([
       adminDb.collection('roles_admin').get(),

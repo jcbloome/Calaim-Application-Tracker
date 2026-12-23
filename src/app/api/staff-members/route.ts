@@ -13,7 +13,51 @@ export async function GET(request: NextRequest) {
     const includeFirebaseAdmins = searchParams.get('includeFirebaseAdmins') === 'true';
     const includeCaspioStaff = searchParams.get('includeCaspioStaff') !== 'false'; // Default to true
 
+    // Only users marked "Kaiser Staff" in Staff Management (same list as Application Pathway),
+    // excluding suspended accounts. Replaces the broader admin / Caspio lists when set.
+    const kaiserStaffOnly = searchParams.get('kaiserStaffOnly') === 'true';
+
     const allStaff: any[] = [];
+
+    if (kaiserStaffOnly) {
+      try {
+        const { adminDb } = await import('@/firebase-admin');
+        const [kaiserUsersSnap, adminRolesSnap, superAdminRolesSnap] = await Promise.all([
+          adminDb.collection('users').where('isKaiserStaff', '==', true).get(),
+          adminDb.collection('roles_admin').get(),
+          adminDb.collection('roles_super_admin').get(),
+        ]);
+        const adminIds = new Set(adminRolesSnap.docs.map((d: { id: string }) => d.id));
+        const superAdminIds = new Set(superAdminRolesSnap.docs.map((d: { id: string }) => d.id));
+        for (const d of kaiserUsersSnap.docs) {
+          const userData = d.data() as Record<string, unknown>;
+          if (Boolean(userData?.accessSuspended)) continue;
+          const email = String(userData.email || '').trim();
+          const fullName = `${String(userData.firstName || '').trim()} ${String(userData.lastName || '').trim()}`.trim();
+          const name = fullName || String(userData.displayName || '').trim() || email;
+          if (!name) continue;
+          allStaff.push({
+            id: d.id,
+            name,
+            email,
+            role: superAdminIds.has(d.id) ? 'Super Admin' : adminIds.has(d.id) ? 'Admin' : 'Staff',
+            source: 'firebase',
+          });
+        }
+        allStaff.sort((a, b) => a.name.localeCompare(b.name));
+        return NextResponse.json({
+          success: true,
+          staff: allStaff,
+          counts: { total: allStaff.length, caspio: 0, firebase: allStaff.length },
+        });
+      } catch (error: any) {
+        console.error('❌ Error fetching Kaiser staff:', error);
+        return NextResponse.json(
+          { success: false, error: 'Failed to fetch Kaiser staff', details: error.message },
+          { status: 500 }
+        );
+      }
+    }
 
     // Fetch Firebase admin users if requested
     if (includeFirebaseAdmins) {

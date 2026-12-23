@@ -301,7 +301,7 @@ export function useCaspioSync({
     let loaded: Array<{ id: string; name: string; email: string }> = [];
     try {
       const res = await fetch(
-        '/api/staff-members?includeFirebaseAdmins=true&includeCaspioStaff=false',
+        '/api/staff-members?kaiserStaffOnly=true',
         { cache: 'no-store', headers: await firebaseAuthHeaders() }
       );
       const data = (await res.json().catch(() => ({}))) as {
