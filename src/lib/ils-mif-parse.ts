@@ -58,6 +58,8 @@ export type IlsMifMasterRow = {
   caspioCalAIMStatus?: string;
   /** Caspio Kaiser_Status when matched (e.g. T2038 Requested). */
   caspioKaiserStatus?: string;
+  /** ISO time the Caspio status fields above were last pulled live from Caspio. */
+  caspioCheckedAtIso?: string;
   /** Caspio Kaiser_User_Assignment (staff name) when matched. */
   caspioKaiserUserAssignment?: string;
   /**
@@ -3536,6 +3538,7 @@ export function recoverIlsMifRowProvenance(
       caspioMatchedBy: row.caspioMatchedBy,
       caspioCalAIMStatus: row.caspioCalAIMStatus,
       caspioKaiserStatus: row.caspioKaiserStatus,
+      caspioCheckedAtIso: row.caspioCheckedAtIso,
       caspioKaiserUserAssignment: row.caspioKaiserUserAssignment,
       markKaiserInactive: Boolean(row.markKaiserInactive || richer.markKaiserInactive),
       caspioOtherPlanExists: Boolean(row.caspioOtherPlanExists),
@@ -4242,6 +4245,7 @@ export function buildIlsMifFirestoreMasterPayload(
     caspioMatchedBy: row.caspioMatchedBy || '',
     caspioCalAIMStatus: row.caspioCalAIMStatus || '',
     caspioKaiserStatus: row.caspioKaiserStatus || '',
+    caspioCheckedAtIso: row.caspioCheckedAtIso || '',
     caspioKaiserUserAssignment: row.caspioKaiserUserAssignment || '',
     caspioAuthorizationStartT2038: row.caspioAuthorizationStartT2038 || '',
     caspioAuthorizationEndT2038: row.caspioAuthorizationEndT2038 || '',

@@ -245,7 +245,16 @@ export function MasterRowsTable({
                           title="Current values in Caspio as of the last check / Re-check Caspio"
                         >
                           <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Caspio now
+                            {row.caspioCheckedAtIso ? 'Caspio now' : 'Caspio (last saved)'}
+                          </div>
+                          <div
+                            className={
+                              row.caspioCheckedAtIso ? 'text-[10px] text-muted-foreground' : 'text-[10px] text-amber-700'
+                            }
+                          >
+                            {row.caspioCheckedAtIso
+                              ? `Pulled live ${new Date(row.caspioCheckedAtIso).toLocaleString()}`
+                              : 'Not pulled live — click Re-check Caspio to refresh'}
                           </div>
                           <div>
                             <span className="text-muted-foreground">CalAIM_Status:</span>{' '}

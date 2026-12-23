@@ -69,7 +69,7 @@ export function useCaspioSync({
   ) => {
     const authHeaders = await firebaseAuthHeaders().catch(() => ({}));
     try {
-      return await fetchKaiserMembers({
+      const live = await fetchKaiserMembers({
         source: 'caspio',
         refresh: true,
         requireNonEmpty: true,
@@ -77,6 +77,10 @@ export function useCaspioSync({
         ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
         retryAction,
       });
+      return {
+        ...live,
+        usedCache: String(live.meta?.source || '').toLowerCase().includes('firestore'),
+      };
     } catch (error) {
       if (!isCaspioTokenError(error)) throw error;
       toast({
@@ -86,13 +90,14 @@ export function useCaspioSync({
           'Caspio token request failed (invalid client). Re-check continues with cached Kaiser members so you can keep working.',
       });
       try {
-        return await fetchKaiserMembers({
+        const cached = await fetchKaiserMembers({
           source: 'cache',
           requireNonEmpty: true,
           headers: authHeaders,
           ...(options?.clientId2 ? { clientId2: options.clientId2 } : {}),
           retryAction,
         });
+        return { ...cached, usedCache: true };
       } catch (cacheError) {
         // Keep the original Caspio auth error as the primary cause if both live + cache fail.
         throw error instanceof Error ? error : cacheError;
@@ -113,7 +118,7 @@ export function useCaspioSync({
     setIsMatching(true);
     try {
       // Primary match: Kaiser Caspio only (ILS Kaiser intake workflow).
-      const { members: kaiserMembers } = await fetchKaiserMembersForConsolidator(
+      const { members: kaiserMembers, usedCache: kaiserFromCache } = await fetchKaiserMembersForConsolidator(
         'click Re-check Caspio again'
       );
       // Secondary: full members cache to flag rows already in Caspio under Health Net / other MCO.
@@ -179,8 +184,13 @@ export function useCaspioSync({
       }
 
       const kaiserAnnotated = annotateIlsMifRowsWithCaspioMembers(canonical, kaiserMembers);
+      const caspioPulledAtIso = new Date().toISOString();
       const annotated = annotateIlsMifRowsWithOtherPlanMembers(kaiserAnnotated, allMembers).map((row) => {
-        let next = row;
+        // Stamp rows only when statuses came live from Caspio (not the saved Firestore mirror), so the
+        // UI can show when Caspio was really queried and flag older/mirrored values.
+        let next: IlsMifMasterRow = kaiserFromCache
+          ? { ...row, caspioCheckedAtIso: '' }
+          : { ...row, caspioCheckedAtIso: caspioPulledAtIso };
         // Preserve staff-marked Kaiser Inactive across re-check.
         const prior = workingRows.find((r) => r.rowId === row.rowId);
         if (prior?.markKaiserInactive) next = { ...next, markKaiserInactive: true };
@@ -518,7 +528,7 @@ export function useCaspioSync({
       const liveClientId2 = String(
         liveRow.caspioMatchedClientId2 || liveRow.clientId2 || ''
       ).trim();
-      const { members: kaiserMembers } = await fetchKaiserMembersForConsolidator(
+      const { members: kaiserMembers, usedCache: rowFromCache } = await fetchKaiserMembersForConsolidator(
         'click Re-check Caspio on this row again',
         liveClientId2 ? { clientId2: liveClientId2 } : undefined
       );
@@ -538,7 +548,10 @@ export function useCaspioSync({
 
       const kaiserAnnotated = annotateIlsMifRowsWithCaspioMembers([liveRow], kaiserMembers);
       const annotated = annotateIlsMifRowsWithOtherPlanMembers(kaiserAnnotated, allMembers);
-      let refreshed = forDisplay(annotated[0] || liveRow);
+      let refreshed = forDisplay({
+        ...(annotated[0] || liveRow),
+        caspioCheckedAtIso: rowFromCache ? '' : new Date().toISOString(),
+      });
       const aliasSet = new Set(ilsMifIdentityAliasKeys(liveRow));
       let richerProvenance: IlsMifMasterRow | null = null;
       // First, try to recover MIF provenance from rows already loaded in memory.
@@ -656,7 +669,7 @@ export function useCaspioSync({
           authorizationStartT2038: refreshed.authorizationStartT2038 || '',
           authorizationEndT2038: refreshed.authorizationEndT2038 || '',
           markKaiserInactive: Boolean(refreshed.markKaiserInactive),
-          caspioCheckedAtIso: new Date().toISOString(),
+          caspioCheckedAtIso: refreshed.caspioCheckedAtIso || '',
         };
         try {
           await setDoc(doc(firestore, ILS_MIF_MASTER_COLLECTION, docId), caspioPatch, { merge: true });
