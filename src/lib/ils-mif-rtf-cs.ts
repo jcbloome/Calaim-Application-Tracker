@@ -43,38 +43,22 @@ export type FirstLastNoteSummary = {
   lastNoteText: string;
 };
 
-const PENDING_OUTREACH_STATUSES = new Set([
-  'T2038, Not Requested, Doc Collection',
-  'T2038 Request Ready',
-  'T2038 Requested',
-  'T2038 received, Need First Contact',
-]);
+/** Lowercase, punctuation → spaces, so "T2038, Not Requested" / "t2038 not requested" compare equal. */
+const statusKey = (value: string) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 
-const IN_OUTREACH_STATUSES = new Set([
-  'T2038 received, Unreachable',
-  'T2038 received, doc collection',
-  'T2038_Auth_Email_Kaiser',
-  'RN Visit Needed',
-  'RN/MSW Scheduled',
-  'RN Visit Complete',
-  'RN Visit Complete, Pending Signatures',
-  'Tier Level Requested',
-  'Tier Level Received',
-  'Tier Level Appeal',
-  'RCFE Needed',
-  'RCFE_Located',
-  'R&B Needed',
-  'R&B Requested',
-  'R&B Signed',
-  'ILS/RCFE Contract Email Needed',
-  'ILS/RCFE Contract Email Sent',
-  'ILS/RCFE_Member_At_RCFE_Need_Conf',
-]);
-
-const DELIVERING_SERVICE_STATUSES = new Set([
-  'Final- Member at RCFE',
-  'Placed',
-  'On H2022 Revisits',
+/**
+ * Code 1 — Pending Outreach: no service activity yet. "T2038 received, Need First Contact" plus the
+ * earlier pre-authorization statuses (request ready / requested). "T2038, Not Requested, Doc Collection"
+ * is NOT pending — document collection is activity, so it counts as Delivering Service (Code 3).
+ */
+const PENDING_OUTREACH_KEYS = new Set([
+  statusKey('T2038 Request Ready'),
+  statusKey('T2038 Requested'),
+  statusKey('T2038 received, Need First Contact'),
 ]);
 
 const DISCONTINUED_STATUSES = new Set([
@@ -84,36 +68,35 @@ const DISCONTINUED_STATUSES = new Set([
   'Not interested',
 ]);
 
-const normalizeStatusLoose = (value: string) =>
-  String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+/**
+ * Current Caspio Kaiser_Status values that mean the member has been housed: the Cover Sheet stages
+ * (Cover Sheet Package Needed / Sent to ILS / Returned from ILS / Cover Sheet with H2022 Sent to RCFE).
+ * "Final- Member at RCFE" is no longer used.
+ */
 export function isHousedEligibleKaiserStatus(kaiserStatus: string): boolean {
-  const normalized = normalizeKaiserStatusName(String(kaiserStatus || '').trim());
-  if (!normalized) return false;
-  if (DELIVERING_SERVICE_STATUSES.has(normalized)) return true;
-  const loose = normalizeStatusLoose(normalized);
-  if (loose === 'placed') return true;
-  if (loose.includes('final') && loose.includes('rcfe') && loose.includes('member at rcfe')) return true;
-  if (loose.includes('h2022') && loose.includes('revisit')) return true;
-  return false;
+  return statusKey(String(kaiserStatus || '')).startsWith('cover sheet');
 }
 
-/** Returns 1 when RCFE is set and Kaiser status indicates housed; otherwise blank (leave RTF cell empty). */
+/**
+ * Returns 1 when the Kaiser status shows the member has been housed AND Caspio has an RCFE_Name
+ * (every housed member should have one); otherwise blank (leave RTF cell empty).
+ */
 export function deriveHasMemberBeenHoused(
   rcfeName: string,
   kaiserStatus: string
 ): typeof HAS_MEMBER_HOUSED_YES | typeof HAS_MEMBER_HOUSED_NO | '' {
-  const rcfe = String(rcfeName || '').trim();
-  if (!rcfe) return '';
-  if (!isHousedEligibleKaiserStatus(kaiserStatus)) return '';
-  return HAS_MEMBER_HOUSED_YES;
+  if (!String(rcfeName || '').trim()) return '';
+  return isHousedEligibleKaiserStatus(kaiserStatus) ? HAS_MEMBER_HOUSED_YES : '';
 }
 
+/**
+ * ILS RTF engagement code from Caspio Kaiser_Status:
+ *  4 Services Discontinued — Not interested / Member Died / inactive
+ *  1 Pending Outreach      — T2038 received, Need First Contact (and T2038 Request Ready / Requested)
+ *  2 Currently in Outreach — T2038 received, Unreachable
+ *  3 Delivering Service    — every other status showing activity (doc collection, RN visits, tier, RCFE, R&B,
+ *                            vetting, contracts, cover sheet …)
+ */
 export function mapKaiserStatusToCsEngagement(kaiserStatus: string): CsMemberEngagementCode {
   const normalized = normalizeKaiserStatusName(String(kaiserStatus || '').trim());
   if (!normalized) return 1;
@@ -121,13 +104,10 @@ export function mapKaiserStatusToCsEngagement(kaiserStatus: string): CsMemberEng
   if (canonicalInactiveCalaimStatus(normalized)) return 4;
   // Member declined / no longer interested → ILS RTF code 4 (Services Discontinued)
   if (isNotInterestedKaiserStatus(normalized) || DISCONTINUED_STATUSES.has(normalized)) return 4;
-  if (DELIVERING_SERVICE_STATUSES.has(normalized)) return 3;
-  const loose = normalizeStatusLoose(normalized);
-  if (loose === 'placed') return 3;
-  if (loose.includes('h2022') && loose.includes('revisit')) return 3;
-  if (PENDING_OUTREACH_STATUSES.has(normalized)) return 1;
-  if (IN_OUTREACH_STATUSES.has(normalized)) return 2;
-  return 2;
+  const key = statusKey(normalized);
+  if (PENDING_OUTREACH_KEYS.has(key)) return 1;
+  if (key.includes('unreachable')) return 2;
+  return 3;
 }
 
 export function formatRtfDate(value: unknown): string {

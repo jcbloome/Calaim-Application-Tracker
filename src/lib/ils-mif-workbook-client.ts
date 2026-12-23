@@ -53,7 +53,22 @@ export async function fetchLatestIlsMifWorkbookFile(): Promise<File> {
   }
   const fileName = decodeURIComponent(res.headers.get('X-File-Name') || 'ILS_MIF.xlsx');
   const blob = await res.blob();
+  const uploadedAtMs = Date.parse(res.headers.get('X-Uploaded-At') || '');
   return new File([blob], fileName, {
     type: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    // Carries the server-side saved time so callers can tell whether a newer workbook has been saved.
+    ...(Number.isFinite(uploadedAtMs) ? { lastModified: uploadedAtMs } : {}),
   });
+}
+
+/** Metadata of the latest saved workbook (no download). Returns null when none is saved or on any error. */
+export async function fetchLatestIlsMifWorkbookMeta(): Promise<SavedIlsMifWorkbookMeta | null> {
+  try {
+    const res = await fetch(`${WORKBOOK_API}?meta=1`, { cache: 'no-store', headers: await firebaseAuthHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) return null;
+    return data.workbook as SavedIlsMifWorkbookMeta;
+  } catch {
+    return null;
+  }
 }

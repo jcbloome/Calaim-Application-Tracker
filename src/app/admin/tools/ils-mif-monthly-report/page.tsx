@@ -38,7 +38,11 @@ import {
 } from '@/lib/ils-mif-rtf-cs';
 import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { extractIdentitySignals, identityTokenLookupKeys } from '@/lib/member-identity';
-import { fetchLatestIlsMifWorkbookFile, saveIlsMifWorkbookCopy } from '@/lib/ils-mif-workbook-client';
+import {
+  fetchLatestIlsMifWorkbookFile,
+  fetchLatestIlsMifWorkbookMeta,
+  saveIlsMifWorkbookCopy,
+} from '@/lib/ils-mif-workbook-client';
 
 /** RTF return: Authorized + Not interested + Member Died / other inactive CalAIM outcomes. */
 const isMonthlyReportReturnRow = (row: {
@@ -218,7 +222,8 @@ function buildCaspioLookupMap(members: any[]): Map<string, CaspioMemberLookup> {
     if (!clientId2) continue;
     const raw = (member?.caspioRaw || member || {}) as Record<string, unknown>;
     map.set(clientId2, {
-      rcfeName: String(member?.RCFE_Name || member?.ispFacilityName || '').trim(),
+      // Caspio RCFE_Name only — ISP current location is not the RCFE and must not mark a member housed.
+      rcfeName: String(member?.RCFE_Name || raw?.RCFE_Name || '').trim(),
       authorizationNumber: pickCaspioAuthNumber(raw),
       authorizationEndT2038: pickCaspioAuthEnd(raw),
       kaiserStatus: String(member?.Kaiser_Status || member?.Kaiser_ID_Status || '').trim(),
@@ -280,6 +285,113 @@ function buildReportRowFromMif(
   };
 }
 
+/** Compact list of the Kaiser_Status values (with counts) a stat card is pulling from. */
+function StatusMix({
+  label,
+  entries,
+  activeStatus,
+  onSelectStatus,
+}: {
+  label: string;
+  entries: Array<{ status: string; count: number }>;
+  activeStatus?: string;
+  onSelectStatus?: (status: string) => void;
+}) {
+  if (!entries.length) return null;
+  return (
+    <div className="mt-2 border-t pt-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <ul className="mt-1 space-y-0.5 text-[11px] leading-snug text-muted-foreground">
+        {entries.map((entry) => (
+          <li key={entry.status}>
+            <button
+              type="button"
+              className={`flex w-full justify-between gap-2 rounded px-1 text-left hover:bg-muted ${
+                activeStatus === entry.status ? 'bg-muted font-semibold text-foreground' : ''
+              }`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectStatus?.(entry.status);
+              }}
+              title={`Show ${entry.count} member(s) with ${entry.status}`}
+            >
+              <span>{entry.status}</span>
+              <span className="font-medium text-foreground">{entry.count}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type ReportCardFilter = 'housed' | 'pending' | 'delivering' | 'discontinued';
+
+const REPORT_CARD_FILTER_LABELS: Record<ReportCardFilter, string> = {
+  housed: 'Has been housed',
+  pending: 'Pending outreach (Code 1)',
+  delivering: 'Delivering service (Code 3)',
+  discontinued: 'Services discontinued (Code 4)',
+};
+
+/** Fields the user edits by hand in the preview — remembered per member so they survive reloads/refreshes. */
+const EDITABLE_ROW_FIELDS = ['engagementCode', 'outreachMethod', 'dateOfOutreachAttempt', 'authorizationNumber'] as const;
+type EditableRowField = (typeof EDITABLE_ROW_FIELDS)[number];
+type RowEdits = Record<string, Partial<Pick<MonthlyReportRow, EditableRowField>>>;
+
+type SavedReportSnapshot = {
+  savedAtIso: string;
+  sourceFileName: string;
+  masterOnlyLoaded: boolean;
+  consolidatorMatchLabel: string;
+  /** Server-side saved time (ms) of the workbook this report was built from. */
+  workbookStampMs: number;
+  rows: MonthlyReportRow[];
+};
+
+/** Browser-side cache so you can leave the page and pick up where you left off (per signed-in user). */
+const reportCacheKey = (kind: 'snapshot' | 'edits' | 'meta', uid: string) => `ils-mif-rtf-v1:${kind}:${uid}`;
+
+function readReportCache<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReportCache(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full/blocked — the report still works, it just won't be remembered.
+  }
+}
+
+function clearReportCache(uid: string) {
+  try {
+    (['snapshot', 'edits', 'meta'] as const).forEach((kind) => window.localStorage.removeItem(reportCacheKey(kind, uid)));
+  } catch {
+    // ignore
+  }
+}
+
+function rowMatchesCardFilter(row: MonthlyReportRow, filter: ReportCardFilter | null): boolean {
+  switch (filter) {
+    case 'housed':
+      return row.hasMemberBeenHoused === 1;
+    case 'pending':
+      return row.engagementCode === 1;
+    case 'delivering':
+      return row.engagementCode === 3;
+    case 'discontinued':
+      return row.engagementCode === 4;
+    default:
+      return true;
+  }
+}
+
 export default function IlsMifMonthlyReportPage() {
   const { toast } = useToast();
   const auth = useAuth();
@@ -291,6 +403,9 @@ export default function IlsMifMonthlyReportPage() {
   const [consolidatorMatchLabel, setConsolidatorMatchLabel] = useState('');
   const [rows, setRows] = useState<MonthlyReportRow[]>([]);
   const [search, setSearch] = useState('');
+  const [cardFilter, setCardFilter] = useState<ReportCardFilter | null>(null);
+  const [statusFilter, setStatusFilter] = useState('');
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const [loadingMif, setLoadingMif] = useState(false);
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -299,6 +414,15 @@ export default function IlsMifMonthlyReportPage() {
   const [notesProgress, setNotesProgress] = useState<NotesProgress | null>(null);
   const [rtfProductionDate, setRtfProductionDate] = useState(defaultRtfProductionDate());
   const [rtfReportingPeriod, setRtfReportingPeriod] = useState(defaultRtfReportingPeriod());
+
+  /** Hand edits per member (engagement code, outreach method/date, auth #) — re-applied after every load. */
+  const editsRef = useRef<RowEdits>({});
+  /** Server-side saved time (ms) of the workbook currently loaded. */
+  const workbookStampRef = useRef(0);
+  const autoLoadStartedRef = useRef(false);
+  const cacheHydratedRef = useRef(false);
+  const [restoredAtIso, setRestoredAtIso] = useState('');
+  const [autoLoading, setAutoLoading] = useState(false);
 
   const notesByClientIdRef = useRef<Record<string, MemberNote[]>>({});
   const caspioLookupRef = useRef<Map<string, CaspioMemberLookup>>(new Map());
@@ -370,12 +494,33 @@ export default function IlsMifMonthlyReportPage() {
     return notes;
   }, []);
 
+  const editsScopeRef = useRef('');
+
+  const persistEdits = useCallback(() => {
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return;
+    writeReportCache(reportCacheKey('edits', uid), { scope: editsScopeRef.current, edits: editsRef.current });
+  }, [auth]);
+
+  /** Hand edits belong to one workbook/report — a different one starts clean so old edits can't leak in. */
+  const applyEditsScope = useCallback(
+    (scope: string) => {
+      if (editsScopeRef.current === scope) return;
+      editsScopeRef.current = scope;
+      editsRef.current = {};
+      persistEdits();
+    },
+    [persistEdits]
+  );
+
   const buildRowsFromAnnotated = useCallback((annotated: IlsMifMasterRow[]) => {
     return annotated.map((row) => {
       const clientId2 = String(row.caspioMatchedClientId2 || '').trim();
       const notes = clientId2 ? notesByClientIdRef.current[clientId2] || [] : [];
       const lookup = clientId2 ? caspioLookupRef.current.get(clientId2) : undefined;
-      return buildReportRowFromMif(row, notes, lookup);
+      const built = buildReportRowFromMif(row, notes, lookup);
+      const edits = editsRef.current[built.rowId];
+      return edits ? { ...built, ...edits } : built;
     });
   }, []);
 
@@ -444,11 +589,20 @@ export default function IlsMifMonthlyReportPage() {
   );
 
   const handleUploadMif = useCallback(
-    async (file: File, options?: { skipSave?: boolean }) => {
+    async (file: File, options?: { skipSave?: boolean; workbookStampMs?: number }) => {
       setLoadingMif(true);
       try {
+        setRestoredAtIso('');
+        applyEditsScope(options?.skipSave ? `wb:${options.workbookStampMs || 0}` : `upload:${Date.now()}`);
         // Save a copy so "Pull latest ILS MIF" works next time without re-uploading.
-        if (!options?.skipSave) void saveIlsMifWorkbookCopy(file);
+        if (options?.skipSave) {
+          if (options.workbookStampMs) workbookStampRef.current = options.workbookStampMs;
+        } else {
+          void saveIlsMifWorkbookCopy(file).then((meta) => {
+            const ms = meta ? Date.parse(meta.uploadedAtIso) : NaN;
+            if (Number.isFinite(ms)) workbookStampRef.current = ms;
+          });
+        }
         const workbookBuffer = await file.arrayBuffer();
         originalWorkbookRef.current = workbookBuffer;
         mifSourceMembersRef.current = [];
@@ -510,7 +664,7 @@ export default function IlsMifMonthlyReportPage() {
         setLoadingMif(false);
       }
     },
-    [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]
+    [applyEditsScope, buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, toast]
   );
 
   /** Pull the latest saved ILS MIF workbook (RTF tab included) and run the normal load — no upload needed. */
@@ -526,11 +680,24 @@ export default function IlsMifMonthlyReportPage() {
         description: error?.message || 'Upload the original ILS CS MIF workbook once, then pull it on demand.',
         variant: 'destructive',
       });
-      return;
+      return false;
     }
     setLoadingMif(false);
-    await handleUploadMif(file, { skipSave: true });
+    setRestoredAtIso('');
+    await handleUploadMif(file, { skipSave: true, workbookStampMs: file.lastModified });
+    return true;
   }, [handleUploadMif, toast]);
+
+  /** Re-attach the saved workbook (RTF tab + source members) to a restored report without rebuilding it. */
+  const attachSavedWorkbook = useCallback(async (file: File) => {
+    const workbookBuffer = await file.arrayBuffer();
+    const parsed = await parseIlsMifSpreadsheetWorkbook(file);
+    const wb = XLSX.read(workbookBuffer, { type: 'array', cellDates: true });
+    originalWorkbookRef.current = workbookBuffer;
+    rtfTemplateRef.current = parseIlsRtfTemplateFromWorkbook(wb, XLSX, file.name);
+    mifSourceMembersRef.current = parsed.members;
+    workbookStampRef.current = file.lastModified;
+  }, []);
 
   /** Without an uploaded workbook only the return-list members need notes (keeps the pull fast). */
   const notesTargetRows = useCallback(
@@ -561,6 +728,9 @@ export default function IlsMifMonthlyReportPage() {
       caspioLookupRef.current = buildCaspioLookupMap(members);
 
       // No workbook is attached to a master-only report; clear any previous upload so export can't mix them.
+      setRestoredAtIso('');
+      applyEditsScope('master');
+      workbookStampRef.current = 0;
       originalWorkbookRef.current = null;
       rtfTemplateRef.current = null;
       setSourceFileName('');
@@ -591,7 +761,7 @@ export default function IlsMifMonthlyReportPage() {
     } finally {
       setRefreshing(false);
     }
-  }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, notesTargetRows, toast]);
+  }, [applyEditsScope, buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadNotesForRows, notesTargetRows, toast]);
 
   const refreshCaspioAndNotes = useCallback(async () => {
     const baseMembers = mifSourceMembersRef.current;
@@ -650,6 +820,14 @@ export default function IlsMifMonthlyReportPage() {
   }, [buildRowsFromAnnotated, loadConsolidatorLatestMaster, loadLatestMasterOnDemand, loadNotesForRows, notesTargetRows, toast]);
 
   const updateRow = useCallback((rowId: string, patch: Partial<MonthlyReportRow>) => {
+    const editPatch: RowEdits[string] = {};
+    for (const field of EDITABLE_ROW_FIELDS) {
+      if (field in patch) (editPatch as Record<string, unknown>)[field] = patch[field];
+    }
+    if (Object.keys(editPatch).length) {
+      editsRef.current = { ...editsRef.current, [rowId]: { ...editsRef.current[rowId], ...editPatch } };
+      persistEdits();
+    }
     setRows((prev) =>
       prev.map((row) => {
         if (row.rowId !== rowId) return row;
@@ -660,7 +838,110 @@ export default function IlsMifMonthlyReportPage() {
         return next;
       })
     );
-  }, []);
+  }, [persistEdits]);
+
+  /** Latest saved workbook → full pull; otherwise fall back to the consolidator master list. */
+  const loadLatestAvailable = useCallback(async () => {
+    const latest = await fetchLatestIlsMifWorkbookMeta();
+    if (latest) await pullLatestIlsMif();
+    else await loadLatestMasterOnDemand();
+  }, [loadLatestMasterOnDemand, pullLatestIlsMif]);
+
+  /**
+   * On open: restore the report you were working on instantly from this browser's cache (rows, notes, your edits,
+   * RTF dates), then check whether a newer ILS MIF was saved (e.g. uploaded in the MIF Consolidator). Nothing
+   * cached yet → auto-pull the latest saved ILS MIF.
+   */
+  useEffect(() => {
+    if (!canAccessIlsTools || !firestore || autoLoadStartedRef.current) return;
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return;
+    autoLoadStartedRef.current = true;
+
+    const savedEdits = readReportCache<{ scope?: string; edits?: RowEdits }>(reportCacheKey('edits', uid));
+    if (savedEdits?.edits) {
+      editsRef.current = savedEdits.edits;
+      editsScopeRef.current = savedEdits.scope || '';
+    }
+    const meta = readReportCache<{ rtfProductionDate?: string; rtfReportingPeriod?: string }>(
+      reportCacheKey('meta', uid)
+    );
+    if (meta?.rtfProductionDate) setRtfProductionDate(meta.rtfProductionDate);
+    if (meta?.rtfReportingPeriod) setRtfReportingPeriod(meta.rtfReportingPeriod);
+    cacheHydratedRef.current = true;
+
+    const snapshot = readReportCache<SavedReportSnapshot>(reportCacheKey('snapshot', uid));
+    void (async () => {
+      setAutoLoading(true);
+      try {
+        if (snapshot?.rows?.length) {
+          setRows(snapshot.rows);
+          setSourceFileName(snapshot.sourceFileName || '');
+          setMasterOnlyLoaded(Boolean(snapshot.masterOnlyLoaded));
+          setConsolidatorMatchLabel(snapshot.consolidatorMatchLabel || '');
+          setRestoredAtIso(snapshot.savedAtIso || '');
+          workbookStampRef.current = snapshot.workbookStampMs || 0;
+
+          const latest = await fetchLatestIlsMifWorkbookMeta();
+          if (!latest) return; // nothing saved on the server — keep the restored report as is
+          const latestMs = Date.parse(latest.uploadedAtIso);
+          if (snapshot.sourceFileName && latestMs === snapshot.workbookStampMs) {
+            // Same ILS MIF as the cached report: just re-attach the workbook (RTF tab) so Export works.
+            await attachSavedWorkbook(await fetchLatestIlsMifWorkbookFile());
+            return;
+          }
+          // A newer ILS MIF was saved since — rebuild from it (hand edits only carry over to the same workbook).
+          await pullLatestIlsMif();
+          return;
+        }
+        await loadLatestAvailable();
+      } catch (error) {
+        console.warn('ILS MIF RTF auto-load failed:', error);
+      } finally {
+        setAutoLoading(false);
+      }
+    })();
+  }, [attachSavedWorkbook, auth, canAccessIlsTools, firestore, loadLatestAvailable, pullLatestIlsMif]);
+
+  /** Remember the report (rows, notes, status) so leaving and coming back restores it instantly. */
+  useEffect(() => {
+    if (!cacheHydratedRef.current || !rows.length || loadingMif || refreshing || loadingNotes) return;
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return;
+    const timer = window.setTimeout(() => {
+      const snapshot: SavedReportSnapshot = {
+        savedAtIso: new Date().toISOString(),
+        sourceFileName,
+        masterOnlyLoaded,
+        consolidatorMatchLabel,
+        workbookStampMs: workbookStampRef.current,
+        rows,
+      };
+      writeReportCache(reportCacheKey('snapshot', uid), snapshot);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [auth, consolidatorMatchLabel, loadingMif, loadingNotes, masterOnlyLoaded, refreshing, rows, sourceFileName]);
+
+  const persistRtfMeta = useCallback(
+    (next: { rtfProductionDate: string; rtfReportingPeriod: string }) => {
+      const uid = auth?.currentUser?.uid;
+      if (uid) writeReportCache(reportCacheKey('meta', uid), next);
+    },
+    [auth]
+  );
+
+  /** Throw away the remembered report + hand edits and rebuild from the latest saved ILS MIF. */
+  const discardSavedWork = useCallback(async () => {
+    const uid = auth?.currentUser?.uid;
+    if (uid) clearReportCache(uid);
+    editsRef.current = {};
+    editsScopeRef.current = '';
+    setRestoredAtIso('');
+    setRows([]);
+    setCardFilter(null);
+    setStatusFilter('');
+    await loadLatestAvailable();
+  }, [auth, loadLatestAvailable]);
 
   /** RTF return: Authorized members, plus Not interested / no longer interested (Services Discontinued). */
   const reportRows = useMemo(() => rows.filter((row) => isMonthlyReportReturnRow(row)), [rows]);
@@ -678,22 +959,45 @@ export default function IlsMifMonthlyReportPage() {
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return reportRows;
     return reportRows.filter((row) => {
+      if (!rowMatchesCardFilter(row, cardFilter)) return false;
+      if (statusFilter && (row.caspioKaiserStatus.trim() || '(blank)') !== statusFilter) return false;
+      if (!q) return true;
       const hay = [
         row.memberFirstName,
         row.memberLastName,
+        `${row.memberFirstName} ${row.memberLastName}`,
+        `${row.memberLastName}, ${row.memberFirstName}`,
         row.memberMrn,
         row.memberMediCalNum,
         row.caspioMatchedClientId2,
         row.caspioKaiserStatus,
+        row.caspioCalAIMStatus,
         row.rcfeName,
+        row.authorizationNumber,
+        // RTF status: the engagement code/label and housed flag shown in the report.
+        `${row.engagementCode} ${CS_ENGAGEMENT_LABELS[row.engagementCode] || ''} code ${row.engagementCode}`,
+        row.hasMemberBeenHoused === 1 ? 'housed' : '',
       ]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [reportRows, search]);
+  }, [reportRows, search, cardFilter, statusFilter]);
+
+  const filterActive = Boolean(cardFilter || statusFilter || search.trim());
+
+  const applyCardFilter = useCallback((filter: ReportCardFilter, status = '') => {
+    setCardFilter(filter);
+    setStatusFilter(status);
+    window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setCardFilter(null);
+    setStatusFilter('');
+    setSearch('');
+  }, []);
 
   const stats = useMemo(() => {
     const matched = rows.filter((r) => r.caspioExists).length;
@@ -709,6 +1013,42 @@ export default function IlsMifMonthlyReportPage() {
     return { matched, unmatched, housed, byEngagement };
   }, [rows, reportRows]);
 
+  /** Which Caspio Kaiser_Status values feed each stat card (with counts), shown under the cards. */
+  const statusMixes = useMemo(() => {
+    const mix = (include: (row: MonthlyReportRow) => boolean) => {
+      const counts = new Map<string, number>();
+      for (const row of reportRows) {
+        if (!include(row)) continue;
+        const key = row.caspioKaiserStatus.trim() || '(blank)';
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return Array.from(counts.entries())
+        .map(([status, count]) => ({ status, count }))
+        .sort((a, b) => b.count - a.count);
+    };
+    return {
+      housed: mix((row) => row.hasMemberBeenHoused === 1),
+      pending: mix((row) => row.engagementCode === 1),
+      delivering: mix((row) => row.engagementCode === 3),
+      discontinued: mix((row) => row.engagementCode === 4),
+    };
+  }, [reportRows]);
+
+  /** Kaiser_Status mix on the return list — shows exactly why Code 3 / Housed are what they are. */
+  const kaiserStatusBreakdown = useMemo(() => {
+    const byStatus = new Map<string, { count: number; withRcfe: number; code: number }>();
+    for (const row of reportRows) {
+      const key = row.caspioKaiserStatus.trim() || '(blank)';
+      const entry = byStatus.get(key) || { count: 0, withRcfe: 0, code: row.engagementCode };
+      entry.count += 1;
+      if (row.rcfeName.trim()) entry.withRcfe += 1;
+      byStatus.set(key, entry);
+    }
+    return Array.from(byStatus.entries())
+      .map(([status, v]) => ({ status, ...v }))
+      .sort((a, b) => b.count - a.count);
+  }, [reportRows]);
+
   const exportFilledWorkbook = useCallback(() => {
     if (!originalWorkbookRef.current) {
       toast({
@@ -718,13 +1058,14 @@ export default function IlsMifMonthlyReportPage() {
       });
       return;
     }
-    if (!filteredRows.length) {
+    if (!reportRows.length) {
       toast({ title: 'Nothing to export', description: 'Load a MIF and build the report first.' });
       return;
     }
 
     try {
-      const reportValues: IlsRtfRowValues[] = filteredRows.map((row) => ({
+      // Always export the full return list — card/search filters only change what you see on screen.
+      const reportValues: IlsRtfRowValues[] = reportRows.map((row) => ({
         mrn: row.memberMrn,
         cin: row.memberMediCalNum,
         engagementCode: row.engagementCode,
@@ -768,7 +1109,7 @@ export default function IlsMifMonthlyReportPage() {
         variant: 'destructive',
       });
     }
-  }, [filteredRows, rtfProductionDate, rtfReportingPeriod, toast]);
+  }, [reportRows, rtfProductionDate, rtfReportingPeriod, toast]);
 
   if (accessLoading) {
     return (
@@ -809,7 +1150,7 @@ export default function IlsMifMonthlyReportPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            disabled={loadingMif || loadingNotes || refreshing}
+            disabled={loadingMif || loadingNotes || refreshing || autoLoading}
             onClick={() => void pullLatestIlsMif()}
           >
             {loadingMif ? (
@@ -822,7 +1163,7 @@ export default function IlsMifMonthlyReportPage() {
           <Button
             type="button"
             variant="outline"
-            disabled={loadingMif || loadingNotes || refreshing}
+            disabled={loadingMif || loadingNotes || refreshing || autoLoading}
             onClick={() => void loadLatestMasterOnDemand()}
           >
             {refreshing || loadingNotes ? (
@@ -835,13 +1176,13 @@ export default function IlsMifMonthlyReportPage() {
           <Button
             type="button"
             variant="outline"
-            disabled={(!sourceFileName && !masterOnlyLoaded) || loadingMif || loadingNotes || refreshing}
+            disabled={(!sourceFileName && !masterOnlyLoaded) || loadingMif || loadingNotes || refreshing || autoLoading}
             onClick={() => void refreshCaspioAndNotes()}
           >
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh Caspio + consolidator + notes
           </Button>
-          <Button type="button" disabled={!filteredRows.length || !sourceFileName} onClick={exportFilledWorkbook}>
+          <Button type="button" disabled={!reportRows.length || !sourceFileName} onClick={exportFilledWorkbook}>
             <Download className="h-4 w-4 mr-2" />
             Download filled MIF/RTF
           </Button>
@@ -852,17 +1193,18 @@ export default function IlsMifMonthlyReportPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Original ILS MIF workbook</CardTitle>
           <CardDescription>
-            Click &ldquo;Pull latest ILS MIF&rdquo; to load the most recent saved workbook (every workbook uploaded here or
-            in the MIF Consolidator is saved automatically). You only need to choose a file below for a MIF that hasn&apos;t
-            been uploaded anywhere yet. &ldquo;Load latest master list&rdquo; previews the report without a workbook. RTF
-            columns come from the workbook&apos;s RTF tab.
+            The latest saved ILS MIF loads automatically when you open this page (every workbook uploaded here or in the
+            MIF Consolidator is saved). Your report and edits are remembered in this browser, so you can leave and come
+            back. You only need to choose a file below for a MIF that hasn&apos;t been uploaded anywhere yet.
+            &ldquo;Pull latest ILS MIF&rdquo; re-pulls it on demand; &ldquo;Load latest master list&rdquo; previews the
+            report without a workbook. RTF columns come from the workbook&apos;s RTF tab.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           <Input
             type="file"
             accept=".xlsx,.xls,.csv"
-            disabled={loadingMif || loadingNotes || refreshing}
+            disabled={loadingMif || loadingNotes || refreshing || autoLoading}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void handleUploadMif(file);
@@ -870,7 +1212,9 @@ export default function IlsMifMonthlyReportPage() {
             }}
           />
           <p className="text-xs text-muted-foreground">
-            {loadingMif
+            {autoLoading && !rows.length
+              ? 'Loading the latest saved ILS MIF…'
+              : loadingMif
               ? 'Loading MIF…'
               : sourceFileName
                 ? `Loaded: ${sourceFileName}${
@@ -880,6 +1224,24 @@ export default function IlsMifMonthlyReportPage() {
                   ? `Showing latest consolidator master${consolidatorMatchLabel ? ` · ${consolidatorMatchLabel}` : ''} — upload the workbook to download the filled RTF`
                   : 'No MIF loaded yet — click "Pull latest ILS MIF" (or upload a workbook)'}
           </p>
+          {restoredAtIso ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                Restored your saved report from {new Date(restoredAtIso).toLocaleString()}
+                {autoLoading ? ' · checking for a newer ILS MIF…' : ' · statuses are as of then — use Refresh Caspio to update'}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                disabled={autoLoading || loadingMif || loadingNotes || refreshing}
+                onClick={() => void discardSavedWork()}
+              >
+                Discard saved work &amp; reload
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -908,43 +1270,107 @@ export default function IlsMifMonthlyReportPage() {
             <div className="text-2xl font-bold">{stats.matched}</div>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Has been housed</CardTitle>
-            <CardDescription>RCFE + Final/Placed/H2022</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.housed}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Pending outreach</CardTitle>
-            <CardDescription>Code 1</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.byEngagement[1] || 0}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Delivering service</CardTitle>
-            <CardDescription>Code 3</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.byEngagement[3] || 0}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Services discontinued</CardTitle>
-            <CardDescription>Code 4 · Not interested / Member Died</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.byEngagement[4] || 0}</div>
-          </CardContent>
-        </Card>
+        {(
+          [
+            {
+              key: 'housed',
+              title: 'Has been housed',
+              description: 'Cover Sheet status + RCFE_Name',
+              count: stats.housed,
+            },
+            {
+              key: 'pending',
+              title: 'Pending outreach',
+              description: 'Code 1 · T2038 received, Need First Contact',
+              count: stats.byEngagement[1] || 0,
+            },
+            {
+              key: 'delivering',
+              title: 'Delivering service',
+              description: 'Code 3',
+              count: stats.byEngagement[3] || 0,
+            },
+            {
+              key: 'discontinued',
+              title: 'Services discontinued',
+              description: 'Code 4 · Not interested / Member Died',
+              count: stats.byEngagement[4] || 0,
+            },
+          ] as Array<{ key: ReportCardFilter; title: string; description: string; count: number }>
+        ).map((card) => (
+          <Card
+            key={card.key}
+            className={`cursor-pointer transition-colors hover:border-primary ${
+              cardFilter === card.key ? 'border-primary ring-1 ring-primary' : ''
+            }`}
+            onClick={() => applyCardFilter(card.key)}
+          >
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">{card.title}</CardTitle>
+              <CardDescription>{card.description}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{card.count}</div>
+              <StatusMix
+                label="Kaiser_Status — click to filter"
+                entries={statusMixes[card.key]}
+                activeStatus={cardFilter === card.key ? statusFilter : undefined}
+                onSelectStatus={(status) => applyCardFilter(card.key, status)}
+              />
+            </CardContent>
+          </Card>
+        ))}
       </div>
+
+      {kaiserStatusBreakdown.length ? (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Kaiser status breakdown (return list)</CardTitle>
+            <CardDescription>
+              Code 1 (Pending outreach) = T2038 received, Need First Contact (plus T2038 Request Ready / Requested).
+              &ldquo;T2038, Not Requested, Doc Collection&rdquo; is Code 3. Code 2 = T2038 received, Unreachable. Code 3 (Delivering service) = every other status
+              showing activity. Code 4 = Not interested / Member Died / inactive. Has Been Housed = a Cover Sheet
+              status (Package Needed / Sent to ILS / Returned from ILS / with H2022 Sent to RCFE) with an RCFE_Name in
+              Caspio.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto rounded-md border">
+              <table className="min-w-full text-xs">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="px-3 py-1.5 text-left font-medium">Kaiser_Status (Caspio)</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Members</th>
+                    <th className="px-3 py-1.5 text-right font-medium">With RCFE name</th>
+                    <th className="px-3 py-1.5 text-left font-medium">Engagement code</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {kaiserStatusBreakdown.map((entry) => (
+                    <tr
+                      key={entry.status}
+                      className="cursor-pointer border-t hover:bg-muted/50"
+                      onClick={() => {
+                        setCardFilter(null);
+                        setStatusFilter(entry.status);
+                        window.setTimeout(
+                          () => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                          50
+                        );
+                      }}
+                    >
+                      <td className="px-3 py-1.5">{entry.status}</td>
+                      <td className="px-3 py-1.5 text-right">{entry.count}</td>
+                      <td className="px-3 py-1.5 text-right">{entry.withRcfe}</td>
+                      <td className="px-3 py-1.5">{entry.code}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="pb-2">
@@ -954,11 +1380,23 @@ export default function IlsMifMonthlyReportPage() {
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label className="text-xs text-muted-foreground">RTF Production Date (MM/DD/YYYY)</label>
-            <Input value={rtfProductionDate} onChange={(e) => setRtfProductionDate(e.target.value)} />
+            <Input
+              value={rtfProductionDate}
+              onChange={(e) => {
+                setRtfProductionDate(e.target.value);
+                persistRtfMeta({ rtfProductionDate: e.target.value, rtfReportingPeriod });
+              }}
+            />
           </div>
           <div>
             <label className="text-xs text-muted-foreground">Reporting Period (MM/DD/YYYY.MM/DD/YYYY)</label>
-            <Input value={rtfReportingPeriod} onChange={(e) => setRtfReportingPeriod(e.target.value)} />
+            <Input
+              value={rtfReportingPeriod}
+              onChange={(e) => {
+                setRtfReportingPeriod(e.target.value);
+                persistRtfMeta({ rtfProductionDate, rtfReportingPeriod: e.target.value });
+              }}
+            />
           </div>
         </CardContent>
       </Card>
@@ -988,27 +1426,48 @@ export default function IlsMifMonthlyReportPage() {
         </Card>
       ) : null}
 
+      <div ref={previewRef} />
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Report preview</CardTitle>
           <CardDescription>
             Provider Type defaults to 2 (non-clinical). Outreach method defaults to 2 (Telephonic). Contact Outcome
-            writes the member&apos;s Kaiser status. Has Member Been Housed = 1 when RCFE is set and status is Final-
-            Member at RCFE, Placed, or On H2022 Revisits.
+            writes the member&apos;s Kaiser status. Has Member Been Housed = 1 for a Cover Sheet status
+            (Package Needed / Sent to ILS / Returned from ILS / with H2022 Sent to RCFE) when Caspio has an RCFE_Name.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, MRN, CIN, RCFE, Kaiser status…"
+            placeholder="Search member name, MRN, CIN, RCFE, Kaiser status, RTF status (e.g. Pending Outreach, Code 3, housed)…"
           />
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>
+              Showing {filteredRows.length} of {reportRows.length} on return list
+            </span>
+            {cardFilter ? (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-foreground">
+                {REPORT_CARD_FILTER_LABELS[cardFilter]}
+              </span>
+            ) : null}
+            {statusFilter ? (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-foreground">Kaiser_Status: {statusFilter}</span>
+            ) : null}
+            {filterActive ? (
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : null}
+            <span className="ml-auto">Export always includes the full return list.</span>
+          </div>
           <div className="overflow-x-auto rounded-md border">
             <table className="min-w-full text-sm">
               <thead className="bg-muted/50">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Member</th>
                   <th className="px-3 py-2 text-left font-medium">MRN</th>
+                  <th className="px-3 py-2 text-left font-medium">CalAIM status</th>
                   <th className="px-3 py-2 text-left font-medium">Kaiser status</th>
                   <th className="px-3 py-2 text-left font-medium">RCFE</th>
                   <th className="px-3 py-2 text-left font-medium">Engagement</th>
@@ -1024,8 +1483,10 @@ export default function IlsMifMonthlyReportPage() {
               <tbody>
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
-                      Click &ldquo;Pull latest ILS MIF&rdquo; (or upload the original ILS CS MIF workbook) to begin.
+                    <td colSpan={13} className="px-3 py-8 text-center text-muted-foreground">
+                      {reportRows.length > 0
+                        ? 'No members match the current filters.'
+                        : 'Click “Pull latest ILS MIF” (or upload the original ILS CS MIF workbook) to begin.'}
                     </td>
                   </tr>
                 ) : (
@@ -1033,6 +1494,7 @@ export default function IlsMifMonthlyReportPage() {
                     <tr key={row.rowId} className="border-t align-top">
                       <td className="px-3 py-2 whitespace-nowrap">{memberDisplayName(row)}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{row.memberMrn || '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-xs">{row.caspioCalAIMStatus || '—'}</td>
                       <td className="px-3 py-2 min-w-[180px]">{row.caspioKaiserStatus || '—'}</td>
                       <td className="px-3 py-2 min-w-[120px] text-xs">{row.rcfeName || '—'}</td>
                       <td className="px-3 py-2">
