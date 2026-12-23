@@ -1327,8 +1327,8 @@ export default function IlsMifMonthlyReportPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Kaiser status breakdown (return list)</CardTitle>
             <CardDescription>
-              Code 1 (Pending outreach) = T2038 received, Need First Contact (plus T2038 Request Ready / Requested).
-              &ldquo;T2038, Not Requested, Doc Collection&rdquo; is Code 3. Code 2 = T2038 received, Unreachable. Code 3 (Delivering service) = every other status
+              Code 1 (Pending outreach) = T2038 received, Need First Contact only (or a blank Kaiser_Status).
+              T2038 Not Requested / Doc Collection / Request Ready / Requested are not Code 1. Code 2 = T2038 received, Unreachable. Code 3 (Delivering service) = every other status
               showing activity. Code 4 = Not interested / Member Died / inactive. Has Been Housed = a Cover Sheet
               status (Package Needed / Sent to ILS / Returned from ILS / with H2022 Sent to RCFE) with an RCFE_Name in
               Caspio.

@@ -51,15 +51,10 @@ const statusKey = (value: string) =>
     .trim();
 
 /**
- * Code 1 — Pending Outreach: no service activity yet. "T2038 received, Need First Contact" plus the
- * earlier pre-authorization statuses (request ready / requested). "T2038, Not Requested, Doc Collection"
- * is NOT pending — document collection is activity, so it counts as Delivering Service (Code 3).
+ * Code 1 — Pending Outreach: ONLY "T2038 received, Need First Contact" (plus a blank Kaiser_Status).
+ * "T2038, Not Requested, Doc Collection", "T2038 Request Ready" and "T2038 Requested" are NOT pending.
  */
-const PENDING_OUTREACH_KEYS = new Set([
-  statusKey('T2038 Request Ready'),
-  statusKey('T2038 Requested'),
-  statusKey('T2038 received, Need First Contact'),
-]);
+const PENDING_OUTREACH_KEYS = new Set([statusKey('T2038 received, Need First Contact')]);
 
 const DISCONTINUED_STATUSES = new Set([
   'Case Closed',
@@ -92,7 +87,7 @@ export function deriveHasMemberBeenHoused(
 /**
  * ILS RTF engagement code from Caspio Kaiser_Status:
  *  4 Services Discontinued — Not interested / Member Died / inactive
- *  1 Pending Outreach      — T2038 received, Need First Contact (and T2038 Request Ready / Requested)
+ *  1 Pending Outreach      — T2038 received, Need First Contact only
  *  2 Currently in Outreach — T2038 received, Unreachable
  *  3 Delivering Service    — every other status showing activity (doc collection, RN visits, tier, RCFE, R&B,
  *                            vetting, contracts, cover sheet …)
