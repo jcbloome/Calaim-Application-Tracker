@@ -9,6 +9,7 @@ import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
 import { isCaspioTokenError, forDisplay, isFirebaseCredentialError, needsAuthorizeStatusPush, declinedDocIdForRow } from './consolidator-helpers';
 import { IlsMifMasterRow, dedupeIlsMifMasterRows, filterIlsMifNonDuplicateRows, ILS_MIF_MASTER_COLLECTION, isIlsMifPersistedMasterRow, withResolvedIlsMifMasterRowDate, ilsMifRowHasMifSourceData, ilsMifIdentityAliasKeys, recoverIlsMifRowProvenance, annotateIlsMifRowsWithCaspioMembers, annotateIlsMifRowsWithOtherPlanMembers, isNorthernCounty, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifNeedsStatusUpdate, ilsMifRowNeedsAuthExtensionUpdate, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ilsMifRowHasT2038AuthForPush, mifAuthorizationExtendsPastCaspio, mergeMifOriginalColumnsPreferNonEmpty, resolveIlsMifAuthorizationFields, hydrateIlsMifRowFromOriginalColumns, isIlsMifCaspioAuthorizedStatus, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, isIlsMifRowInCaspio, ilsMifRowInactiveOutcome } from '@/lib/ils-mif-parse';
 import { API_PATHS } from '@/lib/api-paths';
+import { describeMifStaffEmailNotice } from '@/lib/ils-mif-staff-email-preview';
 import { firebaseAuthHeaders, adminFetch } from '@/lib/admin-fetch';
 import { getDocs, collection, setDoc, doc } from 'firebase/firestore';
 import { appConfirm } from '@/components/AppDialogHost';
@@ -281,9 +282,13 @@ export function useCaspioSync({
         caspioAuthorizationEnd: row.caspioAuthorizationEndT2038,
       }));
 
-  const loadStaffAssignmentOptions = async () => {
-    if (staffAssignmentOptions.length || staffAssignmentLoading) return;
+  const loadStaffAssignmentOptions = async (): Promise<
+    Array<{ id: string; name: string; email: string }>
+  > => {
+    if (staffAssignmentOptions.length) return staffAssignmentOptions;
+    if (staffAssignmentLoading) return [];
     setStaffAssignmentLoading(true);
+    let loaded: Array<{ id: string; name: string; email: string }> = [];
     try {
       const res = await fetch(
         '/api/staff-members?includeFirebaseAdmins=true&includeCaspioStaff=false',
@@ -302,6 +307,7 @@ export function useCaspioSync({
         .filter((s) => s.name && s.email)
         .sort((a, b) => a.name.localeCompare(b.name));
       setStaffAssignmentOptions(options);
+      loaded = options;
     } catch {
       toast({
         variant: 'destructive',
@@ -311,6 +317,7 @@ export function useCaspioSync({
     } finally {
       setStaffAssignmentLoading(false);
     }
+    return loaded;
   };
 
   const executePushAuthFieldsToCaspio = async (
@@ -484,13 +491,17 @@ export function useCaspioSync({
       return;
     }
 
+    // Show who will be emailed (Kaiser_User_Assignment staff) so staff know before confirming.
+    const staffOptions = await loadStaffAssignmentOptions();
+    const emailNotice = describeMifStaffEmailNotice(row.caspioKaiserUserAssignment, staffOptions);
     const ok = await appConfirm({
       title: `Update ${row.memberLastName}, ${row.memberFirstName} in Caspio?`,
       description:
         `Authorization Number (T2038): ${row.authorizationNumberT2038}\n` +
         `Authorization Start: ${row.authorizationStartT2038}\n` +
         `Authorization End: ${row.authorizationEndT2038}\n\n` +
-        'CalAIM_Status is not Pending needing Authorized — only auth # and dates will be updated.',
+        'CalAIM_Status is not Pending needing Authorized — only auth # and dates will be updated.\n\n' +
+        emailNotice,
       confirmText: 'Update Caspio',
     });
     if (!ok) return;
@@ -721,11 +732,14 @@ export function useCaspioSync({
       return;
     }
     const name = `${row.memberLastName}, ${row.memberFirstName}`;
+    const staffOptions = await loadStaffAssignmentOptions();
+    const emailNotice = describeMifStaffEmailNotice(row.caspioKaiserUserAssignment, staffOptions);
     const ok = await appConfirm({
       title: `Set ${name} to Inactive in Caspio?`,
       description:
         `CalAIM_Status will change from "${row.caspioCalAIMStatus || 'unknown'}" to Inactive (Caspio "Non-Active").\n\n` +
-        'A member note is added in Caspio, and this member is reported to ILS on the Monthly MIF status report as services discontinued.',
+        'A member note is added in Caspio, and this member is reported to ILS on the Monthly MIF status report as services discontinued.\n\n' +
+        emailNotice,
       confirmText: 'Set Inactive',
     });
     if (!ok) return;

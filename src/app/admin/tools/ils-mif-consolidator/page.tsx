@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { diffIlsMifMemberLists, ilsMifRowPendingAuthAlreadyOnFile, extractMifGeneratedDateKey, formatMifGeneratedDateLabel, ilsMifRowNeedsT2038ReceivedUpdate, ilsMifRowNeedsAuthExtensionUpdate, ilsMifRowHasCaspioAuthDates, ilsMifRowNeedsAuthorizedUpdate, ilsMifRowInactiveOutcome, ILS_MIF_TARGET_T2038_RECEIVED_STATUS, ILS_MIF_FIRESTORE_REMOVE_BATCH_SIZE, ILS_MIF_FIRESTORE_DELETE_BATCH_SIZE, ILS_MIF_CONSOLIDATION_RUNS_COLLECTION, ILS_MIF_DECLINED_COLLECTION, ILS_MIF_MASTER_COLLECTION, ILS_MIF_REMOVED_COLLECTION, ILS_MIF_RUN_MEMBERS_SUBCOLLECTION, ILS_MIF_RUN_REMOVED_SUBCOLLECTION, ILS_MIF_UPLOADED_FILES_COLLECTION, ILS_MIF_UPLOADED_MEMBERS_SUBCOLLECTION, IlsMifMasterRow, IlsMifUploadedFileRecord, isIlsMifCreateAppCandidate, masterRowToCreateAppImportShape, writeIlsMifConsolidatorHandoff } from '@/lib/ils-mif-parse';
 import { ILS_DECISION_CC, ILS_DECISION_TO } from '@/lib/ils-decision-email';
+import { describeMifStaffEmailNotice } from '@/lib/ils-mif-staff-email-preview';
 import { appConfirm } from '@/components/AppDialogHost';
 import { CaspioUpdateLog } from './components/CaspioUpdateLog';
 
@@ -2209,6 +2210,15 @@ export default function IlsMifConsolidatorPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <p
+                  className={`rounded border px-2 py-1.5 text-xs ${
+                    authPushAssignment.trim()
+                      ? 'border-sky-200 bg-sky-50 text-sky-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {describeMifStaffEmailNotice(authPushAssignment, staffAssignmentOptions)}
+                </p>
               </div>
             </div>
           ) : null}
