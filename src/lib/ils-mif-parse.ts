@@ -786,6 +786,27 @@ export function mifAuthorizationExtendsPastCaspio(params: {
   return mifMs > caspioMs;
 }
 
+/**
+ * A MIF auth can only satisfy "T2038 Requested → Received" when it is a current/new auth: it must not
+ * have already ended, and must end after the auth already on file in Caspio. An expired MIF auth
+ * (e.g. renewal requested after the old auth ended) is not the one being requested.
+ * Blank/unparseable MIF end date is not treated as expired.
+ */
+export function mifAuthorizationCanSatisfyT2038Requested(params: {
+  mifAuthorizationEnd?: unknown;
+  caspioAuthorizationEnd?: unknown;
+  nowMs?: number;
+}): boolean {
+  const mifMs = parseIlsMifAuthDateToMs(params.mifAuthorizationEnd);
+  if (mifMs == null) return true;
+  const now = new Date(params.nowMs ?? Date.now());
+  const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  if (mifMs < todayMs) return false;
+  const caspioMs = parseIlsMifAuthDateToMs(params.caspioAuthorizationEnd);
+  if (caspioMs != null && mifMs <= caspioMs) return false;
+  return true;
+}
+
 export function pickIlsMifCaspioAuthorizationDates(member: any): {
   authorizationStartT2038: string;
   authorizationEndT2038: string;
@@ -2346,6 +2367,8 @@ export function ilsMifRowNeedsT2038ReceivedUpdate(
     IlsMifMasterRow,
     | 'needsT2038ReceivedUpdate'
     | 'authorizationNumberT2038'
+    | 'authorizationEndT2038'
+    | 'caspioAuthorizationEndT2038'
     | 'mifOriginalColumns'
     | 'caspioExists'
     | 'caspioCalAIMStatus'
@@ -2354,7 +2377,13 @@ export function ilsMifRowNeedsT2038ReceivedUpdate(
 ): boolean {
   if (!row.needsT2038ReceivedUpdate) return false;
   if (isIlsMifRowNotInterested(row)) return false;
-  return Boolean(resolveIlsMifAuthorizationFields(row).authorizationNumberT2038);
+  const auth = resolveIlsMifAuthorizationFields(row);
+  if (!auth.authorizationNumberT2038) return false;
+  // Expired / not-newer MIF auth is not the new T2038 that was requested.
+  return mifAuthorizationCanSatisfyT2038Requested({
+    mifAuthorizationEnd: auth.authorizationEndT2038 || row.authorizationEndT2038,
+    caspioAuthorizationEnd: row.caspioAuthorizationEndT2038,
+  });
 }
 
 /** Caspio has T2038 auth dates on file (end date parses). */
@@ -2738,7 +2767,11 @@ export function annotateIlsMifRowsWithCaspioMembers(
       ? false
       : isIlsMifT2038ReceivedStatus(kaiserStatus)
         ? false
-        : isIlsMifT2038RequestedStatus(kaiserStatus);
+        : isIlsMifT2038RequestedStatus(kaiserStatus) &&
+          mifAuthorizationCanSatisfyT2038Requested({
+            mifAuthorizationEnd: row.authorizationEndT2038,
+            caspioAuthorizationEnd: caspioAuthorizationEndT2038,
+          });
     // Fill blank Medi-Cal/CIN from Caspio so Incomplete rows can complete after staff update Caspio.
     const existingCin = String(row.memberMediCalNum || '').trim();
     const caspioCin = String(match.mediCalNum || '').trim();
