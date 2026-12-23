@@ -239,6 +239,34 @@ export function MasterRowsTable({
                           )
                         ) : null}
                       </div>
+                      {hasCheckedCaspio && row.caspioExists ? (
+                        <div
+                          className="max-w-[14rem] space-y-0.5 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] leading-snug"
+                          title="Current values in Caspio as of the last check / Re-check Caspio"
+                        >
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Caspio now
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">CalAIM_Status:</span>{' '}
+                            <span
+                              className={
+                                isIlsMifCaspioPendingStatus(row.caspioCalAIMStatus)
+                                  ? 'font-medium text-violet-800'
+                                  : 'font-medium text-slate-900'
+                              }
+                            >
+                              {row.caspioCalAIMStatus || '—'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Kaiser_Status:</span>{' '}
+                            <span className="font-medium text-slate-900">
+                              {row.caspioKaiserStatus || '—'}
+                            </span>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   </td>
                   <td className="px-3 py-2 font-medium whitespace-nowrap">
