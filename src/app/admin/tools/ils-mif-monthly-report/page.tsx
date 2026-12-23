@@ -16,6 +16,8 @@ import {
   isIlsMifCaspioPendingStatus,
   isIlsMifNotInterestedStatus,
   isIlsMifSourcedMasterRow,
+  pickIlsMifCaspioCalAimStatus,
+  pickIlsMifCaspioKaiserStatus,
   parseIlsMifSpreadsheetWorkbook,
   type IlsMifMasterRow,
 } from '@/lib/ils-mif-parse';
@@ -37,6 +39,8 @@ import {
   type IlsRtfTemplate,
 } from '@/lib/ils-mif-rtf-cs';
 import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
+import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
+import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { extractIdentitySignals, identityTokenLookupKeys } from '@/lib/member-identity';
 import {
   fetchLatestIlsMifWorkbookFile,
@@ -176,7 +180,8 @@ type MonthlyReportRow = {
   rcfeName: string;
   authorizationNumber: string;
   authorizationEndT2038: string;
-  engagementCode: CsMemberEngagementCode;
+  /** '' = Kaiser_Status is blank in Caspio, so no code is guessed (member is flagged "Needs Kaiser_Status"). */
+  engagementCode: CsMemberEngagementCode | '';
   outreachMethod: 1 | 2 | 3;
   providerType: 1 | 2;
   hasMemberBeenHoused: 0 | 1 | '';
@@ -325,13 +330,17 @@ function StatusMix({
   );
 }
 
-type ReportCardFilter = 'housed' | 'pending' | 'delivering' | 'discontinued';
+type ReportCardFilter = 'housed' | 'pending' | 'delivering' | 'discontinued' | 'needsStatus';
+
+/** Blank Caspio Kaiser_Status — these members must be given a status in Caspio before they can be coded. */
+const rowNeedsKaiserStatus = (row: Pick<MonthlyReportRow, 'caspioKaiserStatus'>) => !row.caspioKaiserStatus.trim();
 
 const REPORT_CARD_FILTER_LABELS: Record<ReportCardFilter, string> = {
   housed: 'Has been housed',
   pending: 'Pending outreach (Code 1)',
   delivering: 'Delivering service (Code 3)',
   discontinued: 'Services discontinued (Code 4)',
+  needsStatus: 'Needs Kaiser_Status (blank in Caspio)',
 };
 
 /** Fields the user edits by hand in the preview — remembered per member so they survive reloads/refreshes. */
@@ -387,6 +396,8 @@ function rowMatchesCardFilter(row: MonthlyReportRow, filter: ReportCardFilter | 
       return row.engagementCode === 3;
     case 'discontinued':
       return row.engagementCode === 4;
+    case 'needsStatus':
+      return rowNeedsKaiserStatus(row);
     default:
       return true;
   }
@@ -422,6 +433,7 @@ export default function IlsMifMonthlyReportPage() {
   const autoLoadStartedRef = useRef(false);
   const cacheHydratedRef = useRef(false);
   const [restoredAtIso, setRestoredAtIso] = useState('');
+  const [refreshingRowId, setRefreshingRowId] = useState('');
   const [autoLoading, setAutoLoading] = useState(false);
 
   const notesByClientIdRef = useRef<Record<string, MemberNote[]>>({});
@@ -840,6 +852,104 @@ export default function IlsMifMonthlyReportPage() {
     );
   }, [persistEdits]);
 
+  /**
+   * Re-pull ONE member live from Caspio (Kaiser_Status, CalAIM_Status, RCFE, auth) and recode just that row —
+   * used after staff enter a missing Kaiser_Status in Caspio, without re-running the whole report.
+   */
+  const refreshRowFromCaspio = useCallback(
+    async (row: MonthlyReportRow) => {
+      const clientId2 = String(row.caspioMatchedClientId2 || '').trim();
+      if (!clientId2) {
+        toast({
+          variant: 'destructive',
+          title: 'No Caspio Client_ID2',
+          description: `${memberDisplayName(row)} is not matched to a Caspio member, so there is nothing to refresh.`,
+        });
+        return;
+      }
+      setRefreshingRowId(row.rowId);
+      try {
+        const { members, meta } = await fetchKaiserMembers<Record<string, any>>({
+          source: 'caspio',
+          refresh: true,
+          requireNonEmpty: true,
+          headers: await firebaseAuthHeaders().catch(() => ({})),
+          clientId2,
+          retryAction: 'click Refresh on this member again',
+        });
+        const member =
+          members.find((m) => String(m?.client_ID2 || m?.Client_ID2 || '').trim() === clientId2) ||
+          (members.length === 1 ? members[0] : undefined);
+        if (!member) throw new Error(`Caspio returned no member for Client_ID2 ${clientId2}.`);
+
+        const fromCache = String(meta?.source || '').toLowerCase().includes('firestore');
+        const kaiserStatus = pickIlsMifCaspioKaiserStatus(member);
+        const calAimStatus = pickIlsMifCaspioCalAimStatus(member);
+        const lookup = buildCaspioLookupMap([member]).get(clientId2);
+        if (lookup) caspioLookupRef.current.set(clientId2, lookup);
+
+        // Keep the source rows in step so a later rebuild doesn't bring the old status back.
+        mifSourceMembersRef.current = mifSourceMembersRef.current.map((source) =>
+          source.rowId === row.rowId
+            ? { ...source, caspioKaiserStatus: kaiserStatus, caspioCalAIMStatus: calAimStatus }
+            : source
+        );
+
+        const inactive =
+          canonicalInactiveCalaimStatus(calAimStatus) ||
+          isIlsMifNotInterestedStatus(calAimStatus) ||
+          isIlsMifNotInterestedStatus(kaiserStatus);
+        const nextEngagement: MonthlyReportRow['engagementCode'] = inactive
+          ? 4
+          : mapKaiserStatusToCsEngagement(kaiserStatus);
+        const rcfeName = String(lookup?.rcfeName || '').trim();
+
+        setRows((prev) =>
+          prev.map((r) => {
+            if (r.rowId !== row.rowId) return r;
+            const next: MonthlyReportRow = {
+              ...r,
+              caspioKaiserStatus: kaiserStatus,
+              caspioCalAIMStatus: calAimStatus,
+              rcfeName,
+              authorizationNumber: r.authorizationNumber || lookup?.authorizationNumber || '',
+              authorizationEndT2038: r.authorizationEndT2038 || formatRtfDate(lookup?.authorizationEndT2038),
+              engagementCode: nextEngagement,
+              hasMemberBeenHoused: deriveHasMemberBeenHoused(rcfeName, kaiserStatus),
+            };
+            const edits = editsRef.current[r.rowId];
+            return edits ? { ...next, ...edits } : next;
+          })
+        );
+
+        const stillOnReturnList = isMonthlyReportReturnRow({
+          caspioExists: true,
+          caspioCalAIMStatus: calAimStatus,
+          caspioKaiserStatus: kaiserStatus,
+        });
+        toast({
+          title: `${memberDisplayName(row)} refreshed from Caspio`,
+          description: !kaiserStatus
+            ? 'Kaiser_Status is still blank in Caspio — enter it there, then refresh again.' +
+              (fromCache ? ' (Live Caspio was unavailable, so saved cache was used.)' : '')
+            : `Kaiser_Status: ${kaiserStatus}${calAimStatus ? ` · CalAIM_Status: ${calAimStatus}` : ''}` +
+              (nextEngagement ? ` → Code ${nextEngagement} (${CS_ENGAGEMENT_LABELS[nextEngagement]})` : '') +
+              (stillOnReturnList ? '' : ' · no longer on the return list') +
+              (fromCache ? ' (Live Caspio was unavailable, so saved cache was used.)' : ''),
+        });
+      } catch (error: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Could not refresh from Caspio',
+          description: error?.message || `Failed to refresh ${memberDisplayName(row)}.`,
+        });
+      } finally {
+        setRefreshingRowId('');
+      }
+    },
+    [toast]
+  );
+
   /** Latest saved workbook → full pull; otherwise fall back to the consolidator master list. */
   const loadLatestAvailable = useCallback(async () => {
     const latest = await fetchLatestIlsMifWorkbookMeta();
@@ -976,7 +1086,9 @@ export default function IlsMifMonthlyReportPage() {
         row.rcfeName,
         row.authorizationNumber,
         // RTF status: the engagement code/label and housed flag shown in the report.
-        `${row.engagementCode} ${CS_ENGAGEMENT_LABELS[row.engagementCode] || ''} code ${row.engagementCode}`,
+        row.engagementCode === ''
+          ? 'needs kaiser status blank'
+          : `${row.engagementCode} ${CS_ENGAGEMENT_LABELS[row.engagementCode] || ''} code ${row.engagementCode}`,
         row.hasMemberBeenHoused === 1 ? 'housed' : '',
       ]
         .join(' ')
@@ -1005,7 +1117,7 @@ export default function IlsMifMonthlyReportPage() {
     const housed = reportRows.filter((r) => r.hasMemberBeenHoused === 1).length;
     const byEngagement = reportRows.reduce(
       (acc, row) => {
-        acc[row.engagementCode] = (acc[row.engagementCode] || 0) + 1;
+        if (row.engagementCode !== '') acc[row.engagementCode] = (acc[row.engagementCode] || 0) + 1;
         return acc;
       },
       {} as Record<number, number>
@@ -1036,18 +1148,22 @@ export default function IlsMifMonthlyReportPage() {
 
   /** Kaiser_Status mix on the return list — shows exactly why Code 3 / Housed are what they are. */
   const kaiserStatusBreakdown = useMemo(() => {
-    const byStatus = new Map<string, { count: number; withRcfe: number; code: number }>();
+    const byStatus = new Map<string, { count: number; withRcfe: number; codes: Set<string> }>();
     for (const row of reportRows) {
       const key = row.caspioKaiserStatus.trim() || '(blank)';
-      const entry = byStatus.get(key) || { count: 0, withRcfe: 0, code: row.engagementCode };
+      const entry = byStatus.get(key) || { count: 0, withRcfe: 0, codes: new Set<string>() };
       entry.count += 1;
       if (row.rcfeName.trim()) entry.withRcfe += 1;
+      entry.codes.add(row.engagementCode === '' ? 'Needs Kaiser_Status' : String(row.engagementCode));
       byStatus.set(key, entry);
     }
     return Array.from(byStatus.entries())
-      .map(([status, v]) => ({ status, ...v }))
+      .map(([status, v]) => ({ status, count: v.count, withRcfe: v.withRcfe, code: Array.from(v.codes).sort().join(', ') }))
       .sort((a, b) => b.count - a.count);
   }, [reportRows]);
+
+  /** Return-list members with no Kaiser_Status in Caspio — staff must enter one so they can be coded correctly. */
+  const needsStatusRows = useMemo(() => reportRows.filter((row) => rowNeedsKaiserStatus(row)), [reportRows]);
 
   const exportFilledWorkbook = useCallback(() => {
     if (!originalWorkbookRef.current) {
@@ -1098,9 +1214,14 @@ export default function IlsMifMonthlyReportPage() {
       anchor.click();
       URL.revokeObjectURL(url);
 
+      const uncoded = reportRows.filter((row) => row.engagementCode === '').length;
       toast({
         title: 'Workbook exported',
-        description: `Filled RTF fields for ${reportValues.length} members. MIF tab unchanged.`,
+        description:
+          `Filled RTF fields for ${reportValues.length} members. MIF tab unchanged.` +
+          (uncoded
+            ? ` ${uncoded} member(s) have no Kaiser_Status in Caspio, so their engagement code was left blank — enter their Kaiser_Status and re-export.`
+            : ''),
       });
     } catch (error: any) {
       toast({
@@ -1296,7 +1417,12 @@ export default function IlsMifMonthlyReportPage() {
               description: 'Code 4 · Not interested / Member Died',
               count: stats.byEngagement[4] || 0,
             },
-          ] as Array<{ key: ReportCardFilter; title: string; description: string; count: number }>
+          ] as Array<{
+            key: Exclude<ReportCardFilter, 'needsStatus'>;
+            title: string;
+            description: string;
+            count: number;
+          }>
         ).map((card) => (
           <Card
             key={card.key}
@@ -1321,6 +1447,82 @@ export default function IlsMifMonthlyReportPage() {
           </Card>
         ))}
       </div>
+
+      {needsStatusRows.length ? (
+        <Card className="border-amber-300 bg-amber-50/60">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm text-amber-900">
+              {needsStatusRows.length} member{needsStatusRows.length === 1 ? '' : 's'} need a Kaiser_Status in Caspio
+            </CardTitle>
+            <CardDescription>
+              These members have a blank Kaiser_Status, so they are not counted as Pending outreach and no engagement
+              code is guessed for them. Members whose CalAIM_Status is Denied, Member Died, Not Interested, Non-Active
+              or Closed are already coded 4. Services Discontinued (see RTF code). Enter their Kaiser_Status in Caspio,
+              then use Refresh from Caspio to update them.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => applyCardFilter('needsStatus')}
+            >
+              Show these members in the report
+            </Button>
+            <div className="max-h-48 overflow-y-auto rounded-md border bg-background">
+              <table className="min-w-full text-xs">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="px-3 py-1.5 text-left font-medium">Member</th>
+                    <th className="px-3 py-1.5 text-left font-medium">MRN</th>
+                    <th className="px-3 py-1.5 text-left font-medium">Caspio Client_ID2</th>
+                    <th className="px-3 py-1.5 text-left font-medium">CalAIM status</th>
+                    <th className="px-3 py-1.5 text-left font-medium">RCFE</th>
+                    <th className="px-3 py-1.5 text-left font-medium">RTF code</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Caspio</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {needsStatusRows.map((row) => (
+                    <tr key={row.rowId} className="border-t">
+                      <td className="px-3 py-1.5 whitespace-nowrap">{memberDisplayName(row)}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{row.memberMrn || '—'}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{row.caspioMatchedClientId2 || '—'}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{row.caspioCalAIMStatus || '—'}</td>
+                      <td className="px-3 py-1.5">{row.rcfeName || '—'}</td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">
+                        {row.engagementCode === '' ? (
+                          <span className="font-semibold text-amber-700">Blank — needs Kaiser_Status</span>
+                        ) : (
+                          `${row.engagementCode}. ${CS_ENGAGEMENT_LABELS[row.engagementCode]}`
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          disabled={refreshingRowId === row.rowId || !row.caspioMatchedClientId2}
+                          onClick={() => void refreshRowFromCaspio(row)}
+                        >
+                          {refreshingRowId === row.rowId ? (
+                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="mr-1 h-3 w-3" />
+                          )}
+                          Refresh from Caspio
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {kaiserStatusBreakdown.length ? (
         <Card>
@@ -1491,11 +1693,37 @@ export default function IlsMifMonthlyReportPage() {
                   </tr>
                 ) : (
                   filteredRows.map((row) => (
-                    <tr key={row.rowId} className="border-t align-top">
+                    <tr
+                      key={row.rowId}
+                      className={`border-t align-top ${rowNeedsKaiserStatus(row) ? 'bg-amber-50' : ''}`}
+                    >
                       <td className="px-3 py-2 whitespace-nowrap">{memberDisplayName(row)}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{row.memberMrn || '—'}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-xs">{row.caspioCalAIMStatus || '—'}</td>
-                      <td className="px-3 py-2 min-w-[180px]">{row.caspioKaiserStatus || '—'}</td>
+                      <td className="px-3 py-2 min-w-[180px]">
+                        {rowNeedsKaiserStatus(row) ? (
+                          <div className="space-y-1">
+                            <span className="text-xs font-semibold text-amber-700">Needs Kaiser_Status in Caspio</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[11px]"
+                              disabled={refreshingRowId === row.rowId || !row.caspioMatchedClientId2}
+                              onClick={() => void refreshRowFromCaspio(row)}
+                            >
+                              {refreshingRowId === row.rowId ? (
+                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                              ) : (
+                                <RefreshCw className="mr-1 h-3 w-3" />
+                              )}
+                              Refresh from Caspio
+                            </Button>
+                          </div>
+                        ) : (
+                          row.caspioKaiserStatus
+                        )}
+                      </td>
                       <td className="px-3 py-2 min-w-[120px] text-xs">{row.rcfeName || '—'}</td>
                       <td className="px-3 py-2">
                         <select
@@ -1503,10 +1731,13 @@ export default function IlsMifMonthlyReportPage() {
                           value={row.engagementCode}
                           onChange={(e) =>
                             updateRow(row.rowId, {
-                              engagementCode: Number(e.target.value) as CsMemberEngagementCode,
+                              engagementCode: e.target.value
+                                ? (Number(e.target.value) as CsMemberEngagementCode)
+                                : '',
                             })
                           }
                         >
+                          <option value="">— Needs Kaiser_Status —</option>
                           {(Object.entries(CS_ENGAGEMENT_LABELS) as [string, string][]).map(([code, label]) => (
                             <option key={code} value={code}>
                               {code}. {label}

@@ -91,10 +91,12 @@ export function deriveHasMemberBeenHoused(
  *  2 Currently in Outreach — T2038 received, Unreachable
  *  3 Delivering Service    — every other status showing activity (doc collection, RN visits, tier, RCFE, R&B,
  *                            vetting, contracts, cover sheet …)
+ *  '' (blank)              — Kaiser_Status is blank: NOT guessed as Pending. The member needs a Kaiser_Status in
+ *                            Caspio before an engagement code can be assigned.
  */
-export function mapKaiserStatusToCsEngagement(kaiserStatus: string): CsMemberEngagementCode {
+export function mapKaiserStatusToCsEngagement(kaiserStatus: string): CsMemberEngagementCode | '' {
   const normalized = normalizeKaiserStatusName(String(kaiserStatus || '').trim());
-  if (!normalized) return 1;
+  if (!normalized) return '';
   // Member Died / Not interested / closed-style Kaiser text → ILS RTF code 4
   if (canonicalInactiveCalaimStatus(normalized)) return 4;
   // Member declined / no longer interested → ILS RTF code 4 (Services Discontinued)
@@ -142,7 +144,7 @@ export function pickFirstAndLastNotes(notes: MemberNoteLike[]): FirstLastNoteSum
 export type IlsRtfRowValues = {
   mrn: string;
   cin: string;
-  engagementCode: CsMemberEngagementCode;
+  engagementCode: CsMemberEngagementCode | '';
   authorizationNumber: string;
   outreachMethod: 1 | 2 | 3;
   providerType: 1 | 2;
