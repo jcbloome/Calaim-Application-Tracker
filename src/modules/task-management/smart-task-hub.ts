@@ -149,7 +149,7 @@ export class SmartTaskHub {
     
     // Important but not critical
     const importantStatuses = [
-      'T2038 received, Need First Contact',
+      'T2038 Received, Need First Contact',
       'RN/MSW Scheduled',
       'RCFE Needed',
       'Scheduling ISP'

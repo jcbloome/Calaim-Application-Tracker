@@ -7,7 +7,7 @@ import { CheckCircle } from 'lucide-react';
 import type { KaiserMember } from './shared';
 import { getEffectiveKaiserStatus, isNotInCaspioYet } from './shared';
 
-const PINNED_TOP_STATUS = 'T2038 received, Need First Contact';
+const PINNED_TOP_STATUS = 'T2038 Received, Need First Contact';
 const normalizeStatusText = (value: string) =>
   String(value || '')
     .trim()
@@ -16,9 +16,7 @@ const normalizeStatusText = (value: string) =>
     .trim();
 
 const ACTIVE_STATUS_DEFINITIONS = [
-  'T2028 Received, Needs First Contact',
   'T2038 Received, Need First Contact',
-  'T2038 Received, Needs First Contact',
   'T2038 Received, Doc Collection',
   'RCFE Needed',
   'R&B Needed',
@@ -105,7 +103,7 @@ export function KaiserStaffAssignments({
         <div className="text-xs text-muted-foreground mt-2 space-y-1">
           <div>
             <span className="font-medium text-slate-700">Active:</span>{' '}
-            T2028 Received, Needs First Contact; T2038 Received, Doc Collection; RCFE Needed; R&amp;B Needed; RN Needed.
+            T2038 Received, Need First Contact; T2038 Received, Doc Collection; RCFE Needed; R&amp;B Needed; RN Needed.
           </div>
           <div>
             <span className="font-medium text-slate-700">Passive:</span>{' '}
@@ -117,7 +115,7 @@ export function KaiserStaffAssignments({
           </div>
           <div>
             <span className="font-medium text-slate-700">No Action 7+ Days Critical:</span>{' '}
-            T2038 Received; Received T2038; T2038 Received, Need(s) First Contact.
+            T2038 Received; Received T2038; T2038 Received, Need First Contact.
           </div>
           <div>
             <span className="font-medium text-slate-700">No Action 7+ Days Priority:</span>{' '}

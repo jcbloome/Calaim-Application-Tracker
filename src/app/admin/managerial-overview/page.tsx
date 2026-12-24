@@ -39,7 +39,7 @@ const kaiserSteps = [
   "Pre-T2038, Compiling Docs",
   "T2038 Requested",
   "T2038 Received",
-  "T2038 received, Need First Contact",
+  "T2038 Received, Need First Contact",
   "T2038 received, doc collection",
   "Needs RN Visit",
   "RN/MSW Scheduled",

@@ -106,7 +106,7 @@ export const STATUS_COLORS: Record<string, StatusStyle> = {
     textColor: 'text-purple-700',
     icon: 'CheckCircle'
   },
-  'T2038 received, Need First Contact': {
+  'T2038 Received, Need First Contact': {
     color: 'bg-violet-50 text-violet-700 border-violet-200',
     backgroundColor: 'bg-violet-50',
     borderColor: 'border-violet-200',

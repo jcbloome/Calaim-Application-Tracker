@@ -101,7 +101,7 @@ export const getStatusColor = (status: string): string => {
     'R&B Requested': 'bg-pink-50 text-pink-700 border-pink-200',
     'R&B Signed': 'bg-pink-50 text-pink-700 border-pink-200',
     'T2038 received, doc collection': 'bg-violet-50 text-violet-700 border-violet-200',
-    'T2038 received, Need First Contact': 'bg-violet-50 text-violet-700 border-violet-200',
+    'T2038 Received, Need First Contact': 'bg-violet-50 text-violet-700 border-violet-200',
     'Tier Level Appeal': 'bg-amber-50 text-amber-700 border-amber-200',
     'Tier Level Request Needed': 'bg-slate-50 text-slate-700 border-slate-200',
     'T2038_Auth_Email_Kaiser': 'bg-emerald-50 text-emerald-700 border-emerald-200',

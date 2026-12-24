@@ -27,10 +27,10 @@ const FALLBACK_KAISER_STATUS_ORDER = getKaiserStatusesInOrder().map((status) => 
 const PINNED_TOP_STATUSES = [
   'RN Visit Needed',
   'RCFE Needed',
-  'T2038 received, Need First Contact',
+  'T2038 Received, Need First Contact',
 ];
 const PINNED_TOP_STATUS_ALIASES: Record<string, string[]> = {
-  'T2038 received, Need First Contact': ['T2038 received, Needs First Contact'],
+  'T2038 Received, Need First Contact': [],
 };
 const normalizeStatusText = (value: string) =>
   String(value || '')
@@ -39,7 +39,7 @@ const normalizeStatusText = (value: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 const NO_ACTION_SCOPED_STATUSES = [
-  'T2038 received, Need First Contact',
+  'T2038 Received, Need First Contact',
   'T2038 received, doc collection',
   'RCFE Needed',
   'R&B Needed',

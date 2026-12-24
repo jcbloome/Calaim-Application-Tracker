@@ -173,7 +173,6 @@ export function KaiserSummaryCards({
       normalized === 't2038 received' ||
       normalized === 'received t2038' ||
       normalized === 't2038 received need first contact' ||
-      normalized === 't2038 received needs first contact' ||
       normalized.includes('need first contact');
     if (isPriority) return 'priority';
 

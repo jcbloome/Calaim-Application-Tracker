@@ -7,8 +7,7 @@ export const dynamic = 'force-dynamic';
 
 const NO_ACTION_SCOPED_STATUS_SET = new Set(
   [
-    'T2038 received, Need First Contact',
-    'T2038 received, Needs First Contact',
+    'T2038 Received, Need First Contact',
     'T2038 received, doc collection',
     'RCFE Needed',
     'R&B Needed',

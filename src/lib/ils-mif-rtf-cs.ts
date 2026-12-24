@@ -51,10 +51,10 @@ const statusKey = (value: string) =>
     .trim();
 
 /**
- * Code 1 — Pending Outreach: ONLY "T2038 received, Need First Contact" (plus a blank Kaiser_Status).
+ * Code 1 — Pending Outreach: ONLY "T2038 Received, Need First Contact" (plus a blank Kaiser_Status).
  * "T2038, Not Requested, Doc Collection", "T2038 Request Ready" and "T2038 Requested" are NOT pending.
  */
-const PENDING_OUTREACH_KEYS = new Set([statusKey('T2038 received, Need First Contact')]);
+const PENDING_OUTREACH_KEYS = new Set([statusKey('T2038 Received, Need First Contact')]);
 
 const DISCONTINUED_STATUSES = new Set([
   'Case Closed',
@@ -87,7 +87,7 @@ export function deriveHasMemberBeenHoused(
 /**
  * ILS RTF engagement code from Caspio Kaiser_Status:
  *  4 Services Discontinued — Not interested / Member Died / inactive
- *  1 Pending Outreach      — T2038 received, Need First Contact only
+ *  1 Pending Outreach      — T2038 Received, Need First Contact only
  *  2 Currently in Outreach — T2038 received, Unreachable
  *  3 Delivering Service    — every other status showing activity (doc collection, RN visits, tier, RCFE, R&B,
  *                            vetting, contracts, cover sheet …)

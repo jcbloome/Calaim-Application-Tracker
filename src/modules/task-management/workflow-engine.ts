@@ -34,7 +34,7 @@ export const KAISER_WORKFLOW: WorkflowConfig = {
     },
     {
       status: 'T2038 Requested',
-      nextStatus: 'T2038 received, Need First Contact',
+      nextStatus: 'T2038 Received, Need First Contact',
       recommendedDays: 14,
       requiredActions: ['Submit T2038 request', 'Follow up with Kaiser'],
       autoAdvanceConditions: ['t2038_received'],
@@ -43,7 +43,7 @@ export const KAISER_WORKFLOW: WorkflowConfig = {
     },
     {
       status: 'T2038 Received',
-      nextStatus: 'T2038 received, Need First Contact',
+      nextStatus: 'T2038 Received, Need First Contact',
       recommendedDays: 3,
       requiredActions: ['Review T2038 details', 'Plan member contact'],
       autoAdvanceConditions: ['t2038_reviewed'],
@@ -51,7 +51,7 @@ export const KAISER_WORKFLOW: WorkflowConfig = {
       description: 'T2038 authorization received, ready for member contact'
     },
     {
-      status: 'T2038 received, Need First Contact',
+      status: 'T2038 Received, Need First Contact',
       nextStatus: 'T2038 received, doc collection',
       recommendedDays: 7,
       requiredActions: ['Contact member', 'Schedule initial meeting'],

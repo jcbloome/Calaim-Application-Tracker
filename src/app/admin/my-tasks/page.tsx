@@ -33,7 +33,7 @@ const nextActions: Record<string, string> = {
   "Pre-T2038, Compiling Docs": "Gather required documentation and submit T2038 request",
   "T2038 Requested": "Follow up on T2038 request status",
   "T2038 Received": "Review T2038 and initiate first member contact",
-  "T2038 received, Need First Contact": "Schedule and complete initial member contact",
+  "T2038 Received, Need First Contact": "Schedule and complete initial member contact",
   "T2038 received, doc collection": "Collect additional required documents",
   "Needs RN Visit": "Schedule RN assessment visit",
   "RN/MSW Scheduled": "Confirm RN/MSW appointment and prepare materials",

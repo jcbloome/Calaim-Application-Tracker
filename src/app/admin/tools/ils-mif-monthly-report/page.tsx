@@ -40,6 +40,7 @@ import {
 } from '@/lib/ils-mif-rtf-cs';
 import { canonicalInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
 import { fetchKaiserMembers } from '@/lib/fetch-kaiser-members';
+import { normalizeKaiserStatusName } from '@/lib/kaiser-status-progression';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { extractIdentitySignals, identityTokenLookupKeys } from '@/lib/member-identity';
 import {
@@ -243,9 +244,10 @@ function buildReportRowFromMif(
   caspioLookup?: CaspioMemberLookup
 ): MonthlyReportRow {
   const noteSummary = pickFirstAndLastNotes(notes);
-  const kaiserStatus = String(
-    mifRow.caspioKaiserStatus || caspioLookup?.kaiserStatus || ''
-  ).trim();
+  // Standardized label (e.g. "T2038 Received, Need First Contact") even if Caspio has spacing/case variants.
+  const kaiserStatus = normalizeKaiserStatusName(
+    String(mifRow.caspioKaiserStatus || caspioLookup?.kaiserStatus || '').trim()
+  );
   const calAimStatus = String(mifRow.caspioCalAIMStatus || '').trim();
   const rcfeName = String(caspioLookup?.rcfeName || '').trim();
   // Not interested / Member Died / other inactive CalAIM → Services Discontinued (code 4).
@@ -883,7 +885,7 @@ export default function IlsMifMonthlyReportPage() {
         if (!member) throw new Error(`Caspio returned no member for Client_ID2 ${clientId2}.`);
 
         const fromCache = String(meta?.source || '').toLowerCase().includes('firestore');
-        const kaiserStatus = pickIlsMifCaspioKaiserStatus(member);
+        const kaiserStatus = normalizeKaiserStatusName(pickIlsMifCaspioKaiserStatus(member));
         const calAimStatus = pickIlsMifCaspioCalAimStatus(member);
         const lookup = buildCaspioLookupMap([member]).get(clientId2);
         if (lookup) caspioLookupRef.current.set(clientId2, lookup);
@@ -1402,7 +1404,7 @@ export default function IlsMifMonthlyReportPage() {
             {
               key: 'pending',
               title: 'Pending outreach',
-              description: 'Code 1 · T2038 received, Need First Contact',
+              description: 'Code 1 · T2038 Received, Need First Contact',
               count: stats.byEngagement[1] || 0,
             },
             {
@@ -1529,7 +1531,7 @@ export default function IlsMifMonthlyReportPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Kaiser status breakdown (return list)</CardTitle>
             <CardDescription>
-              Code 1 (Pending outreach) = T2038 received, Need First Contact only (or a blank Kaiser_Status).
+              Code 1 (Pending outreach) = T2038 Received, Need First Contact only (or a blank Kaiser_Status).
               T2038 Not Requested / Doc Collection / Request Ready / Requested are not Code 1. Code 2 = T2038 received, Unreachable. Code 3 (Delivering service) = every other status
               showing activity. Code 4 = Not interested / Member Died / inactive. Has Been Housed = a Cover Sheet
               status (Package Needed / Sent to ILS / Returned from ILS / with H2022 Sent to RCFE) with an RCFE_Name in

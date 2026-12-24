@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     const allowedStatuses = new Set([
       'In Progress',
       'Authorization Received (Doc Collection)',
-      'T2038 Received, Needs First Contact',
+      'T2038 Received, Need First Contact',
     ]);
     if (!allowedStatuses.has(statusText)) {
       return NextResponse.json(

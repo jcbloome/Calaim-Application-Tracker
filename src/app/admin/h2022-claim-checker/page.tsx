@@ -128,7 +128,7 @@ const isRcfeLookupExcludedKaiserStatus = (status: unknown) => {
   if (!raw) return false;
   // On-Hold / On Hold / Authorized on hold
   if (raw.includes('on hold')) return true;
-  // T2038 received, Need(s) First Contact
+  // T2038 Received, Need First Contact
   if (raw.includes('t2038') && raw.includes('received') && raw.includes('first contact')) return true;
   // T2038 received, Unreachable
   if (raw.includes('t2038') && raw.includes('received') && raw.includes('unreachable')) return true;
@@ -1552,7 +1552,7 @@ export default function H2022ClaimCheckerPage() {
             <span className="font-medium text-foreground">Inactive</span> /{' '}
             <span className="font-medium text-foreground">Non-active</span>,{' '}
             <span className="font-medium text-foreground">On-Hold</span>,{' '}
-            <span className="font-medium text-foreground">T2038 received, Need First Contact</span>,{' '}
+            <span className="font-medium text-foreground">T2038 Received, Need First Contact</span>,{' '}
             <span className="font-medium text-foreground">T2038 received, Unreachable</span>, and{' '}
             <span className="font-medium text-foreground">R&amp;B Requested</span>. List is cached in Firestore;
             use <span className="font-medium text-foreground">Refresh Caspio list</span> for a full pull, or the

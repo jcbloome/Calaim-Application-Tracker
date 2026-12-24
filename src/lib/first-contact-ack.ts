@@ -15,7 +15,6 @@ export const isNeedFirstContactKaiserStatus = (value: unknown) => {
   if (!key) return false;
   return (
     key === 't2038 received need first contact' ||
-    key === 't2038 received needs first contact' ||
     (key.includes('t2038') && key.includes('need') && key.includes('first contact'))
   );
 };

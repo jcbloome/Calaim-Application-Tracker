@@ -5,7 +5,7 @@ import { normalizePriorityLabel } from '@/lib/notification-utils';
 import { FieldPath } from 'firebase-admin/firestore';
 
 const H2022_VISIT_ALERT_WINDOW_DAYS = 30;
-const FIRST_CONTACT_STATUS_TOKENS = new Set(['t2038 received need first contact', 't2038 received needs first contact']);
+const FIRST_CONTACT_STATUS_TOKENS = new Set(['t2038 received need first contact']);
 const RN_VISIT_SET_WEEKLY_STATUS = 'rn visit set with weekly reminder to look for assessment tool from rn';
 const ISP_SUBMITTED_STATUS = 'isp submitted';
 // Temporary operational pause:
@@ -283,7 +283,7 @@ export async function GET(request: NextRequest) {
         });
 
         // Daily tracker notification: newly added members (since yesterday) in
-        // "T2038 received, Need(s) First Contact" for assigned Kaiser staff.
+        // "T2038 Received, Need First Contact" for assigned Kaiser staff.
         const todayIso = new Date().toISOString();
         const firstContactAlerts = assignedMembers
           .filter((member: any) => {
@@ -299,7 +299,7 @@ export async function GET(request: NextRequest) {
             return {
               id: `kaiser-new-first-contact-${memberClientId || member.id || memberName}-${startOfYesterdayIso.slice(0, 10)}`,
               title: `New Kaiser first-contact member: ${memberName}`,
-              description: 'New since yesterday in T2038 received, Need(s) First Contact. Add to morning daily tracker follow-up.',
+              description: 'New since yesterday in T2038 Received, Need First Contact. Add to morning daily tracker follow-up.',
               memberName,
               memberClientId: memberClientId || undefined,
               healthPlan: 'Kaiser',
@@ -313,7 +313,7 @@ export async function GET(request: NextRequest) {
               assignedToName: staffName,
               createdAt: createdIso,
               updatedAt: todayIso,
-              notes: 'Auto-flagged because member entered T2038 received, Need(s) First Contact since yesterday.',
+              notes: 'Auto-flagged because member entered T2038 Received, Need First Contact since yesterday.',
               source: 'applications',
               actionUrl: memberClientId
                 ? `/admin/kaiser-tracker?clientId2=${encodeURIComponent(memberClientId)}`
