@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -117,6 +117,7 @@ export function ClaimableClaimSubmitModal({
 }: Props) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const [isPushing, setIsPushing] = useState(false);
   const [previews, setPreviews] = useState<ClaimPreview[]>([]);
   const [index, setIndex] = useState(0);
@@ -136,12 +137,40 @@ export function ClaimableClaimSubmitModal({
     return set;
   }, [targets]);
 
+  // Keep the latest callbacks without re-running the preview fetch on every parent re-render.
+  // The page used to pass a new getIdToken each render, which restarted "Building previews…" forever.
+  const getIdTokenRef = useRef(getIdToken);
+  getIdTokenRef.current = getIdToken;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const targetsRef = useRef(targets);
+  targetsRef.current = targets;
+  const alreadyPushedRef = useRef(alreadyPushedTargetKeys);
+  alreadyPushedRef.current = alreadyPushedTargetKeys;
+  const previewRequestId = useRef(0);
+
+  const targetsKey = useMemo(
+    () =>
+      targets
+        .map((target) => `${target.clientId2}__${target.monthKey}__${target.alreadyPushed ? 1 : 0}`)
+        .join('|'),
+    [targets]
+  );
+
   const loadPreviews = useCallback(async () => {
-    if (!targets.length) {
+    const requestTargets = targetsRef.current;
+    const alreadyPushedTargetKeys = alreadyPushedRef.current;
+    const toast = toastRef.current;
+    const onOpenChange = onOpenChangeRef.current;
+    if (!requestTargets.length) {
       setPreviews([]);
       return;
     }
+    const requestId = ++previewRequestId.current;
     setIsLoading(true);
+    setPreviewError('');
     setLastEdi('');
     setDosOverrides({});
     setShowAllFields(false);
@@ -149,12 +178,12 @@ export function ClaimableClaimSubmitModal({
     setRepushOverrideReason('');
     // Seed from targets that are already locked as pushed.
     const seeded = new Set<string>();
-    for (const target of targets) {
+    for (const target of requestTargets) {
       if (target.alreadyPushed) seeded.add(`${target.clientId2}__${target.monthKey}`);
     }
     setPushedIds(seeded);
     try {
-      const idToken = await getIdToken();
+      const idToken = await getIdTokenRef.current();
       const response = await fetch('/api/admin/kaiser-t2038-claim-submit', {
         method: 'POST',
         headers: {
@@ -163,20 +192,21 @@ export function ClaimableClaimSubmitModal({
         },
         body: JSON.stringify({
           action: 'preview',
-          targets: targets.map((target) => ({
+          targets: requestTargets.map((target) => ({
             clientId2: target.clientId2,
             monthKey: target.monthKey,
           })),
         }),
       });
       const body = await response.json().catch(() => ({}));
+      if (requestId !== previewRequestId.current) return;
       if (!response.ok || !body?.success) {
         throw new Error(String(body?.error || `HTTP ${response.status}`));
       }
       const mapped = (Array.isArray(body.previews) ? (body.previews as ClaimPreview[]) : []).map(
         (preview) => {
           const key = `${preview.clientId2}__${preview.monthKey}`;
-          const target = targets.find(
+          const target = requestTargets.find(
             (item) => item.clientId2 === preview.clientId2 && item.monthKey === preview.monthKey
           );
           const alreadyPushed = Boolean(target?.alreadyPushed) || alreadyPushedTargetKeys.has(key);
@@ -196,28 +226,37 @@ export function ClaimableClaimSubmitModal({
           return { ...preview, alreadyPushed };
         }
       );
-      // Drop not-yet-pushable claims (future DOS / &lt;30d) — no preview until ready.
+      // Drop not-yet-pushable claims (future DOS / DOS gap) — no preview until ready.
       // Keep already-pushed rows so staff can open override.
       const list = mapped.filter(
         (preview) => preview.alreadyPushed || !(preview.blockers || []).length
       );
       const skipped = mapped.length - list.length;
       if (!list.length) {
+        // Stay open and show why, instead of closing and looking like the preview failed.
+        const reasons = mapped
+          .flatMap((preview) => preview.blockers || [])
+          .filter((reason, index, all) => all.indexOf(reason) === index)
+          .slice(0, 4);
         toast({
           title: 'No claims ready to preview',
           description:
-            skipped > 0
-              ? `${skipped} claim${skipped === 1 ? '' : 's'} still waiting on the one-claim-per-month / DOS date rule.`
-              : 'Nothing to preview.',
+            reasons.length > 0
+              ? reasons.join(' · ')
+              : skipped > 0
+                ? `${skipped} claim${skipped === 1 ? '' : 's'} still waiting on the one-DOS-per-month / DOS date rule.`
+                : 'Nothing to preview.',
+          variant: 'destructive',
         });
         setPreviews([]);
-        onOpenChange(false);
+        setPreviewError(reasons.join(' · ') || 'No claims ready to preview.');
         return;
       }
+      setPreviewError('');
       if (skipped > 0) {
         toast({
           title: 'Skipped not-ready claims',
-          description: `${skipped} claim${skipped === 1 ? '' : 's'} excluded until DOS is on/before today and the calendar month has no existing claim.`,
+          description: `${skipped} claim${skipped === 1 ? '' : 's'} excluded until DOS is on/before today and that service month has no existing claim.`,
         });
       }
       setPreviews(list);
@@ -230,20 +269,28 @@ export function ClaimableClaimSubmitModal({
       });
       setIndex(0);
     } catch (err: unknown) {
+      if (requestId !== previewRequestId.current) return;
+      const message = String((err as { message?: string })?.message || err);
       toast({
         title: 'Could not build claim previews',
-        description: String((err as { message?: string })?.message || err),
+        description: message,
         variant: 'destructive',
       });
       setPreviews([]);
+      setPreviewError(message);
     } finally {
-      setIsLoading(false);
+      if (requestId === previewRequestId.current) setIsLoading(false);
     }
-  }, [alreadyPushedTargetKeys, getIdToken, onOpenChange, targets, toast]);
+  }, []);
 
   useEffect(() => {
-    if (open) void loadPreviews();
-  }, [open, loadPreviews]);
+    if (!open) {
+      previewRequestId.current += 1;
+      setIsLoading(false);
+      return;
+    }
+    void loadPreviews();
+  }, [open, targetsKey, loadPreviews]);
 
   const current = previews[index] || null;
   const prev = index > 0 ? previews[index - 1] : null;
@@ -440,7 +487,7 @@ export function ClaimableClaimSubmitModal({
         <DialogHeader className="sticky top-0 z-20 border-b bg-background px-4 py-3 pr-10">
           <DialogTitle className="text-base">Claim preview → Caspio</DialogTitle>
           <DialogDescription className="text-xs">
-            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · ≥30 days after last claimed DOS (auth-end short gap allowed) · one per calendar month
+            One claim at a time · {CONNECTIONS_CLAIM_SUBMIT_TABLE} · no future DOS · DOS ≥30 days after last claimed DOS (auth-end short gap allowed) · one DOS per calendar month (several claims can be submitted the same day)
           </DialogDescription>
         </DialogHeader>
 
@@ -451,7 +498,9 @@ export function ClaimableClaimSubmitModal({
               Building previews…
             </div>
           ) : !current ? (
-            <p className="py-8 text-sm text-muted-foreground">No claims to preview.</p>
+            <p className="py-8 text-sm text-muted-foreground">
+              {previewError || 'No claims to preview.'}
+            </p>
           ) : (
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">

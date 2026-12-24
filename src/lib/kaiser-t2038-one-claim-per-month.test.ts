@@ -99,6 +99,19 @@ const tooSoon = validateConnectionsClaimDateOfService({
 assert.ok(tooSoon.blockers.some((msg) => /≥30 days after last claimed/i.test(msg)));
 assert.equal(tooSoon.shortGapAuthEndException, null);
 
+// Same-day submission is allowed when the new DOS is already ≥30 days after the last claimed DOS.
+// Do not also wait until "today" is 30 days after the previous claim was pushed.
+const sameDayOk = validateConnectionsClaimDateOfService({
+  dateOfService: '12/14/2026',
+  lastDateOfService: '11/14/2026',
+  today: new Date(2026, 11, 14),
+});
+assert.equal(sameDayOk.blockers.length, 0);
+assert.equal(
+  sameDayOk.blockers.some((msg) => /since last claimed/i.test(msg)),
+  false
+);
+
 const authEndOk = validateConnectionsClaimDateOfService({
   dateOfService: '12/03/2026',
   lastDateOfService: '11/14/2026',

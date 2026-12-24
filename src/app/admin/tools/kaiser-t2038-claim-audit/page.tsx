@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useRef } from 'react';
+import { Suspense, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/firebase';
 import { useAdmin } from '@/hooks/use-admin';
@@ -54,6 +54,11 @@ export default function KaiserT2038ClaimAuditPage() {
 
 function KaiserT2038ClaimAuditPageInner() {
   const auth = useAuth();
+  const getClaimSubmitIdToken = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Not signed in');
+    return user.getIdToken();
+  }, [auth]);
   const { isAdmin, isLoading: isAdminLoading } = useAdmin();
   const { toast } = useToast();
   const searchParams = useSearchParams() ?? new URLSearchParams();
@@ -2526,11 +2531,7 @@ function KaiserT2038ClaimAuditPageInner() {
           markMonthsPushed(results);
           setEdiFileLogRefresh((value) => value + 1);
         }}
-        getIdToken={async () => {
-          const user = auth.currentUser;
-          if (!user) throw new Error('Not signed in');
-          return user.getIdToken();
-        }}
+        getIdToken={getClaimSubmitIdToken}
       />
     </div>
   );

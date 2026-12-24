@@ -4,7 +4,6 @@
  */
 import {
   DEFAULT_T2038_CLAIM_SETTINGS,
-  daysBetween,
   formatCompactDate,
   formatUsDate,
   parseDateOnly,
@@ -139,8 +138,10 @@ function addDays(date: Date, days: number): Date {
 /**
  * Validate a final Date_of_Service for Caspio / SDS push:
  * - must parse
- * - ≥ last claimed DOS + 30 days (when a prior claim exists), unless Auth_End short-gap exception
- * - calendar month must not already have a claim (when occupiedMonthKeys provided)
+ * - DOS ≥ last claimed DOS + 30 days (when a prior claim exists), unless Auth_End short-gap exception.
+ *   Submission does NOT wait 30 days after the last claim was pushed — only the DOS gap matters, so
+ *   several claims for one member can go out the same day when each DOS is in its own month.
+ * - calendar month of the DOS must not already have a claim (when occupiedMonthKeys provided)
  * - on/before Auth_End (when present)
  * - on/before today (no future DOS)
  */
@@ -186,12 +187,8 @@ export function validateConnectionsClaimDateOfService(opts: {
   });
 
   if (last && !shortGapAuthEndException) {
-    const daysSinceLast = daysBetween(last, today);
-    if (daysSinceLast < minGapDays) {
-      blockers.push(
-        `Only ${daysSinceLast} day${daysSinceLast === 1 ? '' : 's'} since last claimed claim ${lastDosLabel} — need ≥${minGapDays} days before Caspio / SDS push`
-      );
-    }
+    // Only the DOS-to-DOS gap is enforced. Do not also require "today" to be ≥30 days after the last
+    // claimed DOS — a later month's DOS can be submitted as soon as that DOS date arrives.
     const minDos = addDays(last, minGapDays);
     if (dos.getTime() < minDos.getTime()) {
       blockers.push(

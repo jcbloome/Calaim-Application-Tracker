@@ -43,23 +43,34 @@ export function useClaimAuditSubmit({ state, auditData, auditView, auth, toast }
     queueSummary,
   } = auditView;
 
-/** True when DOS is today-or-earlier and the calendar month has no existing Caspio claim. */
-  const isMonthPushReadyNow = useCallback((row: KaiserT2038ClaimAuditRow | undefined, monthKey: string) => {
-    if (!row || !monthKey) return false;
-    const occupied = new Set(
-      (row.submittedClaims || [])
-        .map((claim) => String(claim.monthKey || '').trim())
-        .filter(Boolean)
-    );
-    const dos = dateOfServiceForClaimMonth(
-      monthKey,
-      row.authorizationStart,
-      row.authorizationEnd,
-      row.lastClaimDate || null,
-      occupied
-    );
-    return Boolean(dos.date) && dos.blockers.length === 0;
-  }, []);
+/** True when DOS is today-or-earlier, ≥30 days after the prior DOS, and that service month is open.
+   * Pass chainedLastDos / chainedOccupied when checking several months for the same member in one pass. */
+  const isMonthPushReadyNow = useCallback(
+    (
+      row: KaiserT2038ClaimAuditRow | undefined,
+      monthKey: string,
+      chainedLastDos?: string | null,
+      chainedOccupied?: Set<string>
+    ) => {
+      if (!row || !monthKey) return false;
+      const occupied =
+        chainedOccupied ||
+        new Set(
+          (row.submittedClaims || [])
+            .map((claim) => String(claim.monthKey || '').trim())
+            .filter(Boolean)
+        );
+      const dos = dateOfServiceForClaimMonth(
+        monthKey,
+        row.authorizationStart,
+        row.authorizationEnd,
+        chainedLastDos ?? row.lastClaimDate ?? null,
+        occupied
+      );
+      return Boolean(dos.date) && dos.blockers.length === 0;
+    },
+    []
+  );
 
   const openClaimableSubmit = useCallback(
     (
@@ -161,11 +172,19 @@ export function useClaimAuditSubmit({ state, auditData, auditView, auth, toast }
       const onlyUnpushed = opts?.onlyUnpushed !== false;
       for (const member of source) {
         const row = rows.find((item) => item.id === member.id || item.clientId2 === member.clientId2);
-        for (const month of member.months || []) {
+        // Earliest service month first so each later month's DOS is ≥30 days after the one before it.
+        const months = [...(member.months || [])].sort((a, b) => String(a.key || '').localeCompare(String(b.key || '')));
+        const occupied = new Set(
+          (row?.submittedClaims || [])
+            .map((claim) => String(claim.monthKey || '').trim())
+            .filter(Boolean)
+        );
+        let chainedLastDos = row?.lastClaimDate || null;
+        for (const month of months) {
           if (!member.clientId2 || !month.key) continue;
           const cell = row?.months?.find((m) => m.monthKey === month.key);
           if (onlyUnpushed && cell?.caspioPushedAt) continue;
-          if (!cell?.caspioPushedAt && !isMonthPushReadyNow(row, month.key)) {
+          if (!cell?.caspioPushedAt && !isMonthPushReadyNow(row, month.key, chainedLastDos, occupied)) {
             skippedNotReady += 1;
             continue;
           }
@@ -176,6 +195,22 @@ export function useClaimAuditSubmit({ state, auditData, auditView, auth, toast }
             alreadyPushed: Boolean(cell?.caspioPushedAt),
             caspioDateOfService: cell?.caspioDateOfService || '',
           });
+          if (!cell?.caspioPushedAt && row) {
+            const dos = dateOfServiceForClaimMonth(
+              month.key,
+              row.authorizationStart,
+              row.authorizationEnd,
+              chainedLastDos,
+              occupied
+            );
+            if (dos.date) {
+              const y = dos.date.getFullYear();
+              const m = String(dos.date.getMonth() + 1).padStart(2, '0');
+              const d = String(dos.date.getDate()).padStart(2, '0');
+              chainedLastDos = `${m}/${d}/${y}`;
+              occupied.add(month.key);
+            }
+          }
         }
       }
       if (!targets.length) {
