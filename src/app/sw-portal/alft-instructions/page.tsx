@@ -100,7 +100,7 @@ export default function SwAlftInstructionsPage() {
         <CardContent className="space-y-2 text-sm">
           <p>
             At the end of the ISP, right after you submit the assessment, the confirmation screen asks you to submit your{' '}
-            <strong>invoice for that member visit</strong> to Connections ($35/hour for a two-hour visit, plus $20 gas once
+            <strong>invoice for that member visit</strong> to Connections ($45/hour for a two-hour visit, plus $20 gas once
             per day). If you skip it, you can invoice the visit later from <strong>My Invoices</strong>.
           </p>
           <ul className="list-disc space-y-1 pl-5">

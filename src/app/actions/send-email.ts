@@ -1067,7 +1067,7 @@ export const sendAlftWorkflowStartEmail = async (payload: AlftWorkflowStartPaylo
 
         <p style="margin: 0 0 16px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; color: #14532d;">
           <strong>Invoicing:</strong> after you complete the assessment and submit it in the portal, you will submit an
-          invoice to Connections for the member visit: <strong>$35/hour for a two-hour visit ($70)</strong>, plus
+          invoice to Connections for the member visit: <strong>$45/hour for a two-hour visit ($90)</strong>, plus
           <strong>$20 for gas per day</strong> (gas is paid once per day, even if you complete more than one ISP that day).
           You can track the progress of your invoices anytime through the
           <a href="${invoicesUrl}" style="color: #1d4ed8; font-weight: 600;">My Invoices</a> link at the top of the
@@ -1731,7 +1731,7 @@ export const sendAlftFinalApprovalSwClaimEmail = async (payload: AlftFinalApprov
           <p style="margin: 0 0 14px; color: #334155;">
             Claims are no longer submitted through Caspio. If you have not already, please
             <strong>submit your invoice for this visit in the Social Worker Portal</strong>
-            ($35/hour for a two-hour visit, plus $20 for gas per day). You can track the progress of your invoices
+            ($45/hour for a two-hour visit, plus $20 for gas per day). You can track the progress of your invoices
             anytime under <strong>My Invoices</strong>. Your ISP is approved, so your invoice is now payable. All
             invoices paid within a month are paid at the beginning of the next month.
           </p>

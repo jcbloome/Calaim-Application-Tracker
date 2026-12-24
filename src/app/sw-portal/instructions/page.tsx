@@ -67,7 +67,7 @@ export default function SWInstructionsPage() {
             </li>
             <li>Staff will review — they may send it back with comments, or approve and send to RN.</li>
             <li>
-              After submitting, invoice the visit on the confirmation screen ($35/hour for a two-hour visit, plus $20
+              After submitting, invoice the visit on the confirmation screen ($45/hour for a two-hour visit, plus $20
               gas once per day). Anything you skip can be invoiced later from <strong>My Invoices</strong>.
             </li>
           </ol>
@@ -106,7 +106,7 @@ export default function SWInstructionsPage() {
               <strong>All invoices paid within a month are paid at the beginning of the next month.</strong>
             </li>
             <li>
-              <strong>$35/hour</strong> for a two-hour visit ($70), plus <strong>$20 gas</strong> once per day, even if you
+              <strong>$45/hour</strong> for a two-hour visit ($90), plus <strong>$20 gas</strong> once per day, even if you
               complete more than one ISP that day.
             </li>
             <li>
