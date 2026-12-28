@@ -79,7 +79,8 @@ export function AssignedStaffQuickAction({
         <DialogHeader>
           <DialogTitle>Assigned staff</DialogTitle>
           <DialogDescription>
-            Assign or reassign primary staff. The dropdown lists all users marked{' '}
+            Assign or reassign primary staff. The dropdown lists only{' '}
+            <span className="font-medium">Admin</span> users who are also marked{' '}
             <span className="font-medium">Kaiser staff</span> (or Health Net staff for HN pathways) in
             Staff Access &amp; Settings — pick another name to reassign, or re-notify the current
             assignee. For Kaiser members still waiting on authorization, choose{' '}

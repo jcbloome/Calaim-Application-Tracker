@@ -8,13 +8,9 @@ import type { Application } from '@/lib/definitions';
 import { useFirestore } from '@/firebase';
 import {
   arrayUnion,
-  collection,
   doc,
   setDoc,
   serverTimestamp,
-  getDocs,
-  query,
-  where,
 } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { useAdmin } from '@/hooks/use-admin';
@@ -87,61 +83,36 @@ export function StaffAssignmentDropdown({
                   mcoLower.includes('health net') ||
                   mcoLower.includes('healthnet') ||
                   pathwayLower.includes('health net');
-                // All plan staff marked in Staff Management (Kaiser or Health Net) — not Admin-only —
-                // so reassignment can pick anyone on the team.
-                const staffFlagField = isHealthNetPlan ? 'isHealthNetStaff' : 'isKaiserStaff';
-                const isTruthyFlag = (value: unknown) => value === true || value === 'true' || value === 1;
-
-                const [flaggedUsersResult, adminRolesResult, superAdminRolesResult] =
-                  await Promise.allSettled([
-                    getDocs(query(collection(firestore, 'users'), where(staffFlagField, '==', true))),
-                    getDocs(collection(firestore, 'roles_admin')),
-                    getDocs(collection(firestore, 'roles_super_admin')),
-                  ]);
-
-                if (flaggedUsersResult.status !== 'fulfilled') {
-                  throw new Error(
-                    `Unable to load ${isHealthNetPlan ? 'Health Net' : 'Kaiser'} staff from Firestore.`
-                  );
+                // Admin SDK list: client Firestore cannot list roles_admin / roles_super_admin,
+                // so a browser-side admin check hid every name. The API returns plan staff with roles.
+                const planParam = isHealthNetPlan ? 'healthNetStaffOnly=true' : 'kaiserStaffOnly=true';
+                const response = await fetch(`/api/staff-members?${planParam}&adminsOnly=true`, {
+                  headers: await firebaseAuthHeaders(),
+                  cache: 'no-store',
+                });
+                const body = await response.json().catch(() => ({} as any));
+                if (!response.ok || !body?.success || !Array.isArray(body?.staff)) {
+                  throw new Error(String(body?.error || `Unable to load staff (HTTP ${response.status}).`));
                 }
-
-                const adminIds = new Set(
-                  (adminRolesResult.status === 'fulfilled' ? adminRolesResult.value.docs : []).map(
-                    (d) => d.id
-                  )
-                );
-                const superAdminIds = new Set(
-                  (superAdminRolesResult.status === 'fulfilled'
-                    ? superAdminRolesResult.value.docs
-                    : []
-                  ).map((d) => d.id)
-                );
-
-                const filtered = flaggedUsersResult.value.docs
-                  .map((d) => {
-                    const data = d.data() as Record<string, unknown>;
-                    if (Boolean(data?.accessSuspended)) return null;
-                    if (!isTruthyFlag(data?.[staffFlagField])) return null;
-                    const firstName = String(
-                      data?.firstName || data?.displayName || data?.name || ''
-                    ).trim();
-                    const lastName = String(data?.lastName || '').trim();
-                    const email = String(data?.email || '').trim();
-                    const displayName = `${firstName} ${lastName}`.trim() || email;
-                    if (!displayName) return null;
-                    const role: StaffCandidate['role'] = superAdminIds.has(d.id)
-                      ? 'Super Admin'
-                      : adminIds.has(d.id)
-                        ? 'Admin'
-                        : 'Staff';
+                const filtered = (body.staff as Array<Record<string, unknown>>)
+                  .map((row) => {
+                    const roleRaw = String(row.role || '');
+                    const role: StaffCandidate['role'] =
+                      roleRaw === 'Super Admin' ? 'Super Admin' : roleRaw === 'Admin' ? 'Admin' : 'Staff';
+                    if (role === 'Staff') return null;
+                    const displayName = String(row.name || '').trim();
+                    const email = String(row.email || '').trim();
+                    const uid = String(row.id || '').trim();
+                    if (!uid || !displayName) return null;
+                    const [firstName, ...rest] = displayName.split(/\s+/);
                     return {
-                      uid: d.id,
+                      uid,
                       role,
-                      firstName,
-                      lastName,
-                      email: email || d.id,
-                      isKaiserStaff: isTruthyFlag(data?.isKaiserStaff),
-                      isHealthNetStaff: isTruthyFlag(data?.isHealthNetStaff),
+                      firstName: firstName || displayName,
+                      lastName: rest.join(' '),
+                      email: email || uid,
+                      isKaiserStaff: !isHealthNetPlan,
+                      isHealthNetStaff: isHealthNetPlan,
                       displayName,
                     } satisfies StaffCandidate;
                   })
@@ -149,8 +120,8 @@ export function StaffAssignmentDropdown({
 
                 const planLabel = isHealthNetPlan ? 'Health Net' : 'Kaiser';
                 const label = filtered.length
-                  ? `All ${planLabel} staff (${filtered.length}) — pick to reassign`
-                  : `No users marked ${planLabel} staff in Staff Management.`;
+                  ? `${planLabel} admin staff (${filtered.length}) — pick to reassign`
+                  : `No admin users marked ${planLabel} staff in Staff Management.`;
 
                 staff = [...filtered].sort((a, b) => a.displayName.localeCompare(b.displayName));
                 setStaffFilterLabel(label);
@@ -482,8 +453,8 @@ export function StaffAssignmentDropdown({
 
     const currentAssignedStaffId = String((application as any)?.assignedStaffId || '').trim();
     const currentAssignedStaffName = String((application as any)?.assignedStaffName || '').trim();
-    // The dropdown lists ONLY users marked Kaiser staff (or Health Net staff for HN pathways) in
-    // Staff Management. A current assignee who is not flagged is NOT added to the list — they are
+    // The dropdown lists ONLY Admin / Super Admin users who are also marked Kaiser staff
+    // (or Health Net staff for HN pathways). A current assignee who is not in that list is
     // shown in the "Currently assigned" line instead, and the select stays on its placeholder.
     const assignedInEligibleList = Boolean(
       currentAssignedStaffId && staffList.some((staff) => staff.uid === currentAssignedStaffId)
@@ -511,7 +482,7 @@ export function StaffAssignmentDropdown({
             Currently assigned: {currentAssignedStaffName}
             {currentAssignedStaffId && !assignedInEligibleList && !isLoadingStaff ? (
               <span className="ml-1 font-normal text-amber-700">
-                (not marked {planStaffLabel} staff in Staff Management)
+                (not an active {planStaffLabel} admin in Staff Management)
               </span>
             ) : null}
           </p>
@@ -580,7 +551,7 @@ export function StaffAssignmentDropdown({
           </p>
         ) : (
           <p className="text-[11px] text-muted-foreground">
-            Only users marked {planStaffLabel} staff in Staff Management appear in this list.
+            Only Admin users marked {planStaffLabel} staff in Staff Management appear in this list.
           </p>
         )}
       </div>

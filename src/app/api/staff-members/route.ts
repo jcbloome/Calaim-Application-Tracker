@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { fetchCaspioSocialWorkers, getCaspioCredentialsFromEnv } from '@/lib/caspio-api-utils';
+import { isHardcodedAdminEmail } from '@/lib/admin-emails';
 import { FieldPath } from 'firebase-admin/firestore';
 
 export async function GET(request: NextRequest) {
@@ -13,34 +14,72 @@ export async function GET(request: NextRequest) {
     const includeFirebaseAdmins = searchParams.get('includeFirebaseAdmins') === 'true';
     const includeCaspioStaff = searchParams.get('includeCaspioStaff') !== 'false'; // Default to true
 
-    // Only users marked "Kaiser Staff" in Staff Management (same list as Application Pathway),
-    // excluding suspended accounts. Replaces the broader admin / Caspio lists when set.
+    // Plan staff from Staff Management, excluding suspended accounts.
+    // adminsOnly=true keeps only Admin / Super Admin (Assigned staff dropdown).
     const kaiserStaffOnly = searchParams.get('kaiserStaffOnly') === 'true';
+    const healthNetStaffOnly = searchParams.get('healthNetStaffOnly') === 'true';
+    const adminsOnly = searchParams.get('adminsOnly') === 'true';
 
     const allStaff: any[] = [];
 
-    if (kaiserStaffOnly) {
+    if (kaiserStaffOnly || healthNetStaffOnly) {
+      const flagField = healthNetStaffOnly && !kaiserStaffOnly ? 'isHealthNetStaff' : 'isKaiserStaff';
+      const planLabel = flagField === 'isHealthNetStaff' ? 'Health Net' : 'Kaiser';
       try {
         const { adminDb } = await import('@/firebase-admin');
-        const [kaiserUsersSnap, adminRolesSnap, superAdminRolesSnap] = await Promise.all([
-          adminDb.collection('users').where('isKaiserStaff', '==', true).get(),
+        const [planUsersSnap, adminRolesSnap, superAdminRolesSnap] = await Promise.all([
+          adminDb.collection('users').where(flagField, '==', true).get(),
           adminDb.collection('roles_admin').get(),
           adminDb.collection('roles_super_admin').get(),
         ]);
-        const adminIds = new Set(adminRolesSnap.docs.map((d: { id: string }) => d.id));
-        const superAdminIds = new Set(superAdminRolesSnap.docs.map((d: { id: string }) => d.id));
-        for (const d of kaiserUsersSnap.docs) {
+        // Staff Management lists roles_* in the browser, and Firestore rules deny that
+        // list, so the page roster is users with isStaff or an admin role on the user doc.
+        // A leftover roles_admin doc (former admin, e.g. Rosa) must not put them back
+        // on the Assigned staff dropdown.
+        const emailToUid = new Map<string, string>();
+        for (const d of planUsersSnap.docs) {
+          const mappedEmail = String((d.data() as Record<string, unknown>)?.email || '')
+            .trim()
+            .toLowerCase();
+          if (mappedEmail) emailToUid.set(mappedEmail, d.id);
+        }
+        const toCanonicalRoleId = (id: string) => {
+          const raw = String(id || '').trim();
+          if (!raw.includes('@')) return raw;
+          return emailToUid.get(raw.toLowerCase()) || raw;
+        };
+        const adminIds = new Set(adminRolesSnap.docs.map((d: { id: string }) => toCanonicalRoleId(d.id)));
+        const superAdminIds = new Set(
+          superAdminRolesSnap.docs.map((d: { id: string }) => toCanonicalRoleId(d.id))
+        );
+        for (const d of planUsersSnap.docs) {
           const userData = d.data() as Record<string, unknown>;
           if (Boolean(userData?.accessSuspended)) continue;
           const email = String(userData.email || '').trim();
           const fullName = `${String(userData.firstName || '').trim()} ${String(userData.lastName || '').trim()}`.trim();
           const name = fullName || String(userData.displayName || '').trim() || email;
           if (!name) continue;
+          const roleRaw = String(userData.role || '').trim().toLowerCase();
+          const roleFromUserDoc =
+            roleRaw === 'super admin' || roleRaw === 'super_admin'
+              ? 'Super Admin'
+              : roleRaw === 'admin'
+                ? 'Admin'
+                : null;
+          const activeStaffAccount = Boolean(userData.isStaff) || roleFromUserDoc !== null;
+          if (adminsOnly && !activeStaffAccount) continue;
+          const role =
+            superAdminIds.has(d.id) || roleFromUserDoc === 'Super Admin'
+              ? 'Super Admin'
+              : adminIds.has(d.id) || roleFromUserDoc === 'Admin' || isHardcodedAdminEmail(email)
+                ? 'Admin'
+                : 'Staff';
+          if (adminsOnly && role === 'Staff') continue;
           allStaff.push({
             id: d.id,
             name,
             email,
-            role: superAdminIds.has(d.id) ? 'Super Admin' : adminIds.has(d.id) ? 'Admin' : 'Staff',
+            role,
             source: 'firebase',
           });
         }
@@ -51,9 +90,9 @@ export async function GET(request: NextRequest) {
           counts: { total: allStaff.length, caspio: 0, firebase: allStaff.length },
         });
       } catch (error: any) {
-        console.error('❌ Error fetching Kaiser staff:', error);
+        console.error(`❌ Error fetching ${planLabel} staff:`, error);
         return NextResponse.json(
-          { success: false, error: 'Failed to fetch Kaiser staff', details: error.message },
+          { success: false, error: `Failed to fetch ${planLabel} staff`, details: error.message },
           { status: 500 }
         );
       }
