@@ -422,7 +422,7 @@ export function PrintableKaiserReferralForm({
     caregiverName: lineValue(prefill.caregiverName),
     caregiverContact: lineValue(prefill.caregiverContact),
     referralDate: toMmDdYyyy(prefill.referralDate),
-    referrerName: lineValue(prefill.referrerName) || DEFAULT_REFERRER_NAME,
+    referrerName: DEFAULT_REFERRER_NAME,
     referrerOrganization: lineValue(prefill.referrerOrganization) || DEFAULT_REFERRER_ORG,
     referrerNpi: lineValue(prefill.referrerNpi) || DEFAULT_REFERRER_NPI,
     referrerAddress: lineValue(prefill.referrerAddress) || DEFAULT_REFERRER_ADDRESS,
@@ -552,7 +552,6 @@ export function PrintableKaiserReferralForm({
   const referrerRelationship = lineValue(formValues.referrerRelationship).toLowerCase();
   const memberAddress = formValues.memberAddress;
   const currentLocationAddress = formValues.currentLocationAddress;
-  const referrerName = formValues.referrerName;
   const memberCounty = lineValue(prefill.memberCounty);
   const countyDerivedRegion = getKaiserRegionFromCounty(memberCounty);
   const [selectedKaiserRegion, setSelectedKaiserRegion] = React.useState<KaiserRegion>(() =>
@@ -770,7 +769,7 @@ export function PrintableKaiserReferralForm({
       caregiverName: lineValue(formValues.caregiverName),
       caregiverContact: lineValue(formValues.caregiverContact),
       referralDate: lineValue(formValues.referralDate),
-      referrerName: lineValue(formValues.referrerName),
+      referrerName: DEFAULT_REFERRER_NAME,
       referrerOrganization: lineValue(formValues.referrerOrganization),
       referrerNpi: lineValue(formValues.referrerNpi),
       referrerAddress: lineValue(formValues.referrerAddress),
@@ -861,10 +860,7 @@ export function PrintableKaiserReferralForm({
           Object.prototype.hasOwnProperty.call(draftFormValues, 'referralDate')
             ? nonEmptyDateOrPrev((draftFormValues as any).referralDate, prev.referralDate)
             : prev.referralDate,
-        referrerName:
-          Object.prototype.hasOwnProperty.call(draftFormValues, 'referrerName')
-            ? lineValue((draftFormValues as any).referrerName)
-            : prev.referrerName,
+        referrerName: DEFAULT_REFERRER_NAME,
         referrerOrganization:
           Object.prototype.hasOwnProperty.call(draftFormValues, 'referrerOrganization')
             ? lineValue((draftFormValues as any).referrerOrganization)
@@ -1182,7 +1178,7 @@ export function PrintableKaiserReferralForm({
         caregiverName: lineValue(formValues.caregiverName),
         caregiverContact: lineValue(formValues.caregiverContact),
         referralDate: lineValue(formValues.referralDate),
-        referrerName: lineValue(formValues.referrerName),
+        referrerName: DEFAULT_REFERRER_NAME,
         referrerOrganization: lineValue(formValues.referrerOrganization),
         referrerNpi: lineValue(formValues.referrerNpi),
         referrerAddress: lineValue(formValues.referrerAddress),
@@ -1218,7 +1214,7 @@ export function PrintableKaiserReferralForm({
           memberMrn: formValues.memberMrn || '',
           memberCounty: memberCounty || '',
           addressRegionManuallyVerified: Boolean(addressRegionManuallyVerified),
-          referrerName: referrerName || '',
+          referrerName: DEFAULT_REFERRER_NAME,
           referrerEmail: DEFAULT_REFERRER_EMAIL,
           submitterName,
           submitterEmail,
@@ -1895,9 +1891,10 @@ export function PrintableKaiserReferralForm({
                 <div className="font-semibold">Referrer Name*</div>
                 <div className="mt-1 min-h-[22px]">
                   <input
-                    value={formValues.referrerName}
-                    onChange={(event) => setFormValues((prev) => ({ ...prev, referrerName: event.target.value }))}
-                    className="w-full border border-transparent bg-transparent px-1 focus:border-black focus:outline-none"
+                    value={DEFAULT_REFERRER_NAME}
+                    readOnly
+                    title="Kaiser referral forms always use Jason Bloome"
+                    className="w-full border border-transparent bg-transparent px-1 text-slate-800 focus:outline-none"
                   />
                 </div>
               </div>

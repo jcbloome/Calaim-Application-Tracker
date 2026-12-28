@@ -295,8 +295,8 @@ export async function POST(request: NextRequest) {
     const memberCounty = String(body?.memberCounty || '').trim();
     const memberAddress = String(body?.memberAddress || '').trim();
     const addressRegionManuallyVerified = Boolean(body?.addressRegionManuallyVerified);
-    const referrerName = String(body?.referrerName || '').trim();
-    const referrerEmail = String(body?.referrerEmail || '').trim();
+    const referrerName = 'Jason Bloome';
+    const referrerEmail = 'jason@carehomefinders.com';
     const submitterName = String(body?.submitterName || '').trim();
     const submitterEmail = String(body?.submitterEmail || '').trim().toLowerCase();
     const resolvedSubmitterName = submitterName || 'Unknown staff';

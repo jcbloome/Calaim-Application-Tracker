@@ -277,7 +277,8 @@ export async function GET(req: NextRequest) {
 
     const prefill = {
       referralDate: asDisplayDate(params.get('referralDate')),
-      referrerName: clean(params.get('referrerName')) || DEFAULT_REFERRER_NAME,
+      // Always the admin referrer, never the referral person on the application.
+      referrerName: DEFAULT_REFERRER_NAME,
       referrerEmail: resolveReferrerEmail(params.get('referrerEmail')),
       referrerPhone: normalizePhone(clean(params.get('referrerPhone')) || DEFAULT_REFERRER_PHONE),
       referrerOrganization: clean(params.get('referrerOrganization')) || DEFAULT_REFERRER_ORGANIZATION,

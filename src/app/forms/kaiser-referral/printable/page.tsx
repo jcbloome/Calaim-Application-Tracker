@@ -85,19 +85,11 @@ function KaiserReferralPrintableContent() {
       bestContactRelationship: searchParams.get('bestContactRelationship') || '',
       bestContactEmail: searchParams.get('bestContactEmail') || '',
       referralDate: searchParams.get('referralDate') || '',
-      referrerName: searchParams.get('referrerName') || DEFAULT_REFERRER_NAME,
+      referrerName: DEFAULT_REFERRER_NAME,
       referrerOrganization: searchParams.get('referrerOrganization') || DEFAULT_REFERRER_ORGANIZATION,
       referrerNpi: searchParams.get('referrerNpi') || DEFAULT_REFERRER_NPI,
       referrerAddress: searchParams.get('referrerAddress') || DEFAULT_REFERRER_ADDRESS,
-      referrerEmail: (() => {
-        const email = String(searchParams.get('referrerEmail') || DEFAULT_REFERRER_EMAIL)
-          .trim()
-          .toLowerCase();
-        if (!email || email === 'deydry@carehomefinders.com' || email === 'dedry@carehomefinders.com') {
-          return DEFAULT_REFERRER_EMAIL;
-        }
-        return email;
-      })(),
+      referrerEmail: DEFAULT_REFERRER_EMAIL,
       referrerPhone: searchParams.get('referrerPhone') || DEFAULT_REFERRER_PHONE,
       referrerRelationship: searchParams.get('referrerRelationship') || DEFAULT_REFERRER_RELATIONSHIP,
       // Prefill from Caspio Name_Where_Residing / Current_* via launcher query params.
@@ -364,7 +356,7 @@ function KaiserReferralPrintableContent() {
       caregiverName: caregiverOverrides.caregiverName,
       caregiverContact: caregiverOverrides.caregiverContact,
       referralDate: formFieldOverrides.referralDate,
-      referrerName: formFieldOverrides.referrerName,
+      referrerName: DEFAULT_REFERRER_NAME,
       referrerOrganization: formFieldOverrides.referrerOrganization,
       referrerNpi: formFieldOverrides.referrerNpi,
       referrerAddress: formFieldOverrides.referrerAddress,

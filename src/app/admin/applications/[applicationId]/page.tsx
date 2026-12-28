@@ -9238,9 +9238,6 @@ function ApplicationDetailPageContent() {
           zip: appSource?.currentZip,
         });
       const currentLiving = resolveKaiserReferralCurrentLocation(appSource);
-      const referrerName = `${String((application as any)?.referrerFirstName || '').trim()} ${String(
-        (application as any)?.referrerLastName || ''
-      ).trim()}`.trim();
       const referralDate = (() => {
         try {
           return format(new Date(), 'yyyy-MM-dd');
@@ -9271,7 +9268,7 @@ function ApplicationDetailPageContent() {
         caregiverContact: resolveReferralAuthorizedCaregiver(application as any).contact,
         ...resolveReferralBestContactParams(application as any),
         referralDate,
-        referrerName,
+        referrerName: 'Jason Bloome',
         referrerOrganization: 'Connections Care Home Consultants, LLC',
         referrerNpi: '1508537325',
         referrerAddress: '1763 East Sandalwood Drive, Palm Springs, CA 92262',
