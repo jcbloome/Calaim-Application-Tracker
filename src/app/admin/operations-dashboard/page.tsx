@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Kanban, DollarSign, Calendar, Activity, ArrowRight, Mail, UserCheck, ClipboardList, RefreshCw } from 'lucide-react';
+import { Kanban, Calendar, Activity, ArrowRight, Mail, UserCheck, ClipboardList, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useAdmin } from '@/hooks/use-admin';
 import { Loader2 } from 'lucide-react';

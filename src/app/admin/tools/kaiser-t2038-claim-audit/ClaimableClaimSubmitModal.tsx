@@ -163,7 +163,6 @@ export function ClaimableClaimSubmitModal({
     const requestTargets = targetsRef.current;
     const alreadyPushedTargetKeys = alreadyPushedRef.current;
     const toast = toastRef.current;
-    const onOpenChange = onOpenChangeRef.current;
     if (!requestTargets.length) {
       setPreviews([]);
       return;
