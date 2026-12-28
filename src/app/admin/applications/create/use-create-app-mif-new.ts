@@ -39,6 +39,8 @@ export function useCreateAppMifNew({ state, ilsImport, searchParams, toast, fire
     setCreateAppLoadedRunId,
     setCreateAppLoadedAtIso,
     setIsLoadingCreateAppMifList,
+    beginCaspioExistingCheck,
+    endCaspioExistingCheck,
     createAppAutoLoadStartedRef,
     setCreateAppLoadSkipStats,
     setSkeletonNeedsCaspioPushRows,
@@ -79,6 +81,7 @@ useEffect(() => {
       return [];
     }
     setIsLoadingCreateAppMifList(true);
+    beginCaspioExistingCheck();
     try {
       const runs = await loadConsolidatorRunsForCreate();
       const latestRunId = String(runs[0]?.id || '').trim();
@@ -622,6 +625,7 @@ useEffect(() => {
       return [];
     } finally {
       setIsLoadingCreateAppMifList(false);
+      endCaspioExistingCheck();
     }
   };
 

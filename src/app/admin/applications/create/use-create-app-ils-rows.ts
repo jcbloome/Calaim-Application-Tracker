@@ -44,7 +44,8 @@ export function useCreateAppIlsRows({ state, basics, ilsForm, ilsImport, mifNew,
     setShowOnlyNotInCaspio,
     setIlsPickerSearch,
     setIsExcludingFromCreateApp,
-    setIsCheckingCaspioExisting,
+    beginCaspioExistingCheck,
+    endCaspioExistingCheck,
     setHasMifCaspioRefresh,
     setMifLastCaspioRefreshAtIso,
     selectedConsolidatorRunId,
@@ -314,7 +315,7 @@ useEffect(() => {
   };
 
   const refreshCaspioBeforeSpreadsheetParse = async () => {
-    setIsCheckingCaspioExisting(true);
+    beginCaspioExistingCheck();
     try {
       const response = await fetch('/api/kaiser-members?source=caspio&refresh=1', { cache: 'no-store' });
       const data = await response.json().catch(() => ({} as any));
@@ -334,7 +335,7 @@ useEffect(() => {
         variant: 'destructive',
       });
     } finally {
-      setIsCheckingCaspioExisting(false);
+      endCaspioExistingCheck();
     }
   };
 

@@ -342,12 +342,22 @@ const sendStaffAssignmentWorkflowEmail = async (params: {
   }, [hasLiveCreateAppCount, createAppLoadSkipStats.skippedSkeleton]);
   /** Match consolidator Not in Caspio: need skeleton + already have skeleton (still not in Caspio). */
   const notInCaspioCardCount = useMemo(() => {
+    if (isLoadingCreateAppMifList || isCheckingCaspioExisting) return null;
     if (!hasLiveCreateAppCount) return null;
     return (notInCaspioNeedSkeletonCount || 0) + (notInCaspioHaveSkeletonCount || 0);
-  }, [hasLiveCreateAppCount, notInCaspioNeedSkeletonCount, notInCaspioHaveSkeletonCount]);
+  }, [
+    hasLiveCreateAppCount,
+    notInCaspioNeedSkeletonCount,
+    notInCaspioHaveSkeletonCount,
+    isLoadingCreateAppMifList,
+    isCheckingCaspioExisting,
+  ]);
   const notInCaspioCardHint = useMemo(() => {
     const need = notInCaspioNeedSkeletonCount;
     const have = notInCaspioHaveSkeletonCount;
+    if (isLoadingCreateAppMifList || isCheckingCaspioExisting) {
+      return 'Still checking Caspio — count is not final yet';
+    }
     if (hasLiveCreateAppCount) {
       return [
         need != null ? `${need} need skeleton` : null,
@@ -356,9 +366,6 @@ const sendStaffAssignmentWorkflowEmail = async (params: {
       ]
         .filter(Boolean)
         .join(' · ');
-    }
-    if (isLoadingCreateAppMifList || isCheckingCaspioExisting) {
-      return 'Checking live Caspio count on the shared master list';
     }
     return 'Live Caspio count loads from the shared master list';
   }, [

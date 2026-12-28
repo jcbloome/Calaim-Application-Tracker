@@ -47,7 +47,8 @@ export function useCreateAppIlsImport({ state, basics, ilsForm, searchParams, to
     setIlsPickerSearch,
     setIlsPickerSearchMode,
     setIsParsingIlsSpreadsheet,
-    setIsCheckingCaspioExisting,
+    beginCaspioExistingCheck,
+    endCaspioExistingCheck,
     hasMifCaspioRefresh,
     setHasMifCaspioRefresh,
     setMifLastCaspioRefreshAtIso,
@@ -731,7 +732,7 @@ const syncSpreadsheetUploadLog = async (params: {
 
   const annotateRowsWithCaspioExists = async (rows: KaiserIlsImportRow[]) => {
     if (!rows.length) return rows;
-    setIsCheckingCaspioExisting(true);
+    beginCaspioExistingCheck();
     try {
       const { members, source: memberSource } = await loadKaiserMembersForMatch();
       if (memberSource === 'cache') {
@@ -936,7 +937,7 @@ const syncSpreadsheetUploadLog = async (params: {
       // Keep prior flags — do not force everyone to "not in Caspio" on API/rate-limit failure.
       return rows;
     } finally {
-      setIsCheckingCaspioExisting(false);
+      endCaspioExistingCheck();
     }
   };
 

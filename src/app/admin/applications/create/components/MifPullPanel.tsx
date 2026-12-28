@@ -374,7 +374,16 @@ export function MifPullPanel({
                       : 'text-emerald-700'
                   }`}
                 >
-                  {notInCaspioCardCount == null ? '—' : notInCaspioCardCount}
+                  {isCheckingCaspioExisting || isLoadingCreateAppMifList ? (
+                    <span className="inline-flex items-center gap-1.5 text-base font-medium text-amber-800">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Checking Caspio…
+                    </span>
+                  ) : notInCaspioCardCount == null ? (
+                    '—'
+                  ) : (
+                    notInCaspioCardCount
+                  )}
                 </div>
                 <div className="mt-1 text-[11px] text-blue-700">
                   {[notInCaspioCardHint, 'Jump to Master list'].filter(Boolean).join(' · ')}
@@ -497,10 +506,10 @@ export function MifPullPanel({
                   disabled={ilsImportRows.length === 0}
                 />
                 <span className="text-[11px] text-slate-600">
-                  {ilsImportRows.length
-                    ? `${ilsPickerRows.length} of ${ilsImportRows.length} members`
-                    : isLoadingCreateAppMifList
-                      ? 'Checking shared master list…'
+                  {isCheckingCaspioExisting || isLoadingCreateAppMifList
+                    ? 'Still checking Caspio…'
+                    : ilsImportRows.length
+                      ? `${ilsPickerRows.length} of ${ilsImportRows.length} members`
                       : 'Load a run first'}
                 </span>
                 {ilsPickerSearch.trim() ? (
@@ -565,9 +574,11 @@ export function MifPullPanel({
                 <div className="mt-1">
                   Last consolidated refresh:{' '}
                   <span className="font-medium">
-                    {createAppLoadedAtIso
-                      ? new Date(createAppLoadedAtIso).toLocaleString()
-                      : '—'}
+                    {isCheckingCaspioExisting || isLoadingCreateAppMifList
+                      ? 'Checking Caspio…'
+                      : createAppLoadedAtIso
+                        ? new Date(createAppLoadedAtIso).toLocaleString()
+                        : '—'}
                   </span>
                 </div>
                 <div className="mt-1">

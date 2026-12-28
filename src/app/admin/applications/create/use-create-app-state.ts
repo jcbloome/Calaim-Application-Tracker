@@ -41,6 +41,16 @@ const [ilsPickerSearchMode, setIlsPickerSearchMode] = useState<'all' | 'lastName
 const [isExcludingFromCreateApp, setIsExcludingFromCreateApp] = useState(false);
 const [isParsingIlsSpreadsheet, setIsParsingIlsSpreadsheet] = useState(false);
 const [isCheckingCaspioExisting, setIsCheckingCaspioExisting] = useState(false);
+/** Nested Caspio checks share one flag so a finished inner check cannot look done while the outer pull is still running. */
+const caspioCheckDepthRef = useRef(0);
+const beginCaspioExistingCheck = () => {
+  caspioCheckDepthRef.current += 1;
+  setIsCheckingCaspioExisting(true);
+};
+const endCaspioExistingCheck = () => {
+  caspioCheckDepthRef.current = Math.max(0, caspioCheckDepthRef.current - 1);
+  if (caspioCheckDepthRef.current === 0) setIsCheckingCaspioExisting(false);
+};
 const [hasMifCaspioRefresh, setHasMifCaspioRefresh] = useState(false);
 const [mifLastCaspioRefreshAtIso, setMifLastCaspioRefreshAtIso] = useState('');
 const [consolidatorRuns, setConsolidatorRuns] = useState<IlsMifConsolidationRunRecord[]>([]);
@@ -171,6 +181,8 @@ const focusNotInCaspioHandledRef = useRef(false);
     setIsParsingIlsSpreadsheet,
     isCheckingCaspioExisting,
     setIsCheckingCaspioExisting,
+    beginCaspioExistingCheck,
+    endCaspioExistingCheck,
     hasMifCaspioRefresh,
     setHasMifCaspioRefresh,
     mifLastCaspioRefreshAtIso,

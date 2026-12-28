@@ -32,6 +32,8 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-28
 
+- **Create Application: keep "Checking Caspio" visible for the whole MIF pull.** The Not in Caspio card and picker could show a finished count (including 0) and then start checking again, because each inner Caspio match cleared `isCheckingCaspioExisting` while the outer load was still running, and the card treated a loaded run id as a final count. Nested checks now share one flag (`beginCaspioExistingCheck` / `endCaspioExistingCheck`). While the pull or a Caspio check is in progress, the card says **Checking Caspio…**, the hint says the count is not final, and the picker counts say "checking…". Files: `use-create-app-state.ts`, `use-create-app-mif-new.ts`, `use-create-app-ils-import.ts`, `use-create-app-ils-rows.ts`, `use-create-app-basics.ts`, `MifPullPanel.tsx`, `SpreadsheetMemberPicker.tsx`. Verified: `tsc`; not exercised in a browser.
+
 - **Tools menu: "Kaiser Cover Sheet Downloads" moved up in the Kaiser section.** It now sits directly after "Kaiser Cover Sheet Generator" (was down in ISP & ALFT after "ALFT Detail Tracker"). Same link/permissions (`/admin/tools/kaiser-isp-cover-downloads`). File: `src/app/admin/layout.tsx`. Verified: `tsc`; not viewed in a browser.
 
 - **Lint fixes (pre-push hook blocked the push on 4 unused-name errors left from the Dec 23–24 commits):** removed unused `Printer`/`FileBarChart` imports (`admin/layout.tsx`), unused `DollarSign` import (`operations-dashboard/page.tsx`), and an unused local `onOpenChange` in `loadPreviews` (`kaiser-t2038-claim-audit/ClaimableClaimSubmitModal.tsx`; the ref is still kept). No behavior change.

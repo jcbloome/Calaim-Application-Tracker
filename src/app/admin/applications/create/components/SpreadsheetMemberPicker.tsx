@@ -109,14 +109,18 @@ export function SpreadsheetMemberPicker({
     >
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Spreadsheet member picker</span>
-          <span className="text-muted-foreground">Not in Caspio: {nonCaspioRowCount}</span>
-          <span className="text-muted-foreground">Already in Caspio: {caspioExistingRowCount}</span>
+          <span className="text-muted-foreground">
+            Not in Caspio: {isCheckingCaspioExisting || isLoadingCreateAppMifList ? 'checking…' : nonCaspioRowCount}
+          </span>
+          <span className="text-muted-foreground">
+            Already in Caspio: {isCheckingCaspioExisting || isLoadingCreateAppMifList ? 'checking…' : caspioExistingRowCount}
+          </span>
           {pendingAuthUpdateRowCount > 0 ? (
             <span className="font-medium text-amber-800">
               Pending auth update: {pendingAuthUpdateRowCount}
             </span>
           ) : null}
-          {isCheckingCaspioExisting ? (
+          {isCheckingCaspioExisting || isLoadingCreateAppMifList ? (
             <span className="inline-flex items-center gap-1 text-amber-700">
               <Loader2 className="h-3 w-3 animate-spin" />
               Checking Caspio matches...
