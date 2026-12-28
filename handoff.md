@@ -30,6 +30,10 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ---
 
+## Changes 2026-12-28
+
+- **Tools menu: "Kaiser Cover Sheet Downloads" moved up in the Kaiser section.** It now sits directly after "Kaiser Cover Sheet Generator" (was down in ISP & ALFT after "ALFT Detail Tracker"). Same link/permissions (`/admin/tools/kaiser-isp-cover-downloads`). File: `src/app/admin/layout.tsx`. Verified: `tsc`; not viewed in a browser.
+
 ## Changes 2026-12-18
 
 - **ISP Workflow: show ISP Contact 2 and send it to the social worker.** If Caspio has `ISP_Contact_2_First/Last/Email/Phone/Relationship` (already mapped by `api/alft/prefill/resolve` → `isp_contact_2_*`, live fetch uses `q.select=*`), ISP Workflow now (1) shows an "ISP Contact / ISP Contact 2" summary under "Required Caspio ISP fields" (`RequiredCaspioFieldsPanel.tsx`, new `resolvedPreview`/`caspioSourcePreview` props passed from `page.tsx`), (2) adds a "Secondary ISP Contact" block (name, relationship, tel, email) to the default SW invitation email text (`use-isp-prefill-routing.ts` → `buildDefaultSwInviteBody`; the edited preview body is what gets sent), and (3) sends `ispContact2*` to `POST /api/alft/workflow/start` (`use-isp-review-actions.ts`) so the SW portal / stored assignment also carry it (the route already supported these). Nothing is shown or added when Caspio has no contact 2. Shared helper: new `src/lib/isp-contact-2.ts` (`resolveIspContact2`, `formatIspContact2PlainLines`). The Firestore members-cache sync also now copies the five `ISP_Contact_2_*` columns (it only selects columns that exist). Verified: `tsc`; not exercised in a browser.
