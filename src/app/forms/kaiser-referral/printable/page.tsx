@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { PrintableKaiserReferralForm } from '@/components/forms/PrintableKaiserReferralForm';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useUser } from '@/firebase/provider';
 import { appAlert } from '@/components/AppDialogHost';
 import { caregiverFromBestContact } from '@/lib/kaiser-referral-caregiver';
-import { downloadAuthedFile, fetchAuthedBlobUrl } from '@/lib/authed-file';
+import { downloadAuthedFile, fetchAuthedFile } from '@/lib/authed-file';
 
 const KAISER_NORTH_INTAKE_EMAIL = 'regmcdurns-kpnc@kp.org';
 const KAISER_SOUTH_INTAKE_EMAIL = 'RegCareCoordCaseMgmt@kp.org';
@@ -52,6 +52,8 @@ function KaiserReferralPrintableContent() {
   const { user } = useUser();
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [hasReviewedPdfPreview, setHasReviewedPdfPreview] = useState(false);
+  /** In-page PDF viewer — a new tab pointed at a blob: URL is treated as a Google search. */
+  const [previewBlobUrl, setPreviewBlobUrl] = useState('');
   const loggedInUserEmail = String(user?.email || '').trim().toLowerCase();
   const loggedInUserName = String((user as any)?.displayName || (user as any)?.name || '').trim();
   const submitterNameFromQuery = String(searchParams.get('submitterName') || '').trim();
@@ -516,8 +518,20 @@ function KaiserReferralPrintableContent() {
     ]
   );
 
-  const openExternalPdfUrl = useCallback((url: string) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const closePdfPreview = useCallback(() => {
+    setPreviewBlobUrl((prev) => {
+      if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      setPreviewBlobUrl((prev) => {
+        if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+    };
   }, []);
 
   const handleViewPdf = useCallback(async () => {
@@ -546,19 +560,19 @@ function KaiserReferralPrintableContent() {
       return;
     }
     setIsGeneratingPdf(true);
-    // Open the tab synchronously (popup blockers), then point it at the authenticated PDF blob.
-    const previewTab = window.open('', '_blank');
     try {
-      const blobUrl = await fetchAuthedBlobUrl(buildTemplateUrl(false));
-      if (previewTab) {
-        previewTab.location.href = blobUrl;
-      } else {
-        openExternalPdfUrl(blobUrl);
-      }
+      const { blob } = await fetchAuthedFile(buildTemplateUrl(false));
+      // Force PDF MIME so the in-page viewer opens the form, not a search/download guess.
+      const pdfBlob =
+        blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      setPreviewBlobUrl((prev) => {
+        if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return blobUrl;
+      });
       setHasReviewedPdfPreview(true);
       void logReferralGeneration('previewed');
     } catch (error) {
-      previewTab?.close();
       const message = error instanceof Error ? error.message : 'Failed to generate PDF.';
       await appAlert(message);
     } finally {
@@ -572,7 +586,6 @@ function KaiserReferralPrintableContent() {
     formFieldOverrides.alft22CurrentCost,
     formFieldOverrides.currentLocationName,
     buildTemplateUrl,
-    openExternalPdfUrl,
     logReferralGeneration,
   ]);
 
@@ -932,6 +945,37 @@ function KaiserReferralPrintableContent() {
         requiredAlft22Choice={alft22Choice}
         requiredSection1AlfUsage={section1AlfUsage}
       />
+      {previewBlobUrl ? (
+        <div className="fixed inset-0 z-[280] flex flex-col bg-black/70 p-3 print:hidden sm:p-6">
+          <div className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-lg border bg-background shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold">Kaiser Authorization Request</div>
+                <div className="text-xs text-muted-foreground">PDF preview</div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGeneratingPdf}
+                  onClick={() => void handleDownloadPdf()}
+                >
+                  Download
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={closePdfPreview}>
+                  Close
+                </Button>
+              </div>
+            </div>
+            <iframe
+              title="Kaiser Authorization Request PDF preview"
+              src={previewBlobUrl}
+              className="h-full w-full flex-1 bg-slate-100"
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

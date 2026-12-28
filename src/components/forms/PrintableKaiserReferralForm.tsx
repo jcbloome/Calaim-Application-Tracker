@@ -1553,7 +1553,7 @@ export function PrintableKaiserReferralForm({
           </div>
           <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
             <div className="font-medium">Step 2: View PDF</div>
-            <div className="mt-1 text-xs">Open external printable preview, review it, then close it and continue.</div>
+            <div className="mt-1 text-xs">Open the PDF preview, review it, then close it and continue.</div>
             <div className="mt-1 text-xs">
               Selected for 2.2: <span className="font-semibold">{currentLivingLocationLabel}</span>
             </div>
