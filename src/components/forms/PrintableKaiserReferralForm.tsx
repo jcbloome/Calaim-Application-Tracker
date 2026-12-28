@@ -1249,7 +1249,17 @@ export function PrintableKaiserReferralForm({
       setDuplicateSubmissionMessage('');
       const acknowledgedAt = String(result?.submittedAtIso || '').trim() || new Date().toISOString();
       setStep5AcknowledgedAtIso(acknowledgedAt);
-      await appAlert(`Sent to ${toRecipients.join(' and ')} successfully.`);
+      const familyNotice = result?.familyNotice as
+        | { sent?: boolean; to?: string[]; skippedReason?: string; error?: string }
+        | undefined;
+      const familyNoticeLine = familyNotice?.sent
+        ? ` Notice emailed to ${(familyNotice.to || []).join(' and ')}.`
+        : familyNotice?.error
+          ? ` Referrer and primary contact notice failed: ${familyNotice.error}`
+          : familyNotice?.skippedReason
+            ? ` ${familyNotice.skippedReason}`
+            : '';
+      await appAlert(`Sent to ${toRecipients.join(' and ')} successfully.${familyNoticeLine}`);
     } catch (error: any) {
       await appAlert(`Send failed: ${String(error?.message || error)}`);
     } finally {
@@ -1334,6 +1344,9 @@ export function PrintableKaiserReferralForm({
             <div>
               <div className="text-xs text-muted-foreground">CC (includes the staff member who sends)</div>
               <div>{ccRecipients.join(', ') || '—'}</div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              After Kaiser receives this referral, the application referrer and primary contact are emailed that Connections Care Home Consultants requested the CalAIM Assisted Living Facility Transitions authorization and will follow up when the member is authorized.
             </div>
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
               <div>
@@ -1658,7 +1671,7 @@ export function PrintableKaiserReferralForm({
                   <div className="mt-3 rounded-md border border-indigo-200 bg-white p-3 text-sm text-slate-900">
                     <div className="font-medium">Kaiser Pre-Email Send Template</div>
                     <div className="mt-1 text-xs text-muted-foreground">
-                      Confirm To (Kaiser intake) and CC (you + jason), then send to Kaiser Intake.
+                      Confirm To (Kaiser intake) and CC (you + jason), then send to Kaiser Intake. After Kaiser receives it, the application referrer and primary contact are emailed that Connections Care Home Consultants requested the CalAIM Assisted Living Facility Transitions authorization and will follow up when the member is authorized.
                     </div>
                     {duplicateSubmissionMessage ? (
                       <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">

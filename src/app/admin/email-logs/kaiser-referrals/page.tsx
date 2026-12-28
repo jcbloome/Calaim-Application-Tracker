@@ -277,6 +277,7 @@ function KaiserReferralEmailLogsPageContent() {
       .filter((row) => {
         const template = String(row.template || '').toLowerCase();
         const source = String(row.source || '').toLowerCase();
+        if (template === 'kaiser-referral-family-notice') return false;
         return template === 'kaiser-referral-intake' || source.includes('/kaiser-referral/send-intake');
       })
       .filter((row) => {

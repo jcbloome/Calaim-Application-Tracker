@@ -10,6 +10,10 @@ import {
   getKaiserRegionFromAddress,
   getKaiserRegionFromCounty,
 } from '@/lib/kaiser-region';
+import {
+  buildKaiserReferralFamilyNotice,
+  resolveKaiserReferralNoticeRecipients,
+} from '@/lib/kaiser-referral-family-notice';
 
 type SendPayload = {
   to: string;
@@ -106,14 +110,16 @@ async function logKaiserReferralEmail(params: {
   providerMessageId?: string | null;
   errorMessage?: string | null;
   metadata?: Record<string, unknown>;
+  template?: string;
+  source?: string;
 }) {
   try {
     const toList = Array.isArray(params.to) ? params.to : [params.to];
     await addAndMirror(adminDb, 'emailLogs', {
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       status: params.status,
-      template: 'kaiser-referral-intake',
-      source: '/api/forms/kaiser-referral/send-intake',
+      template: params.template || 'kaiser-referral-intake',
+      source: params.source || '/api/forms/kaiser-referral/send-intake',
       from: params.from,
       to: toList,
       cc: params.cc,
@@ -155,6 +161,94 @@ function formatSubmissionDate(value: unknown): string | null {
   const parsed = new Date(raw);
   if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
   return raw;
+}
+
+async function sendKaiserReferralFamilyNotice(params: {
+  resend: Resend;
+  fromAddress: string;
+  application: Record<string, any> | null;
+  applicationId: string;
+  memberName: string;
+  memberMrn: string;
+}): Promise<{ sent: boolean; to: string[]; skippedReason?: string; error?: string }> {
+  if (!params.applicationId) {
+    return { sent: false, to: [], skippedReason: 'No application on this referral, so no referrer or primary contact notice was sent.' };
+  }
+  if (!params.application) {
+    return { sent: false, to: [], skippedReason: 'Application was not found, so no referrer or primary contact notice was sent.' };
+  }
+
+  const contacts = resolveKaiserReferralNoticeRecipients(params.application);
+  if (!contacts.recipients.length) {
+    return {
+      sent: false,
+      to: [],
+      skippedReason: 'No valid referrer or primary contact email on the application.',
+    };
+  }
+
+  const notice = buildKaiserReferralFamilyNotice({
+    memberName: params.memberName,
+    memberMrn: params.memberMrn,
+  });
+  const metadata = {
+    applicationId: params.applicationId,
+    memberName: params.memberName || 'Unknown member',
+    memberMrn: params.memberMrn || 'Unknown MRN',
+    referrerEmail: contacts.referrerEmail || null,
+    primaryEmail: contacts.primaryEmail || null,
+  };
+
+  try {
+    const { data, error } = await params.resend.emails.send({
+      from: params.fromAddress,
+      to: contacts.recipients,
+      subject: notice.subject,
+      html: notice.html,
+      text: notice.text,
+    });
+    if (error) {
+      const message = String(error.message || 'Family notice email failed.');
+      await logKaiserReferralEmail({
+        status: 'failure',
+        from: params.fromAddress,
+        to: contacts.recipients,
+        cc: [],
+        subject: notice.subject,
+        errorMessage: message,
+        metadata,
+        template: 'kaiser-referral-family-notice',
+        source: 'kaiser-referral-family-notice',
+      });
+      return { sent: false, to: contacts.recipients, error: message };
+    }
+    await logKaiserReferralEmail({
+      status: 'success',
+      from: params.fromAddress,
+      to: contacts.recipients,
+      cc: [],
+      subject: notice.subject,
+      providerMessageId: String(data?.id || ''),
+      metadata,
+      template: 'kaiser-referral-family-notice',
+      source: 'kaiser-referral-family-notice',
+    });
+    return { sent: true, to: contacts.recipients };
+  } catch (error: any) {
+    const message = String(error?.message || 'Family notice email failed.');
+    await logKaiserReferralEmail({
+      status: 'failure',
+      from: params.fromAddress,
+      to: contacts.recipients,
+      cc: [],
+      subject: notice.subject,
+      errorMessage: message,
+      metadata,
+      template: 'kaiser-referral-family-notice',
+      source: 'kaiser-referral-family-notice',
+    });
+    return { sent: false, to: contacts.recipients, error: message };
+  }
 }
 
 function isKaiserAuthReceivedIntake(data: Record<string, any> | undefined): boolean {
@@ -592,6 +686,15 @@ export async function POST(request: NextRequest) {
       metadata,
     });
 
+    const familyNotice = await sendKaiserReferralFamilyNotice({
+      resend,
+      fromAddress,
+      application: resolvedApp?.data || null,
+      applicationId: appId,
+      memberName,
+      memberMrn,
+    });
+
     try {
       const { writeKaiserReferralGenerationLog } = await import('@/lib/kaiser-referral-generation-log');
       const adminModule = await import('@/firebase-admin');
@@ -712,6 +815,7 @@ export async function POST(request: NextRequest) {
       pdfStoragePath: pdfStoragePath || null,
       to: toRecipients,
       cc: ccRecipients,
+      familyNotice,
     });
   } catch (error: any) {
     await logKaiserReferralEmail({
