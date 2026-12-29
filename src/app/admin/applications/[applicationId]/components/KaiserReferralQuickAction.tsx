@@ -12,9 +12,14 @@ import {
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { FileText } from 'lucide-react';
+import { QaFrontCheck } from './shared';
 import Link from 'next/link';
 import { type Application } from '@/lib/definitions';
 import { type User } from 'firebase/auth';
+import {
+  getKaiserReferralGeneratorGate,
+  kaiserReferralGeneratorBlockedReason,
+} from '@/lib/kaiser-referral-generator-ready';
 
 export interface KaiserReferralQuickActionProps {
   isKaiserPlan: boolean;
@@ -29,6 +34,9 @@ export interface KaiserReferralQuickActionProps {
   kaiserReferralFormGeneratedByName: string;
   kaiserReferralFormGeneratedByEmail: string;
   assignedStaffName: string;
+  calaimStatus?: string;
+  kaiserStatus?: string;
+  caspioPushed?: boolean;
   kaiserStep5Required: boolean;
   kaiserStep5Acknowledged: boolean;
   kaiserStep5AcknowledgedAtLabel: string;
@@ -47,13 +55,29 @@ export function KaiserReferralQuickAction({
   kaiserReferralFormGeneratedByName,
   kaiserReferralFormGeneratedByEmail,
   assignedStaffName,
+  calaimStatus = '',
+  kaiserStatus = '',
+  caspioPushed = false,
   kaiserStep5Required,
   kaiserStep5Acknowledged,
   kaiserStep5AcknowledgedAtLabel,
 }: KaiserReferralQuickActionProps) {
+  const referralGate = getKaiserReferralGeneratorGate({
+    assignedStaffName,
+    calaimStatus,
+    kaiserStatus,
+    caspioPushed,
+  });
+  const referralBlockedReason = kaiserReferralGeneratorBlockedReason(referralGate.missing);
+  const referralGenerated = Boolean(String(kaiserReferralFormGeneratedAtLabel || '').trim()) || kaiserStep5Acknowledged;
+  if (!isKaiserPlan) return null;
+  // Step 6 stays visible before and after Push to Caspio. It stays deactivated until the Caspio push.
+  // After the push, staff may stay Unassigned.
+  // Authorized members keep the button so staff can generate a T2038 reauthorization request.
+
   return (
     <>
-      {isKaiserPlan ? (() => {
+      {(() => {
         const appSource = application as any;
         const qaMemberAddress =
           resolveKaiserReferralMailingAddress(appSource) ||
@@ -102,20 +126,21 @@ export function KaiserReferralQuickAction({
           kaiserReferralSubmittedAtIso: String(kaiserReferralSubmission?.submittedAtIso || '').trim(),
         });
         return (
-          <div className="space-y-2">
-            {isKaiserAuthReceivedIntake ? (
+          <div className="order-[5] space-y-2">
+            {!referralGate.ready ? (
               <Button
                 type="button"
                 variant="outline"
                 className="qa-trigger border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-100"
                 disabled
-                title="Authorization already received at intake"
+                title={referralBlockedReason}
               >
+                <QaFrontCheck done={referralGenerated} />
                 <FileText className="h-4 w-4 shrink-0" />
-                <span className="qa-label">Generate Kaiser Referral Form (Pre-Filled)</span>
+                <span className="qa-label">6. Generate Kaiser Referral Form (Pre-Filled)</span>
               </Button>
             ) : (
-              <Button asChild variant="outline" className="qa-trigger border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100">
+              <Button asChild className="qa-trigger border-blue-600 bg-blue-600 text-white hover:bg-blue-700 hover:text-white">
                 <Link
                   href={`/forms/kaiser-referral/printable?${qaReferralQuery.toString()}`}
                   target="_blank"
@@ -124,11 +149,17 @@ export function KaiserReferralQuickAction({
                     void logKaiserReferralFormGenerated();
                   }}
                 >
+                  <QaFrontCheck done={referralGenerated} />
                   <FileText className="h-4 w-4 shrink-0" />
-                  <span className="qa-label">Generate Kaiser Referral Form (Pre-Filled)</span>
+                  <span className="qa-label">6. Generate Kaiser Referral Form (Pre-Filled)</span>
                 </Link>
               </Button>
             )}
+            {!referralGate.ready ? (
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+                {referralBlockedReason}
+              </div>
+            ) : null}
             {kaiserReferralFormGeneratedAtLabel ? (
               <div className="rounded-md border border-blue-200 bg-blue-50/70 p-2 text-xs text-blue-900">
                 Referral form generated at {kaiserReferralFormGeneratedAtLabel}
@@ -148,21 +179,17 @@ export function KaiserReferralQuickAction({
               <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
                 {kaiserStep5Acknowledged ? (
                   <>
-                    Step 5 acknowledged {kaiserStep5AcknowledgedAtLabel ? `at ${kaiserStep5AcknowledgedAtLabel}` : ''}.<br />
+                    Referral send acknowledged {kaiserStep5AcknowledgedAtLabel ? `at ${kaiserStep5AcknowledgedAtLabel}` : ''}.<br />
                     Resend is available when override is enabled in the pre-email dialog.
                   </>
                 ) : (
-                  'Step 5 pending: referral send acknowledgment timestamp will appear after successful send.'
+                  'Referral send pending: acknowledgment timestamp will appear after successful send.'
                 )}
               </div>
-            ) : (
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
-                Authorization already received at intake. Referral send workflow is not required for this member.
-              </div>
-            )}
+            ) : null}
           </div>
         );
-      })() : null}
+      })()}
     </>
   );
 }

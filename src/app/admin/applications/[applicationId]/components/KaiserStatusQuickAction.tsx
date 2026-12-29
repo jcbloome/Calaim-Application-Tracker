@@ -1,7 +1,7 @@
 'use client';
 
 import { Label } from '@/components/ui/label';
-import { QaDoneMeta, toMillisSafe, normalizeStatusToken } from './shared';
+import { QaDoneMeta, QaFrontCheck, toMillisSafe } from './shared';
 import {
   Select,
   SelectTrigger,
@@ -11,13 +11,12 @@ import {
   SelectGroup,
   SelectLabel,
 } from '@/components/ui/select';
-import { Loader2, Link as LinkIcon, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import {
   applicationInactiveCalaimStatus,
   INACTIVE_CALAIM_STATUSES,
 } from '@/lib/inactive-calaim-status';
 import { Button } from '@/components/ui/button';
-import Link from 'next/link';
 import { format } from 'date-fns';
 import { type Application } from '@/lib/definitions';
 
@@ -75,7 +74,10 @@ export function KaiserStatusQuickAction({
         <div className="order-[3] rounded-md border border-blue-200 bg-blue-50/60 p-3 space-y-3">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <Label className="text-sm font-medium">3. Kaiser Status *</Label>
+              <Label className="inline-flex items-center gap-1.5 text-sm font-medium">
+                <QaFrontCheck done={kaiserStatusSelectedForCaspio || (caspioPushed && Boolean(kaiserStatusPickerValue))} />
+                3. Kaiser Status *
+              </Label>
               <QaDoneMeta
                 done={kaiserStatusSelectedForCaspio || (caspioPushed && Boolean(kaiserStatusPickerValue))}
                 atMs={
@@ -85,6 +87,7 @@ export function KaiserStatusQuickAction({
                   toMillisSafe((application as any)?.kaiserStatusUpdatedAt) ||
                   undefined
                 }
+                showIcon={false}
               />
             </div>
             {showManualKaiserStatusSection ? (
@@ -166,8 +169,23 @@ export function KaiserStatusQuickAction({
 
           <div className="border-t border-blue-200/80 pt-3">
             <div className="flex items-center justify-between gap-2">
-              <Label className="text-sm font-medium">4. CalAIM Status</Label>
-              {isUpdatingCaspioStatus ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
+              <Label className="inline-flex items-center gap-1.5 text-sm font-medium">
+                <QaFrontCheck done={calaimStatusSelectedForCaspio || (caspioPushed && Boolean(effectiveCaspioCalAIMStatus))} />
+                4. CalAIM Status
+              </Label>
+              <span className="inline-flex items-center gap-1.5">
+                {isUpdatingCaspioStatus ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
+                <QaDoneMeta
+                  done={calaimStatusSelectedForCaspio || (caspioPushed && Boolean(effectiveCaspioCalAIMStatus))}
+                  atMs={
+                    toMillisSafe((application as any)?.calaimStatusSyncedFromCaspioAt) ||
+                    toMillisSafe((application as any)?.calaimStatusSyncedFromCacheAt) ||
+                    toMillisSafe((application as any)?.caspioCalAIMStatusUpdatedAt) ||
+                    undefined
+                  }
+                  showIcon={false}
+                />
+              </span>
             </div>
             <div className="mt-2 space-y-2">
               <Select
@@ -215,37 +233,6 @@ export function KaiserStatusQuickAction({
                   another listed status.
                 </p>
               ) : null}
-              {(() => {
-                const wantsReferral =
-                  normalizeStatusToken(kaiserStatusPickerValue) === normalizeStatusToken('T2038 Requested') ||
-                  effectiveCaspioCalAIMStatus === 'Pending';
-                if (!wantsReferral) return null;
-                const clientId2 = String(
-                  (application as any)?.client_ID2 ||
-                    (application as any)?.clientId2 ||
-                    (application as any)?.Client_ID2 ||
-                    (application as any)?.caspioClientId2 ||
-                    ''
-                ).trim();
-                if (!caspioPushed || !clientId2) {
-                  return (
-                    <p className="text-[11px] text-amber-800">
-                      Kaiser Referral Generator opens after this member is pushed to Caspio
-                      {caspioPushed && !clientId2 ? ' and Client_ID2 is on the application' : ''}.
-                    </p>
-                  );
-                }
-                return (
-                  <Button asChild variant="outline" size="sm" className="h-8 w-full bg-background text-xs">
-                    <Link
-                      href={`/admin/kaiser-referral-generator?clientId2=${encodeURIComponent(clientId2)}&source=caspio`}
-                    >
-                      <LinkIcon className="mr-1.5 h-3.5 w-3.5" />
-                      Kaiser Referral Generator
-                    </Link>
-                  </Button>
-                );
-              })()}
             </div>
           </div>
 

@@ -152,6 +152,7 @@ import {
   CLAIMS_EMAIL_NAME,
   DEFAULT_SENDER_PHONE,
   QaDoneMeta,
+  QaFrontCheck,
   buildIlsEmailSignature,
   withIlsEmailSignature,
 } from './shared';
@@ -393,10 +394,11 @@ export function IlsServiceStartedEmailDialog({
           disabled={Boolean(disabledReason)}
           title={disabledReason || undefined}
         >
+          <QaFrontCheck done={Boolean(lastSentAtMs)} />
           <Mail className="h-4 w-4" />
           <span className="qa-label">{buttonLabel || 'Email ILS: service started'}</span>
           <span className="ml-auto inline-flex shrink-0">
-            <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} />
+            <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} showIcon={false} />
           </span>
         </Button>
       </DialogTrigger>
@@ -802,10 +804,11 @@ export function ClaimsDepartmentEmailDialog({
           disabled={Boolean(disabledReason)}
           title={disabledReason || undefined}
         >
+          <QaFrontCheck done={Boolean(lastSentAtMs)} />
           <Mail className="h-4 w-4" />
           <span className="qa-label">{buttonLabel || 'Email claims department'}</span>
           <span className="ml-auto inline-flex shrink-0">
-            <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} />
+            <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} showIcon={false} />
           </span>
         </Button>
       </DialogTrigger>

@@ -18,12 +18,13 @@ const isBlankOrUnknown = (value: unknown) => {
   return /^(unknown|n\/?a|none|null|-)$/i.test(next);
 };
 
-const normalizeAddressKey = (value: string) =>
-  clean(value)
-    .toLowerCase()
-    .replace(/[.,#]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** A referral current-location address needs a street. State-only values such as "CA" are incomplete. */
+export function isUsableKaiserReferralAddress(value: unknown): boolean {
+  const line = clean(value);
+  if (!line || isBlankOrUnknown(line)) return false;
+  if (/^[A-Za-z]{2}$/.test(line)) return false;
+  return /\d/.test(line);
+}
 
 export function composeReferralAddressLine(parts: {
   street?: unknown;
@@ -55,6 +56,13 @@ function snapshotToLine(snapshot: IspLocationSnapshot): string {
 function pickFirstLine(...candidates: string[]): string {
   for (const candidate of candidates) {
     if (!isBlankOrUnknown(candidate)) return clean(candidate);
+  }
+  return '';
+}
+
+function pickFirstUsableAddress(...candidates: string[]): string {
+  for (const candidate of candidates) {
+    if (isUsableKaiserReferralAddress(candidate)) return clean(candidate);
   }
   return '';
 }
@@ -156,7 +164,7 @@ export function resolveCaspioCurrentLocationFields(
     state: pick(['Current_State', 'ISP_Contact_State', 'ISP_Current_State']),
     zip: pick(['Current_Zip', 'ISP_Contact_Zip', 'ISP_Current_Zip']),
   });
-  return { name, address };
+  return { name, address: isUsableKaiserReferralAddress(address) ? address : '' };
 }
 
 /** True when member is currently in a SNF (section 2.2 choice A). */
@@ -212,35 +220,29 @@ export function isKaiserReferralSnfLiving(
  * Where the member currently lives (Section 2.2 facility name + address).
  * Prefers Caspio Name_Where_Residing + Current_Address/City/State/Zip.
  * SNF: Caspio current-location fields only — never MCP Member Address / Normal Housing.
- * Otherwise: Caspio current location, then RCFE / ISP helpers, then application fields
- * that do not match the MCP mailing address.
+ * Otherwise: Caspio current location, then application current location, then RCFE / ISP helpers.
+ * State-only leftovers such as "CA" are skipped so a full street address can prefill.
  */
 export function resolveKaiserReferralCurrentLocation(
   source: Record<string, unknown> | null | undefined
 ): { name: string; address: string } {
   const flat = flattenKaiserMemberSource(source);
-  const mailing = resolveKaiserReferralMailingAddress(flat);
-  const mailingKey = normalizeAddressKey(mailing);
   const caspioCurrent = resolveCaspioCurrentLocationFields(flat);
+
+  const appName = isBlankOrUnknown(flat.currentLocationName) ? '' : clean(flat.currentLocationName);
+  const appAddress = composeReferralAddressLine({
+    street: flat.currentAddress || flat.currentStreet,
+    city: flat.currentCity,
+    state: flat.currentState,
+    zip: flat.currentZip,
+  });
 
   if (isKaiserReferralSnfLiving(flat)) {
     return {
-      name: caspioCurrent.name,
-      address: caspioCurrent.address,
+      name: pickFirstLine(caspioCurrent.name, appName),
+      address: pickFirstUsableAddress(caspioCurrent.address, appAddress),
     };
   }
-
-  const appName = isBlankOrUnknown(flat.currentLocationName) ? '' : clean(flat.currentLocationName);
-  const appAddress = isBlankOrUnknown(flat.currentAddress)
-    ? ''
-    : composeReferralAddressLine({
-        street: flat.currentAddress,
-        city: flat.currentCity,
-        state: flat.currentState,
-        zip: flat.currentZip,
-      });
-  const safeAppAddress =
-    appAddress && mailingKey && normalizeAddressKey(appAddress) === mailingKey ? '' : appAddress;
 
   const appRcfeName = isBlankOrUnknown(flat.rcfeName) ? '' : clean(flat.rcfeName);
   const appRcfeAddress = isBlankOrUnknown(flat.rcfeAddress) ? '' : clean(flat.rcfeAddress);
@@ -260,7 +262,7 @@ export function resolveKaiserReferralCurrentLocation(
   const ispLine = snapshotToLine(isp);
   const rcfeLine = snapshotToLine(rcfe);
 
-  // Prefer true Caspio Current Location over helpers that may fall back to RCFE/MCP aliases.
+  // Prefer true Caspio / application current location. Skip state-only leftovers such as "CA".
   const name = pickFirstLine(
     caspioCurrent.name,
     appName,
@@ -269,13 +271,13 @@ export function resolveKaiserReferralCurrentLocation(
     isp.name,
     rcfe.name
   );
-  const address = pickFirstLine(
+  const address = pickFirstUsableAddress(
     caspioCurrent.address,
+    appAddress,
     ispLine,
     rcfeLine,
     appRcfeAddress,
-    appIspAddress,
-    safeAppAddress
+    appIspAddress
   );
 
   return { name, address };

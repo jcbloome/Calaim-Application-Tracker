@@ -39,9 +39,24 @@ export type KaiserReferralNoticeRecipients = {
   primaryName: string;
 };
 
+export type KaiserReferralNoticeChoice = {
+  /** Defaults to true. Staff can uncheck the application referrer on the send template. */
+  notifyReferrer?: boolean;
+  /** Defaults to true. Staff can uncheck the primary contact on the send template. */
+  notifyPrimaryContact?: boolean;
+};
+
+function noticeChoice(choice?: KaiserReferralNoticeChoice) {
+  return {
+    notifyReferrer: choice?.notifyReferrer !== false,
+    notifyPrimaryContact: choice?.notifyPrimaryContact !== false,
+  };
+}
+
 /** Application CS Summary referrer and primary contact. Skips N/A and duplicate mailboxes. */
 export function resolveKaiserReferralNoticeRecipients(
-  app: Record<string, unknown> | null | undefined
+  app: Record<string, unknown> | null | undefined,
+  choice?: KaiserReferralNoticeChoice
 ): KaiserReferralNoticeRecipients {
   const data = app || {};
   const referrerEmail = firstEmail([data.referrerEmail]);
@@ -53,10 +68,15 @@ export function resolveKaiserReferralNoticeRecipients(
     clean(data.bestContactName) ||
     joinName(data.primaryContactFirstName, data.primaryContactLastName) ||
     clean(data.primaryContactName);
+  const selected = noticeChoice(choice);
 
   const recipients: string[] = [];
   const seen = new Set<string>();
-  for (const email of [referrerEmail, primaryEmail]) {
+  const chosenEmails = [
+    selected.notifyReferrer ? referrerEmail : '',
+    selected.notifyPrimaryContact ? primaryEmail : '',
+  ];
+  for (const email of chosenEmails) {
     if (!email) continue;
     const key = email.toLowerCase();
     if (seen.has(key)) continue;
@@ -65,6 +85,20 @@ export function resolveKaiserReferralNoticeRecipients(
   }
 
   return { recipients, referrerEmail, primaryEmail, referrerName, primaryName };
+}
+
+export function kaiserReferralNoticeSkippedReason(
+  contacts: KaiserReferralNoticeRecipients,
+  choice?: KaiserReferralNoticeChoice
+): string {
+  const selected = noticeChoice(choice);
+  if (!selected.notifyReferrer && !selected.notifyPrimaryContact) {
+    return 'Referrer and primary contact were unchecked, so no notice was sent.';
+  }
+  if (!contacts.recipients.length) {
+    return 'No valid referrer or primary contact email on the application.';
+  }
+  return '';
 }
 
 export function buildKaiserReferralFamilyNotice(params: {

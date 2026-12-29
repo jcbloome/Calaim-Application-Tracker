@@ -152,6 +152,7 @@ import {
   CLAIMS_EMAIL_NAME,
   DEFAULT_SENDER_PHONE,
   QaDoneMeta,
+  QaFrontCheck,
   buildIlsEmailSignature,
   withIlsEmailSignature,
 } from './shared';
@@ -163,12 +164,15 @@ import { computeCaspioPushReadiness } from './caspio-push-readiness';
 export function PushToCaspioDialog({
     application,
     buttonVariant = "outline",
-    buttonClassName = "w-full justify-start gap-2"
+    buttonClassName = "w-full justify-start gap-2",
+    stepNumber,
 }: {
     application: Application;
     buttonVariant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
     buttonClassName?: string;
+    stepNumber?: number;
 }) {
+    const stepPrefix = stepNumber ? `${stepNumber}. ` : '';
     const firestore = useFirestore();
     const { user } = useUser();
     const { toast } = useToast();
@@ -1471,16 +1475,17 @@ export function PushToCaspioDialog({
                         </>
                     ) : isAlreadySent ? (
                         <>
+                            <QaFrontCheck done />
                             <Database className="mr-2 h-4 w-4 text-sky-600" />
-                            <span className="qa-label">Push CS Summary updates</span>
+                            <span className="qa-label">{stepPrefix}Push CS Summary updates</span>
                             <span className="ml-auto inline-flex shrink-0">
-                              <QaDoneMeta done atMs={caspioSentAtMs || undefined} />
+                              <QaDoneMeta done atMs={caspioSentAtMs || undefined} showIcon={false} />
                             </span>
                         </>
                     ) : (
                         <>
                             <Database className="mr-2 h-4 w-4 text-sky-600" />
-                            <span className="qa-label">Push to Caspio</span>
+                            <span className="qa-label">{stepPrefix}Push to Caspio</span>
                         </>
                     )}
                 </Button>

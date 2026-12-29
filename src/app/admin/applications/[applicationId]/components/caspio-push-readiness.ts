@@ -161,7 +161,7 @@ export function computeCaspioPushReadiness(application: unknown) {
     { key: 'eligibilityCheckComplete', label: 'Eligibility check done (staff on portal)', required: false, ready: eligibilityCheckComplete },
     {
       key: 'mcpNormalHousing',
-      label: 'MCP Address for Member (MIF or eligibility — name optional)',
+      label: 'MCP Address for Member (MIF or eligibility)',
       // Required for Kaiser CS Summary push: MIF residential when present, else staff enter at eligibility.
       required: isKaiserHealthPlan && !skeletonPushEnabled,
       ready: resolveMcpMemberAddress(app as any).isComplete,

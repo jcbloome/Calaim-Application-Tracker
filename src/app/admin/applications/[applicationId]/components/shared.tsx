@@ -65,14 +65,25 @@ export const CLAIMS_EMAIL_TO = 'alberto@carehomefinders.com';
 export const CLAIMS_EMAIL_NAME = 'Alberto';
 export const DEFAULT_SENDER_PHONE = '800-330-5993';
 
+export function QaFrontCheck({ done }: { done?: boolean }) {
+  if (!done) return null;
+  return (
+    <span className="inline-flex shrink-0 rounded-full bg-white" aria-label="Completed">
+      <CheckCircle2 className="h-4 w-4 text-green-600" />
+    </span>
+  );
+}
+
 export function QaDoneMeta({
   done,
   atMs,
   titlePrefix = 'Completed',
+  showIcon = true,
 }: {
   done?: boolean;
   atMs?: number;
   titlePrefix?: string;
+  showIcon?: boolean;
 }) {
   if (!done) return null;
   let dateLabel = '';
@@ -83,12 +94,13 @@ export function QaDoneMeta({
       dateLabel = '';
     }
   }
+  if (!showIcon && !dateLabel) return null;
   return (
     <span
       className="inline-flex items-center gap-1 shrink-0 text-green-700"
       title={dateLabel ? `${titlePrefix} ${dateLabel}` : titlePrefix}
     >
-      <CheckCircle2 className="h-4 w-4" aria-label={titlePrefix} />
+      {showIcon ? <CheckCircle2 className="h-4 w-4" aria-label={titlePrefix} /> : null}
       {dateLabel ? <span className="text-[10px] font-medium whitespace-nowrap">{dateLabel}</span> : null}
     </span>
   );

@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import {
   buildKaiserReferralFamilyNotice,
+  kaiserReferralNoticeSkippedReason,
   looksLikeNoticeEmail,
   resolveKaiserReferralNoticeRecipients,
 } from './kaiser-referral-family-notice';
@@ -31,6 +32,41 @@ const sameMailbox = resolveKaiserReferralNoticeRecipients({
   bestContactEmail: 'ryan@placementhelpers.com',
 });
 assert.deepEqual(sameMailbox.recipients, ['Ryan@PlacementHelpers.com']);
+
+const noticeApp = {
+  referrerEmail: 'ryan@placementhelpers.com',
+  bestContactEmail: 'tanya@example.com',
+};
+const referrerOnly = resolveKaiserReferralNoticeRecipients(noticeApp, {
+  notifyReferrer: true,
+  notifyPrimaryContact: false,
+});
+assert.deepEqual(referrerOnly.recipients, ['ryan@placementhelpers.com']);
+
+const primaryOnly = resolveKaiserReferralNoticeRecipients(noticeApp, {
+  notifyReferrer: false,
+  notifyPrimaryContact: true,
+});
+assert.deepEqual(primaryOnly.recipients, ['tanya@example.com']);
+
+const neither = resolveKaiserReferralNoticeRecipients(noticeApp, {
+  notifyReferrer: false,
+  notifyPrimaryContact: false,
+});
+assert.deepEqual(neither.recipients, []);
+assert.equal(
+  kaiserReferralNoticeSkippedReason(neither, { notifyReferrer: false, notifyPrimaryContact: false }),
+  'Referrer and primary contact were unchecked, so no notice was sent.'
+);
+
+const sharedMailboxPrimaryOnly = resolveKaiserReferralNoticeRecipients(
+  {
+    referrerEmail: 'Ryan@PlacementHelpers.com',
+    bestContactEmail: 'ryan@placementhelpers.com',
+  },
+  { notifyReferrer: false, notifyPrimaryContact: true }
+);
+assert.deepEqual(sharedMailboxPrimaryOnly.recipients, ['ryan@placementhelpers.com']);
 
 const notice = buildKaiserReferralFamilyNotice({ memberName: 'Jean Barron', memberMrn: '000003920167' });
 assert.match(notice.subject, /Jean Barron/);

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { CheckCircle2, Mail } from 'lucide-react';
 import type { Application } from '@/lib/definitions';
 import { format } from 'date-fns';
-import { QaDoneMeta } from './shared';
+import { QaDoneMeta, QaFrontCheck } from './shared';
 import { getIntroEmailLastSentAtMs } from './application-detail-helpers';
 
 export function IntroductoryEmailDialog({
@@ -86,24 +86,26 @@ export function IntroductoryEmailDialog({
       >
         {isCaspioEstablished ? (
           <Link href={pageHref} className="flex w-full items-center gap-2">
+            <QaFrontCheck done={Boolean(lastSentAtMs)} />
             <Mail className="h-4 w-4" />
             <span className="qa-label">
               {buttonLabel ||
                 (lastSentAtMs ? 'Re-email Primary Contact' : 'Email Primary Contact')}
             </span>
             <span className="ml-auto inline-flex shrink-0">
-              <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} />
+              <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} showIcon={false} />
             </span>
           </Link>
         ) : (
           <>
+            <QaFrontCheck done={Boolean(lastSentAtMs)} />
             <Mail className="h-4 w-4" />
             <span className="qa-label">
               {buttonLabel ||
                 (lastSentAtMs ? 'Re-email Primary Contact' : 'Email Primary Contact')}
             </span>
             <span className="ml-auto inline-flex shrink-0">
-              <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} />
+              <QaDoneMeta done={Boolean(lastSentAtMs)} atMs={lastSentAtMs || undefined} showIcon={false} />
             </span>
           </>
         )}

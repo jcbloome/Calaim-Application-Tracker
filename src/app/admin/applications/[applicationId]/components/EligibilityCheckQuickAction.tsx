@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { QaDoneMeta, toMillisSafe } from './shared';
+import { QaDoneMeta, QaFrontCheck, toMillisSafe } from './shared';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -175,7 +175,7 @@ export function EligibilityCheckQuickAction({
   useEffect(() => {
     setMcpHousing(seededHousing);
   }, [seededHousing]);
-  // Name optional — Kaiser portal may not show setting type. Street/city/state/ZIP required.
+  // Street/city/state/ZIP required. Setting name is not collected here — Kaiser eligibility does not show it.
   const mcpHousingComplete = Boolean(
     mcpHousing.normalHousingStreet.trim() &&
       mcpHousing.normalHousingCity.trim() &&
@@ -228,7 +228,11 @@ export function EligibilityCheckQuickAction({
     <Dialog>
       <DialogTrigger asChild>
         <Button variant="outline" className="qa-trigger">
-          <CheckCircle2 className="h-4 w-4" />
+          {eligibilityCompleted || isCalaimEligible || isCalaimNotEligible ? (
+            <QaFrontCheck done />
+          ) : (
+            <CheckCircle2 className="h-4 w-4" />
+          )}
           <span className="qa-label">1. Eligibility check & uploads</span>
           <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
             {isCalaimEligible ? (
@@ -247,6 +251,7 @@ export function EligibilityCheckQuickAction({
             <QaDoneMeta
               done={eligibilityCompleted || isCalaimEligible || isCalaimNotEligible}
               atMs={toMillisSafe((application as any)?.lastEligibilityCheckAt) || undefined}
+              showIcon={false}
             />
           </span>
         </Button>
@@ -257,7 +262,7 @@ export function EligibilityCheckQuickAction({
           <DialogDescription>
             Track CalAIM eligibility status and supporting uploads.
             {showMcpNormalHousingFields
-              ? ' Confirm or enter MCP Address for Member below (from MIF when present, otherwise from the Kaiser portal) before marking CalAIM Eligible. Name is optional.'
+              ? ' Confirm or enter MCP Address for Member below (from MIF when present, otherwise from the Kaiser portal) before marking CalAIM Eligible.'
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -315,7 +320,6 @@ export function EligibilityCheckQuickAction({
                     {MCP_ADDRESS_HINT} Prefills from MIF when available. If blank, enter street / city / state / ZIP from
                     the Kaiser portal as part of finishing this eligibility check. Required to mark
                     CalAIM Eligible. Maps to Caspio <span className="font-mono">Normal_Housing_*</span>.
-                    Name is optional.
                   </p>
                 </div>
                 <Badge
@@ -338,22 +342,6 @@ export function EligibilityCheckQuickAction({
                 </p>
               ) : null}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor="mcp-normal-housing-name">
-                    Name <span className="font-normal text-muted-foreground">(optional)</span>
-                  </Label>
-                  <Input
-                    id="mcp-normal-housing-name"
-                    value={mcpHousing.normalHousingName}
-                    onChange={(event) =>
-                      setMcpHousing((prev) => ({
-                        ...prev,
-                        normalHousingName: event.target.value,
-                      }))
-                    }
-                    disabled={isSavingMcpNormalHousing}
-                  />
-                </div>
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="mcp-normal-housing-street">Address</Label>
                   <Input

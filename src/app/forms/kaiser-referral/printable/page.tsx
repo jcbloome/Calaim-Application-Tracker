@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useUser } from '@/firebase/provider';
 import { appAlert } from '@/components/AppDialogHost';
 import { caregiverFromBestContact } from '@/lib/kaiser-referral-caregiver';
+import { isUsableKaiserReferralAddress } from '@/lib/kaiser-referral-addresses';
 import { downloadAuthedFile, fetchAuthedFile } from '@/lib/authed-file';
 
 const KAISER_NORTH_INTAKE_EMAIL = 'regmcdurns-kpnc@kp.org';
@@ -263,6 +264,7 @@ function KaiserReferralPrintableContent() {
       : ''
   );
   const [livingLocationConfirmed, setLivingLocationConfirmed] = useState(false);
+  const [livingLocationAddressConfirmed, setLivingLocationAddressConfirmed] = useState(false);
   const [section1AlfUsage, setSection1AlfUsage] = useState<'yes' | 'no' | ''>(() => {
     const raw = String(searchParams.get('section1AlfUsage') || '').trim().toLowerCase();
     if (raw === 'yes' || raw === 'no') return raw;
@@ -271,6 +273,7 @@ function KaiserReferralPrintableContent() {
 
   React.useEffect(() => {
     setLivingLocationConfirmed(false);
+    setLivingLocationAddressConfirmed(false);
   }, [alft22Choice]);
 
   React.useEffect(() => {
@@ -279,12 +282,21 @@ function KaiserReferralPrintableContent() {
     }
   }, [alft22Choice, formFieldOverrides.currentLocationName]);
 
+  React.useEffect(() => {
+    setLivingLocationAddressConfirmed(false);
+  }, [formFieldOverrides.currentLocationAddress]);
+
   // Kaiser's 2.2 facility name box is for ALF / Board and Care (C) only; SNF (A) needs no name.
   const requiresFacilityLocationName = alft22Choice === 'C';
   const facilityLocationName = String(formFieldOverrides.currentLocationName || '').trim();
+  const facilityLocationAddress = String(formFieldOverrides.currentLocationAddress || '').trim();
   const hasRequiredFacilityLocationName = !requiresFacilityLocationName || Boolean(facilityLocationName);
+  const hasRequiredFacilityLocationAddress =
+    !requiresFacilityLocationName || isUsableKaiserReferralAddress(facilityLocationAddress);
   const requiresLivingLocationConfirm = requiresFacilityLocationName;
   const hasLivingLocationConfirm = !requiresLivingLocationConfirm || livingLocationConfirmed;
+  const hasLivingLocationAddressConfirm =
+    !requiresLivingLocationConfirm || livingLocationAddressConfirmed;
   const handleFormValuesChange = useCallback(
     (value: {
       memberName: string;
@@ -395,7 +407,9 @@ function KaiserReferralPrintableContent() {
     hasRequiredCaregiverConfirm &&
     hasRequiredLocation &&
     hasRequiredFacilityLocationName &&
+    hasRequiredFacilityLocationAddress &&
     hasLivingLocationConfirm &&
+    hasLivingLocationAddressConfirm &&
     hasRequiredSection1Usage &&
     hasRequiredCurrentCost;
   const pdfPreviewMissingRequirements = useMemo(() => {
@@ -409,8 +423,14 @@ function KaiserReferralPrintableContent() {
     if (requiresFacilityLocationName && !hasRequiredFacilityLocationName) {
       missing.push('Section 2.2 — enter Assisted Living / Board and Care facility name');
     }
+    if (requiresFacilityLocationName && !hasRequiredFacilityLocationAddress) {
+      missing.push('Section 2.2 — enter the Assisted Living / Board and Care address from the current location');
+    }
     if (requiresLivingLocationConfirm && !livingLocationConfirmed) {
       missing.push('Section 2.2 — confirm the Assisted Living / Board and Care name');
+    }
+    if (requiresLivingLocationConfirm && !livingLocationAddressConfirmed) {
+      missing.push('Section 2.2 — confirm the Assisted Living / Board and Care address');
     }
     if (!hasRequiredSection1Usage) {
       missing.push('Section 1 — select Yes/No for Assisted Living Facility Transitions (current service usage)');
@@ -422,9 +442,11 @@ function KaiserReferralPrintableContent() {
   }, [
     hasRequiredCaregiverConfirm,
     hasRequiredCurrentCost,
+    hasRequiredFacilityLocationAddress,
     hasRequiredFacilityLocationName,
     hasRequiredLocation,
     hasRequiredSection1Usage,
+    livingLocationAddressConfirmed,
     livingLocationConfirmed,
     requiresFacilityLocationName,
     requiresLivingLocationConfirm,
@@ -551,6 +573,14 @@ function KaiserReferralPrintableContent() {
       await appAlert('Confirm the Assisted Living / Board and Care name in Section 2.2 before generating the PDF.');
       return;
     }
+    if (alft22Choice === 'C' && !isUsableKaiserReferralAddress(formFieldOverrides.currentLocationAddress)) {
+      await appAlert('Section 2.2 requires the Assisted Living / Board and Care street address from the current location.');
+      return;
+    }
+    if (alft22Choice === 'C' && !livingLocationAddressConfirmed) {
+      await appAlert('Confirm the Assisted Living / Board and Care address in Section 2.2 before generating the PDF.');
+      return;
+    }
     if (!section1AlfUsage) {
       await appAlert('Section 1 Current Service Usage is required: select Yes or No for Assisted Living Facility Transitions.');
       return;
@@ -582,9 +612,11 @@ function KaiserReferralPrintableContent() {
     hasRequiredCaregiverConfirm,
     alft22Choice,
     livingLocationConfirmed,
+    livingLocationAddressConfirmed,
     section1AlfUsage,
     formFieldOverrides.alft22CurrentCost,
     formFieldOverrides.currentLocationName,
+    formFieldOverrides.currentLocationAddress,
     buildTemplateUrl,
     logReferralGeneration,
   ]);
@@ -604,6 +636,14 @@ function KaiserReferralPrintableContent() {
     }
     if (alft22Choice === 'C' && !livingLocationConfirmed) {
       await appAlert('Confirm the Assisted Living / Board and Care name in Section 2.2 before generating the PDF.');
+      return;
+    }
+    if (alft22Choice === 'C' && !isUsableKaiserReferralAddress(formFieldOverrides.currentLocationAddress)) {
+      await appAlert('Section 2.2 requires the Assisted Living / Board and Care street address from the current location.');
+      return;
+    }
+    if (alft22Choice === 'C' && !livingLocationAddressConfirmed) {
+      await appAlert('Confirm the Assisted Living / Board and Care address in Section 2.2 before generating the PDF.');
       return;
     }
     if (!section1AlfUsage) {
@@ -632,9 +672,11 @@ function KaiserReferralPrintableContent() {
     hasRequiredCaregiverConfirm,
     alft22Choice,
     livingLocationConfirmed,
+    livingLocationAddressConfirmed,
     section1AlfUsage,
     formFieldOverrides.alft22CurrentCost,
     formFieldOverrides.currentLocationName,
+    formFieldOverrides.currentLocationAddress,
     buildTemplateUrl,
     logReferralGeneration,
   ]);
@@ -701,9 +743,19 @@ function KaiserReferralPrintableContent() {
             Needed to proceed: Assisted Living / Board and Care name.
           </div>
         ) : null}
+        {requiresFacilityLocationName && !hasRequiredFacilityLocationAddress ? (
+          <div className="mt-1 text-xs font-medium text-amber-800">
+            Needed to proceed: Assisted Living / Board and Care street address from the current location.
+          </div>
+        ) : null}
         {requiresLivingLocationConfirm && !livingLocationConfirmed ? (
           <div className="mt-1 text-xs font-medium text-amber-800">
             Needed to proceed: confirm the Assisted Living / Board and Care name.
+          </div>
+        ) : null}
+        {requiresLivingLocationConfirm && !livingLocationAddressConfirmed ? (
+          <div className="mt-1 text-xs font-medium text-amber-800">
+            Needed to proceed: confirm the Assisted Living / Board and Care address.
           </div>
         ) : null}
       </div>
@@ -818,6 +870,47 @@ function KaiserReferralPrintableContent() {
                   <span>
                     I confirm this is the member&apos;s current living location (Assisted Living / Board and Care)
                     {facilityLocationName ? `: ${facilityLocationName}` : ''}
+                    .
+                  </span>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700">
+                    Address of Assisted Living / Board and Care *
+                  </span>
+                  <input
+                    className={`w-full rounded border px-2 py-1.5 text-sm focus:outline-none ${
+                      hasRequiredFacilityLocationAddress
+                        ? 'border-green-500 bg-green-50 focus:border-green-600'
+                        : 'border-amber-400 bg-amber-50 focus:border-amber-500'
+                    }`}
+                    value={formFieldOverrides.currentLocationAddress}
+                    onChange={(e) => {
+                      setLivingLocationAddressConfirmed(false);
+                      setFormFieldOverrides((prev) => ({
+                        ...prev,
+                        currentLocationAddress: e.target.value,
+                      }));
+                    }}
+                    placeholder="Prefills from the current location street, city, state, and ZIP — edit if needed"
+                  />
+                </label>
+                <label
+                  className={`flex items-start gap-2 rounded border px-2 py-1.5 text-xs font-medium ${
+                    livingLocationAddressConfirmed
+                      ? 'border-green-500 bg-green-50 text-green-800'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4"
+                    checked={livingLocationAddressConfirmed}
+                    disabled={!hasRequiredFacilityLocationAddress}
+                    onChange={(e) => setLivingLocationAddressConfirmed(e.target.checked)}
+                  />
+                  <span>
+                    I confirm this is the member&apos;s current Assisted Living / Board and Care address
+                    {facilityLocationAddress ? `: ${facilityLocationAddress}` : ''}
                     .
                   </span>
                 </label>

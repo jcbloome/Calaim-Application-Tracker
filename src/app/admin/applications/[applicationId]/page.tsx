@@ -7198,13 +7198,13 @@ function ApplicationDetailPageContent() {
     const city = String(fields.normalHousingCity || '').trim();
     const state = String(fields.normalHousingState || '').trim().toUpperCase() || 'CA';
     const zip = String(fields.normalHousingZip || '').trim();
-    // Name optional — Kaiser portal often does not show setting type.
+    // Kaiser eligibility does not show setting type, so name is not required.
     if (!street || !city || !state || !zip) {
       if (!options?.silent) {
         toast({
           variant: 'destructive',
           title: 'MCP address incomplete',
-          description: 'Enter address, city, state, and ZIP (name is optional).',
+          description: 'Enter address, city, state, and ZIP.',
         });
       }
       return false;
@@ -9287,13 +9287,21 @@ function ApplicationDetailPageContent() {
 
       return (
         <div className="space-y-2">
-          <Button asChild className="w-full">
-            <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`} target="_blank" rel="noopener noreferrer">
+          {caspioPushed ? (
+            <Button asChild className="w-full">
+              <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`} target="_blank" rel="noopener noreferrer">
+                Generate + View PDF
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" className="w-full" disabled>
               Generate + View PDF
-            </Link>
-          </Button>
+            </Button>
+          )}
           <div className="text-xs text-muted-foreground">
-            Uses current application data to pre-populate member and referral fields.
+            {caspioPushed
+              ? 'Uses current application data to pre-populate member and referral fields.'
+              : 'Available after this member is pushed to Caspio.'}
           </div>
         </div>
       );
@@ -9333,6 +9341,7 @@ function ApplicationDetailPageContent() {
                 // Staff can mark waiver checklist based on uploaded waiver files even when
                 // in-app signed printable metadata is not present.
                 const canStaffMarkWaiverChecklist = hasWaiverUpload;
+                const waiverChecklistComplete = waiverSubTasks.every((task) => task.completed);
                 const waiversPrintableParams = new URLSearchParams();
                 waiversPrintableParams.set('applicationId', String(application?.id || '').trim());
                 waiversPrintableParams.set(
@@ -9463,6 +9472,11 @@ function ApplicationDetailPageContent() {
                           {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                           <span>{isUploading ? `Uploading... ${currentProgress?.toFixed(0)}%` : 'Upload signed waiver'}</span>
                         </Label>
+                        {waiverChecklistComplete ? (
+                          <p className="text-center text-xs font-medium text-green-700">
+                            Waivers already completed
+                          </p>
+                        ) : null}
                         <Input
                           id="waivers-upload"
                           type="file"
@@ -10468,7 +10482,9 @@ function ApplicationDetailPageContent() {
           <CardHeader>
             <CardTitle className="text-base">Quick actions</CardTitle>
             <CardDescription>
-              Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → Push to Caspio → 5 Email ILS → 6 Email claims → 7 Email primary contact, then other tools.
+              {isKaiserPlan
+                ? 'Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → 5 Push to Caspio → 6 Kaiser referral form → 7 Email ILS → 8 Email claims → 9 Email primary contact, then other tools.'
+                : 'Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → 5 Push to Caspio → 6 Email ILS → 7 Email claims → 8 Email primary contact, then other tools.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-2 [&_.qa-trigger]:h-auto [&_.qa-trigger]:w-full [&_.qa-trigger]:min-w-0 [&_.qa-trigger]:justify-start [&_.qa-trigger]:gap-2 [&_.qa-trigger]:py-2 [&_.qa-trigger]:text-left [&_.qa-trigger]:whitespace-normal [&_.qa-trigger]:break-words [&_.qa-trigger_svg]:shrink-0 [&_.qa-trigger_.qa-label]:min-w-0 [&_.qa-trigger_.qa-label]:whitespace-normal [&_.qa-trigger_.qa-label]:break-words">
@@ -10513,23 +10529,6 @@ function ApplicationDetailPageContent() {
               serviceDeliveryCreateDialogOpen={serviceDeliveryCreateDialogOpen}
               serviceDeliverySourceKind={serviceDeliverySourceKind}
               handleCreateMemberServiceDeliveryFile={handleCreateMemberServiceDeliveryFile}
-            />
-            <KaiserReferralQuickAction
-              isKaiserPlan={isKaiserPlan}
-              application={application}
-              applicationId={applicationId}
-              appUserId={appUserId}
-              user={user}
-              isKaiserAuthReceivedIntake={isKaiserAuthReceivedIntake}
-              kaiserReferralSubmission={kaiserReferralSubmission}
-              logKaiserReferralFormGenerated={logKaiserReferralFormGenerated}
-              kaiserReferralFormGeneratedAtLabel={kaiserReferralFormGeneratedAtLabel}
-              kaiserReferralFormGeneratedByName={kaiserReferralFormGeneratedByName}
-              kaiserReferralFormGeneratedByEmail={kaiserReferralFormGeneratedByEmail}
-              assignedStaffName={assignedStaffName}
-              kaiserStep5Required={kaiserStep5Required}
-              kaiserStep5Acknowledged={kaiserStep5Acknowledged}
-              kaiserStep5AcknowledgedAtLabel={kaiserStep5AcknowledgedAtLabel}
             />
             <EligibilityCheckQuickAction
               isCalaimEligible={isCalaimEligible}
@@ -10617,8 +10616,29 @@ function ApplicationDetailPageContent() {
               application={application}
               buttonVariant="outline"
               buttonClassName="qa-trigger"
+              stepNumber={5}
             />
             </div>
+            <KaiserReferralQuickAction
+              isKaiserPlan={isKaiserPlan}
+              application={application}
+              applicationId={applicationId}
+              appUserId={appUserId}
+              user={user}
+              isKaiserAuthReceivedIntake={isKaiserAuthReceivedIntake}
+              kaiserReferralSubmission={kaiserReferralSubmission}
+              logKaiserReferralFormGenerated={logKaiserReferralFormGenerated}
+              kaiserReferralFormGeneratedAtLabel={kaiserReferralFormGeneratedAtLabel}
+              kaiserReferralFormGeneratedByName={kaiserReferralFormGeneratedByName}
+              kaiserReferralFormGeneratedByEmail={kaiserReferralFormGeneratedByEmail}
+              assignedStaffName={assignedStaffName}
+              calaimStatus={effectiveCaspioCalAIMStatus}
+              kaiserStatus={kaiserStatusPickerValue}
+              caspioPushed={caspioPushed}
+              kaiserStep5Required={kaiserStep5Required}
+              kaiserStep5Acknowledged={kaiserStep5Acknowledged}
+              kaiserStep5AcknowledgedAtLabel={kaiserStep5AcknowledgedAtLabel}
+            />
             <div className="order-[9]">
             <Button
               variant="ghost"
@@ -10672,19 +10692,19 @@ function ApplicationDetailPageContent() {
               prePushNotesAutosaveState={prePushNotesAutosaveState}
               prePushNotesSavedAtIso={prePushNotesSavedAtIso}
             />
-            <div className="order-[5] space-y-2">
+            <div className="order-[6] space-y-2">
             <IlsServiceStartedEmailDialog
               application={application}
               buttonVariant="outline"
               buttonClassName="qa-trigger"
-              buttonLabel="5. Email ILS: service started"
+              buttonLabel={`${isKaiserPlan ? '7' : '6'}. Email ILS: service started`}
               disabledReason={serviceStartEmailsBlockedReason}
             />
             <ClaimsDepartmentEmailDialog
               application={application}
               buttonVariant="outline"
               buttonClassName="qa-trigger"
-              buttonLabel="6. Email claims department"
+              buttonLabel={`${isKaiserPlan ? '8' : '7'}. Email claims department`}
               disabledReason={serviceStartEmailsBlockedReason}
             />
             <IntroductoryEmailDialog
@@ -10693,8 +10713,8 @@ function ApplicationDetailPageContent() {
               buttonClassName="qa-trigger"
               buttonLabel={
                 getIntroEmailLastSentAtMs(application as any)
-                  ? '7. Re-email Primary Contact'
-                  : '7. Email Primary Contact'
+                  ? `${isKaiserPlan ? '9' : '8'}. Re-email Primary Contact`
+                  : `${isKaiserPlan ? '9' : '8'}. Email Primary Contact`
               }
             />
             </div>

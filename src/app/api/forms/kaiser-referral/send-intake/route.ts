@@ -12,6 +12,7 @@ import {
 } from '@/lib/kaiser-region';
 import {
   buildKaiserReferralFamilyNotice,
+  kaiserReferralNoticeSkippedReason,
   resolveKaiserReferralNoticeRecipients,
 } from '@/lib/kaiser-referral-family-notice';
 
@@ -41,6 +42,8 @@ type SendPayload = {
   testSend?: boolean;
   testRecipientEmail?: string;
   formSnapshot?: Record<string, unknown>;
+  notifyReferrer?: boolean;
+  notifyPrimaryContact?: boolean;
 };
 
 const KAISER_REFERRALS_COPY_EMAIL = 'kpreferrals@ilshealth.com';
@@ -170,6 +173,8 @@ async function sendKaiserReferralFamilyNotice(params: {
   applicationId: string;
   memberName: string;
   memberMrn: string;
+  notifyReferrer: boolean;
+  notifyPrimaryContact: boolean;
 }): Promise<{ sent: boolean; to: string[]; skippedReason?: string; error?: string }> {
   if (!params.applicationId) {
     return { sent: false, to: [], skippedReason: 'No application on this referral, so no referrer or primary contact notice was sent.' };
@@ -178,12 +183,17 @@ async function sendKaiserReferralFamilyNotice(params: {
     return { sent: false, to: [], skippedReason: 'Application was not found, so no referrer or primary contact notice was sent.' };
   }
 
-  const contacts = resolveKaiserReferralNoticeRecipients(params.application);
-  if (!contacts.recipients.length) {
+  const choice = {
+    notifyReferrer: params.notifyReferrer,
+    notifyPrimaryContact: params.notifyPrimaryContact,
+  };
+  const contacts = resolveKaiserReferralNoticeRecipients(params.application, choice);
+  const skippedReason = kaiserReferralNoticeSkippedReason(contacts, choice);
+  if (skippedReason) {
     return {
       sent: false,
       to: [],
-      skippedReason: 'No valid referrer or primary contact email on the application.',
+      skippedReason,
     };
   }
 
@@ -197,6 +207,8 @@ async function sendKaiserReferralFamilyNotice(params: {
     memberMrn: params.memberMrn || 'Unknown MRN',
     referrerEmail: contacts.referrerEmail || null,
     primaryEmail: contacts.primaryEmail || null,
+    notifyReferrer: params.notifyReferrer,
+    notifyPrimaryContact: params.notifyPrimaryContact,
   };
 
   try {
@@ -693,6 +705,8 @@ export async function POST(request: NextRequest) {
       applicationId: appId,
       memberName,
       memberMrn,
+      notifyReferrer: body?.notifyReferrer !== false,
+      notifyPrimaryContact: body?.notifyPrimaryContact !== false,
     });
 
     try {

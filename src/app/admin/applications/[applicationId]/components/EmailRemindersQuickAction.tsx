@@ -1,7 +1,7 @@
 'use client';
 
 import { Label } from '@/components/ui/label';
-import { QaDoneMeta, toMillisSafe } from './shared';
+import { QaDoneMeta, QaFrontCheck, toMillisSafe } from './shared';
 import {
   Select,
   SelectTrigger,
@@ -39,10 +39,14 @@ export function EmailRemindersQuickAction({
     <div className="order-[8] space-y-2">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border bg-muted/10 p-3">
       <div className="sm:col-span-2 flex items-center justify-between gap-2">
-        <Label className="text-xs font-medium text-muted-foreground">8. Email reminders</Label>
+        <Label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <QaFrontCheck done={Boolean((application as any)?.emailRemindersEnabled)} />
+          8. Email reminders
+        </Label>
         <QaDoneMeta
           done={Boolean((application as any)?.emailRemindersEnabled)}
           atMs={toMillisSafe((application as any)?.emailRemindersEnabledAt) || undefined}
+          showIcon={false}
         />
       </div>
       <div className="space-y-2">

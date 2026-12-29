@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { User, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { QaDoneMeta } from './shared';
+import { QaDoneMeta, QaFrontCheck } from './shared';
 import {
   getStaffAssignmentSentAtMs,
   getStaffAssignmentLogEntries,
@@ -19,7 +19,7 @@ import {
 import { format } from 'date-fns';
 import { Label } from '@/components/ui/label';
 import { StaffAssignmentDropdown } from './StaffAssignmentDropdown';
-import { isKaiserStaffUnassignedFlag } from '@/lib/kaiser-staff-unassigned';
+import { isKaiserStaffUnassignedFlag, realStaffAssignmentName } from '@/lib/kaiser-staff-unassigned';
 import { type MemberActionLogEntry } from '@/lib/member-action-log';
 import {
   isNeedFirstContactKaiserStatus,
@@ -50,11 +50,15 @@ export function AssignedStaffQuickAction({
   currentUserId,
   updateFirstContactAck,
 }: AssignedStaffQuickActionProps) {
+  const staffStepComplete =
+    Boolean(realStaffAssignmentName(assignedStaffName)) ||
+    isKaiserStaffUnassignedFlag((application as any)?.kaiserStaffUnassigned);
   return (
     <div className="order-[2] space-y-2">
     <Dialog>
       <DialogTrigger asChild>
         <Button variant="outline" className="qa-trigger">
+          <QaFrontCheck done={staffStepComplete} />
           <User className="h-4 w-4" />
           <span className="qa-label min-w-0 truncate">
             {assignedStaffName
@@ -68,9 +72,10 @@ export function AssignedStaffQuickAction({
               {assignedStaffName ? 'Assigned' : 'Unassigned'}
             </Badge>
             <QaDoneMeta
-              done={Boolean(assignedStaffName)}
+              done={staffStepComplete}
               atMs={getStaffAssignmentSentAtMs(application as any) || undefined}
               titlePrefix="Sent to staff"
+              showIcon={false}
             />
           </span>
         </Button>

@@ -24,6 +24,7 @@ import {
   KAISER_SOUTH_PROVIDER_PORTAL_URL,
 } from '@/lib/kaiser-region';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { looksLikeNoticeEmail } from '@/lib/kaiser-referral-family-notice';
 
 type ReferralPrefill = {
   memberName?: string;
@@ -386,6 +387,90 @@ function SectionBHeader({ itemLabel = '' }: { itemLabel?: string }) {
   );
 }
 
+type FamilyNoticeContactState = {
+  referrerName: string;
+  referrerEmail: string;
+  primaryName: string;
+  primaryEmail: string;
+};
+
+function familyNoticeContactLabel(role: string, name: string, email: string) {
+  const person = [name, email].filter(Boolean).join(' · ');
+  return person ? `${role}: ${person}` : `${role}: no email on file`;
+}
+
+function FamilyNoticeChoices({
+  applicationId,
+  status,
+  contacts,
+  notifyReferrer,
+  notifyPrimaryContact,
+  disabled,
+  onNotifyReferrerChange,
+  onNotifyPrimaryContactChange,
+}: {
+  applicationId: string;
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  contacts: FamilyNoticeContactState;
+  notifyReferrer: boolean;
+  notifyPrimaryContact: boolean;
+  disabled: boolean;
+  onNotifyReferrerChange: (checked: boolean) => void;
+  onNotifyPrimaryContactChange: (checked: boolean) => void;
+}) {
+  const referrerHasEmail = looksLikeNoticeEmail(contacts.referrerEmail);
+  const primaryHasEmail = looksLikeNoticeEmail(contacts.primaryEmail);
+  const sameMailbox =
+    referrerHasEmail &&
+    primaryHasEmail &&
+    contacts.referrerEmail.trim().toLowerCase() === contacts.primaryEmail.trim().toLowerCase();
+
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+      <div className="font-medium text-slate-900">Notify when this authorization request is sent</div>
+      <div className="mt-1">
+        Checked contacts are emailed that Connections Care Home Consultants requested the CalAIM Assisted Living Facility Transitions authorization and will follow up when the member is authorized. Uncheck a contact to leave them off.
+      </div>
+      {!applicationId ? (
+        <div className="mt-2 text-slate-600">This referral has no application, so no referrer or primary contact notice will be sent.</div>
+      ) : status === 'loading' ? (
+        <div className="mt-2 text-slate-600">Loading referrer and primary contact…</div>
+      ) : (
+        <div className="mt-2 space-y-2">
+          {status === 'error' ? (
+            <div className="text-amber-800">
+              Contact names could not be loaded. Checked contacts are still notified from the application.
+            </div>
+          ) : null}
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={notifyReferrer && (status === 'error' || referrerHasEmail)}
+              disabled={disabled || (status !== 'error' && !referrerHasEmail)}
+              onChange={(event) => onNotifyReferrerChange(event.target.checked)}
+            />
+            <span>{familyNoticeContactLabel('Application referrer', contacts.referrerName, contacts.referrerEmail)}</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={notifyPrimaryContact && (status === 'error' || primaryHasEmail)}
+              disabled={disabled || (status !== 'error' && !primaryHasEmail)}
+              onChange={(event) => onNotifyPrimaryContactChange(event.target.checked)}
+            />
+            <span>{familyNoticeContactLabel('Primary contact', contacts.primaryName, contacts.primaryEmail)}</span>
+          </label>
+          {sameMailbox ? (
+            <div className="text-slate-600">These contacts share one email. The notice is sent once if either box stays checked.</div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PrintableKaiserReferralForm({
   applicationId,
   userId,
@@ -498,6 +583,14 @@ export function PrintableKaiserReferralForm({
     });
   }, [prefill.currentLocationName]);
 
+  React.useEffect(() => {
+    const next = lineValue(prefill.currentLocationAddress);
+    setFormValues((prev) => {
+      if (lineValue(prev.currentLocationAddress) === next) return prev;
+      return { ...prev, currentLocationAddress: next };
+    });
+  }, [prefill.currentLocationAddress]);
+
   const [serviceUsage, setServiceUsage] = React.useState({
     ecm: false,
     ccm: false,
@@ -539,6 +632,15 @@ export function PrintableKaiserReferralForm({
   const [overrideResubmit, setOverrideResubmit] = React.useState(false);
   const [overrideReason, setOverrideReason] = React.useState('');
   const [isPdfConfirmedForSend, setIsPdfConfirmedForSend] = React.useState(false);
+  const [noticeContacts, setNoticeContacts] = React.useState({
+    referrerName: '',
+    referrerEmail: '',
+    primaryName: '',
+    primaryEmail: '',
+  });
+  const [noticeContactsStatus, setNoticeContactsStatus] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [notifyReferrer, setNotifyReferrer] = React.useState(true);
+  const [notifyPrimaryContact, setNotifyPrimaryContact] = React.useState(true);
   const [step5AcknowledgedAtIso, setStep5AcknowledgedAtIso] = React.useState(String(initialStep5AcknowledgedAtIso || '').trim());
   const [emailDescription, setEmailDescription] = React.useState(() =>
     kaiserReferralEmailDescriptionForUsage(requiredSection1AlfUsage)
@@ -887,10 +989,13 @@ export function PrintableKaiserReferralForm({
           Object.prototype.hasOwnProperty.call(draftFormValues, 'currentLocationName')
             ? lineValue((draftFormValues as any).currentLocationName)
             : prev.currentLocationName,
-        currentLocationAddress:
-          Object.prototype.hasOwnProperty.call(draftFormValues, 'currentLocationAddress')
+        currentLocationAddress: (() => {
+          const draftAddress = Object.prototype.hasOwnProperty.call(draftFormValues, 'currentLocationAddress')
             ? lineValue((draftFormValues as any).currentLocationAddress)
-            : prev.currentLocationAddress,
+            : '';
+          if (/\d/.test(draftAddress)) return draftAddress;
+          return lineValue(prev.currentLocationAddress) || draftAddress;
+        })(),
         alft22CurrentCost:
           draft.currentCostTypedByStaff === true &&
           Object.prototype.hasOwnProperty.call(draftFormValues, 'alft22CurrentCost')
@@ -1129,6 +1234,43 @@ export function PrintableKaiserReferralForm({
       const canProceed = await ensureDraftSavedBeforeAction('opening the send preview');
       if (!canProceed) return;
       setIsPdfConfirmedForSend(true);
+      setNotifyReferrer(true);
+      setNotifyPrimaryContact(true);
+      setNoticeContactsStatus(applicationId ? 'loading' : 'ready');
+      if (applicationId) {
+        void (async () => {
+          try {
+            const params = new URLSearchParams({
+              applicationId: String(applicationId || ''),
+              userId: String(userId || ''),
+            });
+            const response = await fetch(`/api/forms/kaiser-referral/notice-contacts?${params.toString()}`, {
+              cache: 'no-store',
+              headers: await firebaseAuthHeaders(),
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result?.success) {
+              throw new Error(String(result?.error || 'Could not load referrer and primary contact.'));
+            }
+            const referrerEmail = String(result?.referrerEmail || '').trim();
+            const primaryEmail = String(result?.primaryEmail || '').trim();
+            setNoticeContacts({
+              referrerName: String(result?.referrerName || '').trim(),
+              referrerEmail,
+              primaryName: String(result?.primaryName || '').trim(),
+              primaryEmail,
+            });
+            setNotifyReferrer(looksLikeNoticeEmail(referrerEmail));
+            setNotifyPrimaryContact(looksLikeNoticeEmail(primaryEmail));
+            setNoticeContactsStatus('ready');
+          } catch {
+            setNoticeContacts({ referrerName: '', referrerEmail: '', primaryName: '', primaryEmail: '' });
+            setNoticeContactsStatus('error');
+          }
+        })();
+      } else {
+        setNoticeContacts({ referrerName: '', referrerEmail: '', primaryName: '', primaryEmail: '' });
+      }
       // Open on next tick to avoid Radix outside-click close race from the same button click.
       window.setTimeout(() => setEmailPreviewOpen(true), 0);
     })();
@@ -1228,6 +1370,8 @@ export function PrintableKaiserReferralForm({
           overrideResubmit,
           overrideReason: overrideResubmit ? overrideReason.trim() : '',
           formSnapshot,
+          notifyReferrer: Boolean(applicationId) && notifyReferrer,
+          notifyPrimaryContact: Boolean(applicationId) && notifyPrimaryContact,
         }),
       });
 
@@ -1345,9 +1489,16 @@ export function PrintableKaiserReferralForm({
               <div className="text-xs text-muted-foreground">CC (includes the staff member who sends)</div>
               <div>{ccRecipients.join(', ') || '—'}</div>
             </div>
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-              After Kaiser receives this referral, the application referrer and primary contact are emailed that Connections Care Home Consultants requested the CalAIM Assisted Living Facility Transitions authorization and will follow up when the member is authorized.
-            </div>
+            <FamilyNoticeChoices
+              applicationId={String(applicationId || '')}
+              status={noticeContactsStatus}
+              contacts={noticeContacts}
+              notifyReferrer={notifyReferrer}
+              notifyPrimaryContact={notifyPrimaryContact}
+              disabled={isSendingToKaiser}
+              onNotifyReferrerChange={setNotifyReferrer}
+              onNotifyPrimaryContactChange={setNotifyPrimaryContact}
+            />
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
               <div>
                 Mailing address check:{' '}
@@ -1420,7 +1571,8 @@ export function PrintableKaiserReferralForm({
                 !submitterEmail ||
                 !submitterEmail.includes('@') ||
                 (overrideResubmit && !overrideReason.trim()) ||
-                Boolean(regionAddressValidationError)
+                Boolean(regionAddressValidationError) ||
+                (Boolean(applicationId) && noticeContactsStatus === 'loading')
               }
             >
               {isSendingToKaiser ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
@@ -1671,7 +1823,19 @@ export function PrintableKaiserReferralForm({
                   <div className="mt-3 rounded-md border border-indigo-200 bg-white p-3 text-sm text-slate-900">
                     <div className="font-medium">Kaiser Pre-Email Send Template</div>
                     <div className="mt-1 text-xs text-muted-foreground">
-                      Confirm To (Kaiser intake) and CC (you + jason), then send to Kaiser Intake. After Kaiser receives it, the application referrer and primary contact are emailed that Connections Care Home Consultants requested the CalAIM Assisted Living Facility Transitions authorization and will follow up when the member is authorized.
+                      Confirm To (Kaiser intake) and CC (you + jason), then send to Kaiser Intake. Checked contacts are emailed when this authorization request is sent.
+                    </div>
+                    <div className="mt-3">
+                      <FamilyNoticeChoices
+                        applicationId={String(applicationId || '')}
+                        status={noticeContactsStatus}
+                        contacts={noticeContacts}
+                        notifyReferrer={notifyReferrer}
+                        notifyPrimaryContact={notifyPrimaryContact}
+                        disabled={isSendingToKaiser}
+                        onNotifyReferrerChange={setNotifyReferrer}
+                        onNotifyPrimaryContactChange={setNotifyPrimaryContact}
+                      />
                     </div>
                     {duplicateSubmissionMessage ? (
                       <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900">
@@ -1739,7 +1903,8 @@ export function PrintableKaiserReferralForm({
                           !isPdfConfirmedForSend ||
                           !submitterEmail ||
                           !submitterEmail.includes('@') ||
-                          (overrideResubmit && !overrideReason.trim())
+                          (overrideResubmit && !overrideReason.trim()) ||
+                          (Boolean(applicationId) && noticeContactsStatus === 'loading')
                         }
                       >
                         {isSendingToKaiser ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
