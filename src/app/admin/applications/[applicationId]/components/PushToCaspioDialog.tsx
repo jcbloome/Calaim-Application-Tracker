@@ -160,6 +160,7 @@ import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 import { computeCaspioPushReadiness } from './caspio-push-readiness';
+import { needsCaspioPushAfterKaiserReferralSend } from '@/lib/kaiser-t2038-requested-date';
 
 export function PushToCaspioDialog({
     application,
@@ -386,6 +387,7 @@ export function PushToCaspioDialog({
     const existingClientId2Raw = String((application as any)?.client_ID2 || (application as any)?.clientId2 || '').trim();
     const existingClientId2 = clientId2ClearedLocally ? '' : existingClientId2Raw;
     const isAlreadySent = Boolean((application as any)?.caspioSent);
+    const showCaspioPushWarning = needsCaspioPushAfterKaiserReferralSend(application as any);
     const caspioSentAtMs = toMillisSafe((application as any)?.caspioSentDate || (application as any)?.caspioLastPushedAt);
     const notesPushClientId2 = String(
       existingClientId2 ||
@@ -759,6 +761,15 @@ export function PushToCaspioDialog({
                 title: 'Kaiser MRN required for Caspio push',
                 description: KAISER_MRN_CASPIO_PUSH_HELP,
                 duration: 5000,
+            });
+            return;
+        }
+        if (pushGateMissing.includes('Kaiser authorization request sent')) {
+            toast({
+                variant: 'destructive',
+                title: 'Kaiser authorization request required',
+                description:
+                  'Send the Kaiser authorization request form before the first Push to Caspio, so the T2038 requested date can be included.',
             });
             return;
         }
@@ -1466,7 +1477,11 @@ export function PushToCaspioDialog({
                     isPushingNotesOnly ||
                     hardPushGateBlocked
                   }
-                  title={pushGateBlockedTitle}
+                  title={
+                    showCaspioPushWarning
+                      ? 'Referral form generated and sent to Kaiser. Push to Caspio to record the T2038 requested date.'
+                      : pushGateBlockedTitle
+                  }
                 >
                     {isSendingToCaspio || isResettingCaspio ? (
                         <>
@@ -1484,12 +1499,20 @@ export function PushToCaspioDialog({
                         </>
                     ) : (
                         <>
+                            {showCaspioPushWarning ? (
+                              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-label="Push to Caspio still needed" />
+                            ) : null}
                             <Database className="mr-2 h-4 w-4 text-sky-600" />
                             <span className="qa-label">{stepPrefix}Push to Caspio</span>
                         </>
                     )}
                 </Button>
             </AlertDialogTrigger>
+            {showCaspioPushWarning ? (
+              <p className="px-0.5 text-[11px] text-amber-800">
+                Referral form generated and sent to Kaiser. Push to Caspio to record the T2038 requested date.
+              </p>
+            ) : null}
             <AlertDialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
                 <AlertDialogHeader>
                     <AlertDialogTitle>

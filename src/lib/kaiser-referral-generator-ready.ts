@@ -1,7 +1,8 @@
 /**
  * The application "Generate Kaiser Referral Form (Pre-Filled)" button stays greyed
- * until CalAIM Status and Kaiser Status are filled and the application has been
- * pushed to Caspio. Staff may stay Unassigned.
+ * until CalAIM Status and Kaiser Status are filled. It comes before Push to Caspio
+ * so the Kaiser_T2038_Requested date can be pushed after the referral is sent.
+ * Staff may stay Unassigned.
  */
 
 export type KaiserReferralGeneratorGateInput = {
@@ -24,7 +25,6 @@ export function getKaiserReferralGeneratorGate(
   const missing: string[] = [];
   if (!clean(input.calaimStatus)) missing.push('CalAIM Status');
   if (!clean(input.kaiserStatus)) missing.push('Kaiser Status');
-  if (!input.caspioPushed) missing.push('pushed to Caspio');
   return { ready: missing.length === 0, missing };
 }
 

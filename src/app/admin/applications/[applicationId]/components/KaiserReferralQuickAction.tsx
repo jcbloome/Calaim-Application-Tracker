@@ -36,7 +36,6 @@ export interface KaiserReferralQuickActionProps {
   assignedStaffName: string;
   calaimStatus?: string;
   kaiserStatus?: string;
-  caspioPushed?: boolean;
   kaiserStep5Required: boolean;
   kaiserStep5Acknowledged: boolean;
   kaiserStep5AcknowledgedAtLabel: string;
@@ -57,7 +56,6 @@ export function KaiserReferralQuickAction({
   assignedStaffName,
   calaimStatus = '',
   kaiserStatus = '',
-  caspioPushed = false,
   kaiserStep5Required,
   kaiserStep5Acknowledged,
   kaiserStep5AcknowledgedAtLabel,
@@ -66,14 +64,12 @@ export function KaiserReferralQuickAction({
     assignedStaffName,
     calaimStatus,
     kaiserStatus,
-    caspioPushed,
   });
   const referralBlockedReason = kaiserReferralGeneratorBlockedReason(referralGate.missing);
   const referralGenerated = Boolean(String(kaiserReferralFormGeneratedAtLabel || '').trim()) || kaiserStep5Acknowledged;
   if (!isKaiserPlan) return null;
-  // Step 6 stays visible before and after Push to Caspio. It stays deactivated until the Caspio push.
-  // After the push, staff may stay Unassigned.
-  // Authorized members keep the button so staff can generate a T2038 reauthorization request.
+  // Step 5 sits before Push to Caspio so the T2038 requested date can be pushed after the send.
+  // Staff may stay Unassigned. Authorized members keep the button for a T2038 reauthorization request.
 
   return (
     <>
@@ -126,7 +122,7 @@ export function KaiserReferralQuickAction({
           kaiserReferralSubmittedAtIso: String(kaiserReferralSubmission?.submittedAtIso || '').trim(),
         });
         return (
-          <div className="order-[5] space-y-2">
+          <div className="order-[4] space-y-2">
             {!referralGate.ready ? (
               <Button
                 type="button"
@@ -137,10 +133,18 @@ export function KaiserReferralQuickAction({
               >
                 <QaFrontCheck done={referralGenerated} />
                 <FileText className="h-4 w-4 shrink-0" />
-                <span className="qa-label">6. Generate Kaiser Referral Form (Pre-Filled)</span>
+                <span className="qa-label">5. Generate Kaiser Referral Form (Pre-Filled)</span>
               </Button>
             ) : (
-              <Button asChild className="qa-trigger border-blue-600 bg-blue-600 text-white hover:bg-blue-700 hover:text-white">
+              <Button
+                asChild
+                variant={referralGenerated ? 'outline' : 'default'}
+                className={
+                  referralGenerated
+                    ? 'qa-trigger'
+                    : 'qa-trigger border-blue-600 bg-blue-600 text-white hover:bg-blue-700 hover:text-white'
+                }
+              >
                 <Link
                   href={`/forms/kaiser-referral/printable?${qaReferralQuery.toString()}`}
                   target="_blank"
@@ -151,7 +155,7 @@ export function KaiserReferralQuickAction({
                 >
                   <QaFrontCheck done={referralGenerated} />
                   <FileText className="h-4 w-4 shrink-0" />
-                  <span className="qa-label">6. Generate Kaiser Referral Form (Pre-Filled)</span>
+                  <span className="qa-label">5. Generate Kaiser Referral Form (Pre-Filled)</span>
                 </Link>
               </Button>
             )}

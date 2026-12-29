@@ -23,6 +23,7 @@ const readyKaiser = {
   normalHousingState: 'CA',
   normalHousingZip: '90001',
   forms: [{ name: 'CS Summary', status: 'Completed' }],
+  kaiserReferralSubmission: { submitted: true, submittedAtIso: '2026-12-28T20:00:00.000Z' },
 };
 
 {
@@ -90,8 +91,38 @@ assert.deepEqual(
     forms: [],
   });
   assert.deepEqual(keys, []);
+  const skeletonWithoutReferral = computeCaspioPushReadiness({
+    ...readyKaiser,
+    id: 'admin_app_1',
+    status: 'draft',
+    kaiserReferralSubmission: null,
+    bestContactFirstName: '',
+    bestContactEmail: '',
+    bestContactPhone: '',
+    forms: [],
+  });
+  assert.equal(skeletonWithoutReferral.hardPushGateBlocked, false);
 }
 
 assert.ok(missingKeys({ ...readyKaiser, memberMediCalNum: '' }).includes('memberMediCalNum'));
+
+// First Kaiser authorization-request push waits until the referral is sent.
+{
+  const waiting = computeCaspioPushReadiness({ ...readyKaiser, kaiserReferralSubmission: null });
+  assert.equal(waiting.hardPushGateBlocked, true);
+  assert.ok(waiting.pushGateMissing.includes('Kaiser authorization request sent'));
+  const alreadyPushed = computeCaspioPushReadiness({
+    ...readyKaiser,
+    kaiserReferralSubmission: null,
+    caspioSent: true,
+  });
+  assert.equal(alreadyPushed.hardPushGateBlocked, false);
+  const authReceived = computeCaspioPushReadiness({
+    ...readyKaiser,
+    kaiserReferralSubmission: null,
+    kaiserAuthorizationMode: 'authorization_received',
+  });
+  assert.equal(authReceived.hardPushGateBlocked, false);
+}
 
 console.log('caspio push readiness ok');

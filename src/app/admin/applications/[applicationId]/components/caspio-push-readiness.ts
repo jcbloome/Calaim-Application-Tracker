@@ -9,6 +9,7 @@ import {
 import { normalizePushableCalAimStatus } from '@/lib/inactive-calaim-status';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 import { canPushWithoutAssignedStaff, isKaiserStaffUnassignedFlag } from '@/lib/kaiser-staff-unassigned';
+import { isKaiserReferralSubmitted } from '@/lib/kaiser-t2038-requested-date';
 import { DEFAULT_SOCIAL_WORKER_HOLD_VALUE, isRequiredPrePushKaiserStatus } from './shared';
 
 export type CaspioPushReadinessCheck = {
@@ -135,6 +136,11 @@ export function computeCaspioPushReadiness(application: unknown) {
   const contactEmail = toClean(app?.bestContactEmail || app?.referrerEmail || app?.repEmail);
   const csSummaryComplete = hasCompletedForm(['CS Summary', 'CS Member Summary']);
   const authRequired = isKaiserAuthReceivedIntake && !allowDraftCaspioPush && !skeletonPushEnabled;
+  const alreadyPushedToCaspio = Boolean(app?.caspioSent);
+  const kaiserReferralSent = isKaiserReferralSubmitted(app);
+  // First Kaiser authorization-request push waits until the referral is sent, so Kaiser_T2038_Requested can be included.
+  const kaiserReferralRequiredBeforePush =
+    isKaiserHealthPlan && !isKaiserAuthReceivedIntake && !skeletonPushEnabled && !alreadyPushedToCaspio;
   const readinessChecks: CaspioPushReadinessCheck[] = [
     { key: 'memberFirstName', label: 'Member first name', required: true, ready: Boolean(toClean(app?.memberFirstName)) },
     { key: 'memberLastName', label: 'Member last name', required: true, ready: Boolean(toClean(app?.memberLastName)) },
@@ -154,6 +160,12 @@ export function computeCaspioPushReadiness(application: unknown) {
     },
     { key: 'caspioCalAIMStatus', label: 'CalAIM Status (Authorized, Pending, Member Died, …)', required: true, ready: hasCalAimStatusAssigned },
     { key: 'kaiserStatus', label: 'Kaiser Status determined', required: isKaiserHealthPlan, ready: isRequiredKaiserStatusSelectedForPush },
+    {
+      key: 'kaiserReferralSent',
+      label: 'Kaiser authorization request sent',
+      required: kaiserReferralRequiredBeforePush,
+      ready: !kaiserReferralRequiredBeforePush || kaiserReferralSent,
+    },
     { key: 'socialWorkerHold', label: 'SW Hold for Caspio', required: true, ready: Boolean(requestedSocialWorkerHold) },
     { key: 'contactPerson', label: 'Family/POA contact name', required: !skeletonPushEnabled, ready: Boolean(contactFirstName || contactLastName) },
     { key: 'contactEmail', label: 'Family/POA email', required: !skeletonPushEnabled, ready: Boolean(contactEmail) },
@@ -184,12 +196,16 @@ export function computeCaspioPushReadiness(application: unknown) {
     pushGateMissing.push('Kaiser MRN (must start with 0 or 1)');
   }
   if (!hasCalAimStatusAssigned) pushGateMissing.push('CalAIM Status');
+  if (kaiserReferralRequiredBeforePush && !kaiserReferralSent) {
+    pushGateMissing.push('Kaiser authorization request sent');
+  }
   const pushGateBlocked = pushGateMissing.length > 0;
   // Staff / Kaiser / CalAIM gates keep the trigger closed. MRN can be reviewed inside the dialog.
   const hardPushGateBlocked =
     !staffRequirementMet ||
     (isKaiserHealthPlan && !isRequiredKaiserStatusSelectedForPush) ||
-    !hasCalAimStatusAssigned;
+    !hasCalAimStatusAssigned ||
+    (kaiserReferralRequiredBeforePush && !kaiserReferralSent);
   const pushGateBlockedTitle = pushGateBlocked
     ? `Complete before Push to Caspio: ${pushGateMissing.join(', ')}`
     : undefined;

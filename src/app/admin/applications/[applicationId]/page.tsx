@@ -9287,21 +9287,13 @@ function ApplicationDetailPageContent() {
 
       return (
         <div className="space-y-2">
-          {caspioPushed ? (
-            <Button asChild className="w-full">
-              <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`} target="_blank" rel="noopener noreferrer">
-                Generate + View PDF
-              </Link>
-            </Button>
-          ) : (
-            <Button type="button" className="w-full" disabled>
+          <Button asChild className="w-full">
+            <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`} target="_blank" rel="noopener noreferrer">
               Generate + View PDF
-            </Button>
-          )}
+            </Link>
+          </Button>
           <div className="text-xs text-muted-foreground">
-            {caspioPushed
-              ? 'Uses current application data to pre-populate member and referral fields.'
-              : 'Available after this member is pushed to Caspio.'}
+            Uses current application data to pre-populate member and referral fields. Send this before Push to Caspio so the Kaiser T2038 requested date can be included.
           </div>
         </div>
       );
@@ -10483,7 +10475,7 @@ function ApplicationDetailPageContent() {
             <CardTitle className="text-base">Quick actions</CardTitle>
             <CardDescription>
               {isKaiserPlan
-                ? 'Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → 5 Push to Caspio → 6 Kaiser referral form → 7 Email ILS → 8 Email claims → 9 Email primary contact, then other tools.'
+                ? 'Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → 5 Kaiser referral form → 6 Push to Caspio → 7 Email ILS → 8 Email claims → 9 Email primary contact, then other tools.'
                 : 'Workflow order: 1 Eligibility → 2 Assign staff → 3 Kaiser status → 4 CalAIM status → 5 Push to Caspio → 6 Email ILS → 7 Email claims → 8 Email primary contact, then other tools.'}
             </CardDescription>
           </CardHeader>
@@ -10602,7 +10594,7 @@ function ApplicationDetailPageContent() {
               isCheckingCaspioStatus={isCheckingCaspioStatus}
             />
 
-            <div className="order-[4] space-y-1">
+            <div className={`${isKaiserPlan ? 'order-[5]' : 'order-[4]'} space-y-1`}>
             {(() => {
               const { pushGateMissing } = computeCaspioPushReadiness(application);
               if (!pushGateMissing.length) return null;
@@ -10616,7 +10608,7 @@ function ApplicationDetailPageContent() {
               application={application}
               buttonVariant="outline"
               buttonClassName="qa-trigger"
-              stepNumber={5}
+              stepNumber={isKaiserPlan ? 6 : 5}
             />
             </div>
             <KaiserReferralQuickAction
@@ -10634,7 +10626,6 @@ function ApplicationDetailPageContent() {
               assignedStaffName={assignedStaffName}
               calaimStatus={effectiveCaspioCalAIMStatus}
               kaiserStatus={kaiserStatusPickerValue}
-              caspioPushed={caspioPushed}
               kaiserStep5Required={kaiserStep5Required}
               kaiserStep5Acknowledged={kaiserStep5Acknowledged}
               kaiserStep5AcknowledgedAtLabel={kaiserStep5AcknowledgedAtLabel}
@@ -10728,6 +10719,7 @@ function ApplicationDetailPageContent() {
               reminderFrequencyOptions={reminderFrequencyOptions}
               toDateInputValue={toDateInputValue}
               fromDateInputToMs={fromDateInputToMs}
+              stepNumber={isKaiserPlan ? 10 : 9}
             />
 
             <div className="order-[20] space-y-2">

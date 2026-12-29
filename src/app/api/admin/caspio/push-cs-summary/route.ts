@@ -18,6 +18,11 @@ import {
 } from '@/lib/ils-admin-notes';
 import { isValidKaiserMrnForCaspioPush, KAISER_MRN_CASPIO_PUSH_HELP } from '@/lib/kaiser-region';
 import { canPushWithoutAssignedStaff } from '@/lib/kaiser-staff-unassigned';
+import {
+  isKaiserReferralSubmitted,
+  KAISER_T2038_REQUESTED_FIELD_CANDIDATES,
+  kaiserT2038RequestedDateFromApplication,
+} from '@/lib/kaiser-t2038-requested-date';
 
 import {
   buildCaspioPayloadDebugSummary,
@@ -915,6 +920,24 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (
+      isKaiserApplication &&
+      !isAuthReceivedMode &&
+      !isSkeletonLikePush &&
+      !isAlreadySent &&
+      !notesOnly &&
+      !isKaiserReferralSubmitted(applicationData as Record<string, unknown>)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'missing-kaiser-referral-send',
+          message:
+            'Send the Kaiser authorization request form before the first Push to Caspio, so Kaiser_T2038_Requested can be included.',
+        },
+        { status: 400 }
+      );
+    }
     const kaiserPushMrn = clean(
       applicationData?.memberMrn ||
         applicationData?.medicalRecordNumber ||
@@ -1491,6 +1514,16 @@ export async function POST(request: NextRequest) {
       }
       return '';
     };
+    if (isKaiserApplication) {
+      const requestedDate = kaiserT2038RequestedDateFromApplication(
+        applicationData as Record<string, unknown>
+      );
+      if (requestedDate) {
+        const requestedDateField =
+          resolveTableField([...KAISER_T2038_REQUESTED_FIELD_CANDIDATES]) || 'Kaiser_T2038_Requested';
+        memberData[requestedDateField] = requestedDate;
+      }
+    }
     // Always push CS "Current Location Name" into Caspio Name_Where_Residing.
     if (requestedCurrentLocationName) {
       const nameWhereResidingField =
