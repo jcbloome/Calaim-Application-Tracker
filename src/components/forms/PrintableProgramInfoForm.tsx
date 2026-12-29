@@ -114,15 +114,9 @@ export function PrintableProgramInfoForm({
           Managed Care Plans We Work With
         </h2>
         <p className="text-sm print:text-xs text-gray-700 print:text-black leading-relaxed mb-4">
-          Connections is currently contracted with <strong>Health Net</strong> and <strong>Kaiser</strong> for the CS for Assisted Living Transitions. 
+          Connections is currently contracted with <strong>Kaiser</strong> for the CS for Assisted Living Transitions. 
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 print:p-4 border print:border-black">
-            <h3 className="font-semibold text-gray-900 print:text-black">Health Net</h3>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black">
-              Serving members in <strong>Sacramento</strong> and <strong>Los Angeles</strong> counties.
-            </p>
-          </div>
+        <div className="grid grid-cols-1 gap-4">
           <div className="p-4 print:p-4 border print:border-black">
             <h3 className="font-semibold text-gray-900 print:text-black">Kaiser Permanente</h3>
             <p className="text-sm print:text-xs text-gray-700 print:text-black">
@@ -132,62 +126,15 @@ export function PrintableProgramInfoForm({
         </div>
       </div>
 
-      {/* Switching to Health Net or Kaiser */}
+      {/* Switching to Kaiser */}
       <div className="col-span-full mb-8">
         <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4 pb-2 border-b print:border-black">
-          Switching to Health Net or Kaiser
+          Switching to Kaiser
         </h2>
         <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
           <p>If you are in another Medi-Cal managed care plan and you would like to work with Connections, you will need to switch.</p>
           <p>You can change your health plan by contacting <a href="https://www.healthcareoptions.dhcs.ca.gov/en/enroll" target="_blank" rel="noopener noreferrer" className="text-blue-600 print:text-black hover:underline">California Health Care Options</a> at 1-800-430-4263 or visiting their website.</p>
           <p>Generally, changes made by the end of the month are effective on the first day of the following month.</p>
-        </div>
-      </div>
-
-      {/* Applying for Health Net (and being assigned to Molina) */}
-      <div className="col-span-full mb-8">
-        <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4 pb-2 border-b print:border-black">
-          Applying for Health Net (and being assigned to Molina)
-        </h2>
-        <p className="text-sm print:text-xs text-gray-700 print:text-black leading-relaxed">
-          When applying for Medi-Cal with Health Net sometimes people are automatically assigned to Molina instead, 
-          you will need to call Health Net (800-675-6110) and request to be switched to Health Net.
-        </p>
-      </div>
-
-      {/* Expedited Disenrollment from Molina */}
-      <div className="col-span-full mb-8 p-4 print:p-6 bg-orange-50 print:bg-white border print:border-black">
-        <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4">
-          Expedited Disenrollment from Molina
-        </h2>
-        <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-          If you were randomly assigned to Molina and need to switch to Health Net urgently (especially for SNF residents 
-          needing CalAIM transition services), here are two escalation options:
-        </p>
-        <div className="space-y-4">
-          <div className="p-3 print:p-4 border print:border-black">
-            <h3 className="font-semibold text-gray-900 print:text-black mb-2">1. Call Health Net directly: 1-800-675-6110</h3>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black mb-2">
-              Contact Health Net Member Services directly to request an expedited transfer from Molina to Health Net.
-            </p>
-          </div>
-          <div className="p-3 print:p-4 border print:border-black">
-            <h3 className="font-semibold text-gray-900 print:text-black mb-2">2. Contact the Medi-Cal Managed Care Ombudsman</h3>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black mb-2">
-              If HCO says they cannot speed up the process, the Medi-Cal Managed Care Ombudsman is the &quot;escalation&quot; office.
-              They have the authority to investigate enrollment errors and can sometimes manually override an assignment if
-              it is preventing a member from receiving necessary care or a safe discharge.
-            </p>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black mb-1">
-              <strong>Phone:</strong> 1-888-452-8609
-            </p>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black mb-1">
-              <strong>Email:</strong> MMCDOmbudsmanOffice@dhcs.ca.gov
-            </p>
-            <p className="text-sm print:text-xs text-gray-700 print:text-black">
-              <strong>What to say:</strong> &quot;The member was randomly assigned to Molina despite requesting Health Net. This error is preventing access to CalAIM SNF-to-community transition services, effectively keeping the member institutionalized longer than necessary.&quot;
-            </p>
-          </div>
         </div>
       </div>
 
@@ -420,11 +367,10 @@ export function PrintableProgramInfoForm({
         <p className="text-sm print:text-xs text-gray-700 print:text-black leading-relaxed">
           An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s 
           (MCP) clinical team to determine the member&apos;s care needs and to approve them for the program. The 
-          ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is either done 
-          virtually (Health Net) or in-person (Kaiser) by a Connections&apos; MSW/RN to administer a tool to 
-          determine level of care (the amount the MCP will pay for the &apos;assisted living&apos; portion). For 
-          Health Net, the tiered level is determined by Connections. For Kaiser, the tiered level is 
-          determined by Kaiser.
+          ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is done 
+          in person by a Connections&apos; MSW/RN to administer a tool to 
+          determine level of care (the amount the MCP will pay for the &apos;assisted living&apos; portion). 
+          The tiered level is determined by Kaiser.
         </p>
       </div>
 
@@ -433,14 +379,7 @@ export function PrintableProgramInfoForm({
         <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4 pb-2 border-b print:border-black">
           CalAIM Turnaround Time
         </h2>
-        <p className="font-semibold text-sm print:text-xs text-gray-900 print:text-black">For Health Net (5-7 business days):</p>
-        <ol className="list-decimal pl-5 mt-2 space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
-          <li>We compile all the required documents, have a RN do a virtual ISP visit with appropriate party.</li>
-          <li>We determine the tiered rate.</li>
-          <li>We recommend RCFEs to the family (in many cases, the family already knows the RCFE they would like for their relative).</li>
-          <li>We submit the authorization request and receive the determination (approval or denial) within 5-7 business days.</li>
-        </ol>
-        <p className="mt-4 font-semibold text-sm print:text-xs text-gray-900 print:text-black">For Kaiser (4-8 weeks):</p>
+        <p className="font-semibold text-sm print:text-xs text-gray-900 print:text-black">For Kaiser (4-8 weeks):</p>
         <ol className="list-decimal pl-5 mt-2 space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
           <li>Compile required documents &amp; Request Authorization.</li>
           <li>Receive authorization determination.</li>

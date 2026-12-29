@@ -69,7 +69,7 @@ export default function PrintablePackagePage() {
     const [memberBirthdate, setMemberBirthdate] = useState(''); // YYYY-MM-DD
     const [memberCounty, setMemberCounty] = useState('');
     const [memberPathway, setMemberPathway] = useState('');
-    const [healthPlan, setHealthPlan] = useState<'Kaiser' | 'Health Net' | 'Other/Unknown'>('Other/Unknown');
+    const [healthPlan, setHealthPlan] = useState<'Kaiser' | 'Other/Unknown'>('Other/Unknown');
     const [medicalRecordNumber, setMedicalRecordNumber] = useState('');
 
     const sanitizePathSegment = (value: string) => {
@@ -417,7 +417,6 @@ export default function PrintablePackagePage() {
                                             </SelectTrigger>
                                             <SelectContent>
                                                 <SelectItem value="Kaiser">Kaiser</SelectItem>
-                                                <SelectItem value="Health Net">Health Net</SelectItem>
                                                 <SelectItem value="Other/Unknown">Other/Unknown</SelectItem>
                                             </SelectContent>
                                         </Select>
@@ -433,7 +432,7 @@ export default function PrintablePackagePage() {
                                             onChange={(e) => setMedicalRecordNumber(e.target.value)}
                                         />
                                         <p className="text-xs text-muted-foreground mt-1">
-                                            Health Net: this is typically the same as the Medi-Cal #. Kaiser: enter the Kaiser MRN.
+                                            Kaiser: enter the Kaiser MRN.
                                         </p>
                                     </div>
                                     <div>

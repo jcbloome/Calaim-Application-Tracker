@@ -48,15 +48,9 @@ export function PrintableProgramInfoFormSpanish({
             Planes de Atención Administrada con los que Trabajamos
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-            Connections actualmente tiene contrato con <strong>Health Net</strong> y <strong>Kaiser</strong> para el CS para Transiciones de Vida Asistida. Debe cambiar a uno de estos planes si desea trabajar con Connections.
+            Connections actualmente tiene contrato con <strong>Kaiser</strong> para el CS para Transiciones de Vida Asistida. Debe cambiar a Kaiser si desea trabajar con Connections.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black">Health Net</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                Sirviendo a miembros en los condados de Sacramento y Los Ángeles.
-              </p>
-            </div>
+          <div className="grid grid-cols-1 gap-4">
             <div className="p-4 print:p-4 border print:border-black">
               <h4 className="font-semibold text-gray-900 print:text-black">Kaiser</h4>
               <p className="text-sm print:text-xs text-gray-700 print:text-black">
@@ -66,42 +60,15 @@ export function PrintableProgramInfoFormSpanish({
           </div>
         </div>
 
-        {/* Switching to Health Net or Kaiser */}
+        {/* Switching to Kaiser */}
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Cambiar a Health Net o Kaiser
+            Cambiar a Kaiser
           </h3>
           <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
             <p>Si está en otro plan de atención administrada de Medi-Cal y desea trabajar con Connections, necesitará cambiar.</p>
             <p>En California, los miembros inscritos en MCPs de Medi-Cal pueden cambiar de proveedor en cualquier momento. El cambio es efectivo al comienzo del próximo mes. Por ejemplo, si un miembro quiere cambiar de un MCP el 15 de enero, será inscrito en el nuevo MCP el 1 de febrero.</p>
             <p>Puede cambiar su plan de salud contactando a California Health Care Options al 1-800-430-4263 o visitando su sitio web.</p>
-          </div>
-        </div>
-
-        {/* Expedited Disenrollment from Molina */}
-        <div className="p-4 print:p-6 bg-red-50 print:bg-white border print:border-black">
-          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Desinscripción Expedita de Molina
-          </h3>
-          <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-            Si fue asignado aleatoriamente a Molina y necesita cambiar a Health Net urgentemente (especialmente para residentes de SNF que necesitan servicios de transición CalAIM), aquí hay dos opciones de escalación:
-          </p>
-          <div className="space-y-4">
-            <div className="p-3 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black mb-2">1. Llamar a Health Net directamente: 1-800-675-6110</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black mb-2">
-                Contacte a Servicios para Miembros de Health Net directamente para solicitar una transferencia expedita de Molina a Health Net.
-              </p>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                <strong>Qué decir:</strong> &quot;El miembro fue asignado aleatoriamente a Molina a pesar de solicitar Health Net. Este error está impidiendo el acceso a los servicios de transición SNF-a-comunidad de CalAIM, manteniendo efectivamente al miembro institucionalizado más tiempo del necesario.&quot;
-              </p>
-            </div>
-            <div className="p-3 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black mb-2">2. Contactar a California Health Care Options: 1-800-430-4263</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                Solicite una transferencia expedita debido a necesidades médicas urgentes y acceso a servicios especializados de CalAIM.
-              </p>
-            </div>
           </div>
         </div>
 
@@ -148,7 +115,7 @@ export function PrintableProgramInfoFormSpanish({
             Plan de Servicio Individual (ISP)
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black">
-            Un Plan de Servicio Individual (ISP) es una evaluación integral realizada por el equipo clínico del Plan de Atención Administrada (MCP) para determinar las necesidades de atención del miembro y aprobarlos para el programa. La evaluación ISP es un paso crítico para obtener la autorización del MCP. El ISP se realiza virtualmente (Health Net) o en persona (Kaiser) por un MSW/RN de Connections para administrar una herramienta para determinar el nivel de atención (la cantidad que el MCP pagará por la porción de &apos;vida asistida&apos;). Para Health Net, el nivel escalonado es determinado por Connections. Para Kaiser, el nivel escalonado es determinado por Kaiser.
+            Un Plan de Servicio Individual (ISP) es una evaluación integral realizada por el equipo clínico del Plan de Atención Administrada (MCP) para determinar las necesidades de atención del miembro y aprobarlos para el programa. La evaluación ISP es un paso crítico para obtener la autorización del MCP. El ISP se realiza en persona por un MSW/RN de Connections para administrar una herramienta para determinar el nivel de atención (la cantidad que el MCP pagará por la porción de &apos;vida asistida&apos;). El nivel escalonado es determinado por Kaiser.
           </p>
         </div>
 
@@ -158,7 +125,7 @@ export function PrintableProgramInfoFormSpanish({
             Tiempo de Respuesta de CalAIM
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black">
-            El tiempo típico de procesamiento para las solicitudes de CalAIM varía según el plan de salud y la complejidad del caso. Health Net generalmente procesa las solicitudes dentro de 14-30 días hábiles, mientras que Kaiser puede tomar 30-45 días hábiles. Los casos urgentes pueden ser expeditados con documentación médica apropiada.
+            El tiempo típico de Kaiser es de 4-8 semanas. Los casos urgentes pueden ser expeditados con documentación médica apropiada.
           </p>
         </div>
 

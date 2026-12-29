@@ -63,7 +63,7 @@ export function PrintableCsSummaryFormSpanish({
       React.createElement('div', {
         key: 'mrn-hint',
         className: 'col-span-full text-xs text-gray-500 print:text-black'
-      }, 'Health Net usa el número de Medi-Cal; Kaiser usa un MRN diferente (a menudo empieza con 0000).'),
+      }, 'Kaiser usa un MRN diferente al número de Medi-Cal (a menudo empieza con 0000).'),
     ]),
     buildSection('Sección 2: Información del Referente', [
       buildField({ label: 'Nombre del Referente', value: data.referrerFirstName, width: 'half' }),
@@ -158,7 +158,7 @@ export function PrintableCsSummaryFormSpanish({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
         React.createElement('p', { key: 'important-title', className: 'font-semibold' }, 'Importante'),
-        React.createElement('p', { key: 'important-1' }, 'Para inscribirse en el programa CalAIM a través de Connections, debe ser miembro de Health Net o Kaiser. Si actualmente está en otro plan de atención administrada de Medi-Cal, deberá cambiar.'),
+        React.createElement('p', { key: 'important-1' }, 'Para inscribirse en el programa CalAIM a través de Connections, debe ser miembro de Kaiser. Si actualmente está en otro plan de atención administrada de Medi-Cal, deberá cambiar.'),
         React.createElement('p', { key: 'important-2' }, 'En California, los miembros inscritos en MCPs de Medi-Cal pueden cambiar de proveedor en cualquier momento. El cambio es efectivo al comienzo del próximo mes. Por ejemplo, si un miembro quiere cambiar de un MCP el 15 de enero, será inscrito en el nuevo MCP el 1 de febrero.'),
         React.createElement('p', { key: 'important-3' }, 'Puede cambiar su plan de salud contactando a California Health Care Options al 1-800-430-4263 o visitando su sitio web.')
       ]),
@@ -166,7 +166,7 @@ export function PrintableCsSummaryFormSpanish({
         label: 'Plan de Salud Actual',
         value: data.healthPlan,
         type: 'radio',
-        options: ['Kaiser Permanente', 'Health Net', 'Otro'],
+        options: ['Kaiser Permanente', 'Otro'],
         required: true,
         width: 'full'
       }),
@@ -241,7 +241,7 @@ export function PrintableCsSummaryFormSpanish({
         key: 'isp-info',
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
-        React.createElement('p', { key: 'isp-1' }, 'Un Plan de Servicio Individual (ISP) es una evaluación integral realizada por el equipo clínico del Plan de Atención Administrada (MCP) para determinar las necesidades de atención del miembro y aprobarlos para el programa. La evaluación ISP es un paso crítico para obtener la autorización del MCP. El ISP se realiza virtualmente (Health Net) o en persona (Kaiser) por un MSW/RN de Connections para administrar una herramienta para determinar el nivel de atención (la cantidad que el MCP pagará por la porción de “vida asistida”). Para Health Net, el nivel escalonado es determinado por Connections. Para Kaiser, el nivel escalonado es determinado por Kaiser.'),
+        React.createElement('p', { key: 'isp-1' }, 'Un Plan de Servicio Individual (ISP) es una evaluación integral realizada por el equipo clínico del Plan de Atención Administrada (MCP) para determinar las necesidades de atención del miembro y aprobarlos para el programa. La evaluación ISP es un paso crítico para obtener la autorización del MCP. El ISP se realiza en persona por un MSW/RN de Connections para administrar una herramienta para determinar el nivel de atención (la cantidad que el MCP pagará por la porción de “vida asistida”). El nivel escalonado es determinado por Kaiser.'),
         React.createElement('p', { key: 'isp-2' }, 'Nuestro MSW/RN necesita saber a quién contactar para discutir las necesidades de atención del miembro, revisar el reporte del médico (602) y otras notas clínicas. ¿Quién es la mejor persona para contactar para el ISP? Tenga en cuenta que no es el médico de atención primaria, sino que podría ser un trabajador social de SNF, etc.')
       ]),
       buildField({ label: 'Nombre del Contacto del ISP', value: data.ispFirstName, required: true, width: 'half' }),
@@ -254,7 +254,7 @@ export function PrintableCsSummaryFormSpanish({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
         React.createElement('p', { key: 'isp-assess-title', className: 'font-semibold' }, 'Ubicación de la Evaluación del ISP'),
-        React.createElement('p', { key: 'isp-assess-body' }, 'La dirección para la evaluación del ISP solo se requiere para miembros de Kaiser (requiere visita en persona). Para miembros de Health Net, ponga N/A en los campos de abajo.')
+        React.createElement('p', { key: 'isp-assess-body' }, 'La dirección para la evaluación del ISP se requiere para la visita en persona de Kaiser.')
       ]),
       buildField({
         label: 'Tipo de Ubicación de la Evaluación del ISP',

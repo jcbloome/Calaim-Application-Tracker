@@ -5,7 +5,7 @@ import { AppProviders } from './AppProviders';
 
 export const metadata: Metadata = {
   title: 'Connect CalAIM',
-  description: 'A portal for the CalAIM Community Support for Assisted Transitions for Health Net and Kaiser.',
+  description: 'A portal for the CalAIM Community Support for Assisted Transitions for Kaiser.',
 };
 
 export const viewport: Viewport = {

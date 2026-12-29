@@ -68,8 +68,7 @@ export function PrintableGlossaryForm({
           </h3>
           <ul className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black list-disc list-inside">
             <li>
-              <strong>MRN (Medical Record Number):</strong> For Health Net members, use your Medi-Cal number 
-              (starts with 9). For Kaiser members, use your specific Kaiser MRN.
+              <strong>MRN (Medical Record Number):</strong> For Kaiser members, use your specific Kaiser MRN.
             </li>
             <li>
               <strong>SNF vs. RCFE/ARF:</strong> SNF provides skilled nursing care, while RCFE/ARF provides 
@@ -110,7 +109,6 @@ export function PrintableGlossaryForm({
             Quick Reference Phone Numbers
           </h3>
           <div className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black">
-            <p><strong>Health Net Member Services:</strong> 800-675-6110</p>
             <p><strong>California Health Care Options:</strong> 800-430-4263</p>
             <p><strong>Kaiser Member Services:</strong> 1-800-464-4000</p>
           </div>

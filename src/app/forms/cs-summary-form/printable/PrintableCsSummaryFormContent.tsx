@@ -59,7 +59,7 @@ export function PrintableCsSummaryFormContent() {
                     />
                     <Field label="Confirm Medi-Cal Number" />
                     <Field label="Medical Record Number (MRN)" />
-                    <p className="text-xs text-gray-500 pt-1">Health Net uses the Medi-Cal number; Kaiser uses a different MRN (often starts with 0000).</p>
+                    <p className="text-xs text-gray-500 pt-1">Kaiser uses a different MRN from the Medi-Cal number (often starts with 0000).</p>
                     <Field label="Confirm Medical Record Number (MRN)" />
                     <Field label="Preferred Language" description="e.g., English, Spanish"/>
                     <Field label="Sex" />
@@ -173,14 +173,13 @@ export function PrintableCsSummaryFormContent() {
                     <div className="space-y-2 mt-3">
                     <div className="mt-3 p-3 border border-gray-300 text-xs text-gray-700 space-y-2">
                       <p className="font-semibold">Important</p>
-                      <p>To enroll in the CalAIM program through Connections, you must be a member of Health Net or Kaiser. If you are currently in another Medi-Cal managed care plan, you will need to switch.</p>
+                      <p>To enroll in the CalAIM program through Connections, you must be a member of Kaiser. If you are currently in another Medi-Cal managed care plan, you will need to switch.</p>
                       <p>In California, members enrolled in Medi-Cal MCPs can switch providers at any time. The change is effective at the beginning of the next month. For example, if a member wants to switch from one MCP on January 15th, they will be enrolled in the new MCP on February 1st.</p>
                       <p>You can change your health plan by contacting California Health Care Options at 1-800-430-4263 or visiting their website.</p>
                     </div>
                     <p className="text-xs font-medium text-gray-700">Health Plan (Managed Care Plan)</p>
                     <div className="flex gap-6">
                         <CheckboxField label="Kaiser Permanente" />
-                        <CheckboxField label="Health Net" />
                         <CheckboxField label="Other" />
                     </div>
                     <Field label="If other, name of existing health plan" />
@@ -193,7 +192,6 @@ export function PrintableCsSummaryFormContent() {
                     <p className="text-xs font-medium text-gray-700 mt-2">If switching, which plan?</p>
                     <div className="flex gap-6">
                         <CheckboxField label="Kaiser Permanente" />
-                        <CheckboxField label="Health Net" />
                     </div>
                     </div>
                 <div className="mt-4 space-y-4 text-xs">
@@ -238,7 +236,7 @@ export function PrintableCsSummaryFormContent() {
                 <SectionTitle>Section 11: Individual Service Plan (ISP)</SectionTitle>
                     <h3 className="text-sm font-medium text-gray-800 mt-4">Individual Service Plan (ISP) Contact</h3>
                     <p className="text-xs text-gray-600 my-2">
-                      An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s (MCP) clinical team to determine the member&apos;s care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is either done virtually (Health Net) or in-person (Kaiser) by a Connections&apos; MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the &quot;assisted living&quot; portion). For Health Net, the tiered level is determined by Connections. For Kaiser, the tiered level is determined by Kaiser.
+                      An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s (MCP) clinical team to determine the member&apos;s care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is done in person by a Connections&apos; MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the &quot;assisted living&quot; portion). The tiered level is determined by Kaiser.
                     </p>
                     <p className="text-xs text-gray-600 my-2">
                       Our MSW/RN needs to know who to contact to discuss the care needs of the member, review the Physician&apos;s report (602), and other clinical notes. Who is the best person to contact for the ISP? Please note this is not the primary care doctor but could be a SNF social worker, etc.

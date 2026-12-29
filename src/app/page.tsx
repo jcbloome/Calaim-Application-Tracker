@@ -52,7 +52,7 @@ export default function HomePage() {
           <div className="max-w-4xl mx-auto mb-8 sm:mb-12 px-4">
             <div className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-xl border border-white/20 p-6 sm:p-8">
               <p className="text-base sm:text-lg md:text-xl text-gray-700 leading-relaxed">
-                Your <span className="font-semibold text-blue-700">Connections Care Home Consultants</span> streamlined portal for applying to the CalAIM Community Support for Assisted Transitions for Health Net and Kaiser.
+                Your <span className="font-semibold text-blue-700">Connections Care Home Consultants</span> streamlined portal for applying to the CalAIM Community Support for Assisted Transitions for Kaiser.
               </p>
             </div>
           </div>

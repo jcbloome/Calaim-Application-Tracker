@@ -225,7 +225,6 @@ export default function Step5({
               ISP details help our RN/MSW complete the care-needs review used for tier level and plan authorization.
             </p>
             <ul className="mt-2 list-disc pl-5 text-sm space-y-1">
-              <li><strong>Health Net:</strong> ISP review is virtual, but we still need the correct contact and location context for the call.</li>
               <li><strong>Kaiser:</strong> ISP review is in-person with the member and/or the best care-needs contact.</li>
               <li><strong>Contact can be the member</strong> or another person (family, SNF social worker, RCFE staff, etc.).</li>
             </ul>
@@ -367,7 +366,7 @@ export default function Step5({
           <div className="space-y-4 p-4 border rounded-md mt-4">
             <h3 className="font-medium text-base">ISP Assessment Location</h3>
             <p className="text-sm text-muted-foreground">
-              Enter where the RN/MSW should connect for care-needs review. For Health Net this is the call location/context; for Kaiser this is the in-person assessment location.
+              Enter where the RN/MSW should meet for the in-person Kaiser care-needs review.
             </p>
             <FormField
               control={control}

@@ -156,9 +156,6 @@ export function PrintableFullPackage({
                 <p className="font-semibold mb-2">Quick Reference:</p>
                 <ul className="space-y-1">
                   <li>
-                    <strong>Health Net Member Services:</strong> 800-675-6110
-                  </li>
-                  <li>
                     <strong>California Health Care Options:</strong> 800-430-4263
                   </li>
                   <li>

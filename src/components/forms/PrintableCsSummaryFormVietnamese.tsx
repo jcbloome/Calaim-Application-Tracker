@@ -63,7 +63,7 @@ export function PrintableCsSummaryFormVietnamese({
       React.createElement('div', {
         key: 'mrn-hint',
         className: 'col-span-full text-xs text-gray-500 print:text-black'
-      }, 'Health Net dung so Medi-Cal; Kaiser dung MRN rieng (thuong bat dau bang 0000).'),
+      }, 'Kaiser dung MRN rieng, khac so Medi-Cal (thuong bat dau bang 0000).'),
     ]),
     buildSection('Phan 2: Thong tin nguoi gioi thieu', [
       buildField({ label: 'Ten nguoi gioi thieu', value: data.referrerFirstName, width: 'half' }),
@@ -158,7 +158,7 @@ export function PrintableCsSummaryFormVietnamese({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
         React.createElement('p', { key: 'important-title', className: 'font-semibold' }, 'Quan trong'),
-        React.createElement('p', { key: 'important-1' }, 'De dang ky chuong trinh CalAIM qua Connections, thanh vien can thuoc Health Net hoac Kaiser. Neu dang o MCP khac, thanh vien se can doi chuong trinh.'),
+        React.createElement('p', { key: 'important-1' }, 'De dang ky chuong trinh CalAIM qua Connections, thanh vien can thuoc Kaiser. Neu dang o MCP khac, thanh vien se can doi chuong trinh.'),
         React.createElement('p', { key: 'important-2' }, 'Tai California, thanh vien Medi-Cal co the doi MCP bat cu luc nao. Thay doi co hieu luc vao dau thang tiep theo.'),
         React.createElement('p', { key: 'important-3' }, 'Ban co the doi chuong trinh bang cach lien he California Health Care Options theo so 1-800-430-4263 hoac truy cap website cua ho.')
       ]),
@@ -166,7 +166,7 @@ export function PrintableCsSummaryFormVietnamese({
         label: 'Chuong trinh bao hiem hien tai',
         value: data.healthPlan,
         type: 'radio',
-        options: ['Kaiser Permanente', 'Health Net', 'Khac'],
+        options: ['Kaiser Permanente', 'Khac'],
         required: true,
         width: 'full'
       }),
@@ -241,7 +241,7 @@ export function PrintableCsSummaryFormVietnamese({
         key: 'isp-info',
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
-        React.createElement('p', { key: 'isp-1' }, 'Ke hoach Dich vu Ca nhan (ISP) la danh gia toan dien do doi ngu lam sang cua MCP thuc hien de xac dinh nhu cau cham soc va phe duyet chuong trinh. ISP la buoc quan trong de duoc MCP phe duyet. ISP duoc thuc hien truc tuyen (Health Net) hoac truc tiep (Kaiser) boi MSW/RN cua Connections de xac dinh muc do cham soc (muc MCP chi tra cho phan "song ho tro").'),
+        React.createElement('p', { key: 'isp-1' }, 'Ke hoach Dich vu Ca nhan (ISP) la danh gia toan dien do doi ngu lam sang cua MCP thuc hien de xac dinh nhu cau cham soc va phe duyet chuong trinh. ISP la buoc quan trong de duoc MCP phe duyet. ISP duoc thuc hien truc tiep boi MSW/RN cua Connections de xac dinh muc do cham soc (muc MCP chi tra cho phan "song ho tro"). Muc cham soc do Kaiser xac dinh.'),
         React.createElement('p', { key: 'isp-2' }, 'MSW/RN cua chung toi can biet nguoi nao phu hop de trao doi ve nhu cau cham soc cua thanh vien, xem bao cao bac si (602) va ghi chu lam sang khac. Ai la nguoi lien he phu hop nhat cho ISP? Thuong khong phai PCP, co the la nhan vien xa hoi SNF, v.v.')
       ]),
       buildField({ label: 'Ten nguoi lien he ISP', value: data.ispFirstName, required: true, width: 'half' }),
@@ -254,7 +254,7 @@ export function PrintableCsSummaryFormVietnamese({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
         React.createElement('p', { key: 'isp-assess-title', className: 'font-semibold' }, 'Dia diem danh gia ISP'),
-        React.createElement('p', { key: 'isp-assess-body' }, 'Dia chi danh gia ISP chi bat buoc voi thanh vien Kaiser (can tham dinh truc tiep). Voi thanh vien Health Net, vui long dien N/A vao cac o ben duoi.')
+        React.createElement('p', { key: 'isp-assess-body' }, 'Dia chi danh gia ISP bat buoc cho buoi tham dinh truc tiep cua Kaiser.')
       ]),
       buildField({
         label: 'Loai dia diem danh gia ISP',

@@ -36,7 +36,7 @@ export function PrintableDeclarationOfEligibilityContent() {
                         </div>
                         <Field 
                             label="Medical Record Number (MRN)" 
-                            description="For Health Net use the Medi-Cal number (starts with 9). For Kaiser use their specific MRN."
+                            description="For Kaiser use their specific MRN."
                         />
 
                         <div className="mt-4">

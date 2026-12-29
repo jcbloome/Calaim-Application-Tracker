@@ -37,7 +37,7 @@ export default function Step3() {
         </CardHeader>
         <CardContent>
            <p className="text-sm text-muted-foreground pb-4">
-            Connections is contracted with the managed care plans (MCPs), Health Net and Kaiser, and member must be enrolled with either health plan or plan to switch to those plans to continue this application.
+            Connections is contracted with Kaiser, and the member must be enrolled with Kaiser or plan to switch to Kaiser to continue this application.
           </p>
           <FormField
             control={control}
@@ -48,7 +48,6 @@ export default function Step3() {
                 <FormControl>
                   <RadioGroup onValueChange={field.onChange} value={field.value} className="flex flex-col md:flex-row space-y-2 md:space-y-0 md:space-x-4">
                     <FormItem className="flex items-center space-x-3 space-y-0"><FormControl><RadioGroupItem value="Kaiser" /></FormControl><FormLabel className="font-normal">Kaiser Permanente</FormLabel></FormItem>
-                    <FormItem className="flex items-center space-x-3 space-y-0"><FormControl><RadioGroupItem value="Health Net" /></FormControl><FormLabel className="font-normal">Health Net</FormLabel></FormItem>
                     <FormItem className="flex items-center space-x-3 space-y-0"><FormControl><RadioGroupItem value="Other" /></FormControl><FormLabel className="font-normal">Other</FormLabel></FormItem>
                   </RadioGroup>
                 </FormControl>
@@ -90,7 +89,7 @@ export default function Step3() {
                 <AlertTriangle className="h-4 w-4" />
                 <AlertTitle>Important!</AlertTitle>
                 <AlertDescription className="prose prose-sm max-w-none">
-                    <p className="mb-4">To enroll in the CalAIM program through Connections, you must be a member of Health Net or Kaiser. If you are currently in another Medi-Cal managed care plan, you will need to switch.</p>
+                    <p className="mb-4">To enroll in the CalAIM program through Connections, you must be a member of Kaiser. If you are currently in another Medi-Cal managed care plan, you will need to switch.</p>
                     <p className="mb-4">In California, members enrolled in Medi-Cal MCPs can switch providers at any time. The change is effective at the beginning of the next month. For example, if a member wants to switch from one MCP on January 15th, he will be enrolled in the new MCP on February 1st.</p>
                     <p>You can change your health plan by contacting California Health Care Options at 1-800-430-4263 or visiting their website.</p>
                 </AlertDescription>

@@ -65,8 +65,7 @@ export function PrintableGlossaryFormVietnamese({
           </h3>
           <ul className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black list-disc list-inside">
             <li>
-              <strong>MRN (Ma ho so y te):</strong> Doi voi thanh vien Health Net, dung so Medi-Cal
-              (bat dau bang so 9). Doi voi thanh vien Kaiser, dung MRN cua Kaiser.
+              <strong>MRN (Ma ho so y te):</strong> Doi voi thanh vien Kaiser, dung MRN cua Kaiser.
             </li>
             <li>
               <strong>SNF va RCFE/ARF:</strong> SNF cung cap cham soc dieu duong chuyen sau, trong khi RCFE/ARF
@@ -106,7 +105,6 @@ export function PrintableGlossaryFormVietnamese({
             So dien thoai tham khao nhanh
           </h3>
           <div className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black">
-            <p><strong>Dich vu thanh vien Health Net:</strong> 800-675-6110</p>
             <p><strong>California Health Care Options:</strong> 800-430-4263</p>
             <p><strong>Dich vu thanh vien Kaiser:</strong> 1-800-464-4000</p>
           </div>

@@ -153,9 +153,6 @@ export function PrintableFullPackageVietnamese({
                 <p className="font-semibold mb-2">So tham khao nhanh:</p>
                 <ul className="space-y-1">
                   <li>
-                    <strong>Dich vu thanh vien Health Net:</strong> 800-675-6110
-                  </li>
-                  <li>
                     <strong>California Health Care Options:</strong> 800-430-4263
                   </li>
                   <li>

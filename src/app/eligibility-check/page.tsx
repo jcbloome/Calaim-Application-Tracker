@@ -276,14 +276,14 @@ export default function EligibilityCheckPage() {
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-4">
             <span className="block">CalAIM Eligibility Check</span>
-            <span className="block">for Health Net and Kaiser Members</span>
+            <span className="block">for Kaiser Members</span>
           </h1>
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">
             We&apos;re happy to help verify if a member is eligible for CalAIM Community Supports services.
             Simply provide the member&apos;s information below and we&apos;ll check their eligibility status.
           </p>
           <p className="text-sm text-gray-600 max-w-3xl mx-auto mt-3">
-            Please note: while Connections is active for CalAIM with Health Net and Kaiser in various counties,
+            Please note: while Connections is active for CalAIM with Kaiser in various counties,
             other managed care plans and community support providers may cover the same counties and additional
             counties as well.
           </p>
@@ -356,17 +356,6 @@ export default function EligibilityCheckPage() {
                   </p>
                   <p className="ml-6 text-xs text-green-800">
                     Coverage is limited to Kaiser contracted counties listed above
-                  </p>
-                </div>
-                
-                <div className="p-3 bg-green-100 rounded border border-green-300">
-                  <div className="font-medium flex items-center gap-2 text-green-900 mb-1">
-                    <Building className="h-4 w-4" />
-                    Health Net
-                  </div>
-                  <p className="ml-6 mb-2">Connections is active only in Los Angeles and Sacramento counties</p>
-                  <p className="ml-6 text-xs text-green-800">
-                    Limited geographic coverage - verify county before applying
                   </p>
                 </div>
                 
@@ -534,7 +523,6 @@ export default function EligibilityCheckPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="Kaiser">Kaiser Permanente</SelectItem>
-                        <SelectItem value="Health Net">Health Net</SelectItem>
                       </SelectContent>
                     </Select>
                     {errors.healthPlan && (
@@ -574,14 +562,6 @@ export default function EligibilityCheckPage() {
                     {errors.county && (
                       <p className="text-red-500 text-sm mt-1">{errors.county.message}</p>
                     )}
-                    {selectedHealthPlan === 'Health Net' && selectedCounty && !isCountySupported(selectedCounty, selectedHealthPlan) && (
-                      <Alert className="mt-2 border-orange-200 bg-orange-50">
-                        <AlertTriangle className="h-4 w-4" />
-                        <AlertDescription className="text-orange-800">
-                          Health Net services are only available in Los Angeles and Sacramento counties.
-                        </AlertDescription>
-                      </Alert>
-                    )}
                     {selectedHealthPlan === 'Kaiser' && selectedCounty && !isCountySupported(selectedCounty, selectedHealthPlan) && (
                       <Alert className="mt-2 border-orange-200 bg-orange-50">
                         <AlertTriangle className="h-4 w-4" />
@@ -603,8 +583,6 @@ export default function EligibilityCheckPage() {
                       placeholder={
                         selectedHealthPlan === 'Kaiser' 
                           ? 'Enter MRN (usually starts with 0000...)'
-                          : selectedHealthPlan === 'Health Net'
-                          ? 'Enter MRN (same as Medi-Cal number)'
                           : 'Enter Medical Record Number (MRN)'
                       }
                       className={errors.memberMrn ? 'border-red-500' : ''}
@@ -618,14 +596,6 @@ export default function EligibilityCheckPage() {
                       <div className="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-md">
                         <p className="text-sm text-blue-800">
                           <strong>Kaiser MRN:</strong> For Kaiser members, the MRN is a different number than the Medi-Cal number and usually begins with a few zeros (0000...).
-                        </p>
-                      </div>
-                    )}
-                    
-                    {selectedHealthPlan === 'Health Net' && (
-                      <div className="mt-2 p-3 bg-green-50 border border-green-200 rounded-md">
-                        <p className="text-sm text-green-800">
-                          <strong>Health Net MRN:</strong> For Health Net members, the MRN is the same as the Medi-Cal number.
                         </p>
                       </div>
                     )}

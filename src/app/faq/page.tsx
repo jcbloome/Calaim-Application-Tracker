@@ -26,7 +26,7 @@ const faqs = [
   },
   {
     question: "Individual Service Plan (ISP)",
-    answer: "An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan's (MCP) clinical team to determine the member's care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP's authorization. The ISP is either done virtually (Health Net) or in-person (Kaiser) by a Connections' MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the 'assisted living' portion)."
+    answer: "An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan's (MCP) clinical team to determine the member's care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP's authorization. The ISP is done in person by a Connections' MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the 'assisted living' portion)."
   },
   {
     question: "What is the difference between SNF Diversion and SNF Transition?",
@@ -41,8 +41,8 @@ const faqs = [
     answer: "Members are responsible for paying for their 'room and board' at the assisted living facility. The Managed Care Plan (MCP) pays for the 'assisted living' care services. For those on SSI/SSP, the payment is typically adjusted to cover this cost while leaving a personal needs allowance. Members who cannot pay any room and board portion are generally not eligible."
   },
   {
-    question: "What if I am not a member of Health Net or Kaiser Permanente?",
-    answer: "To use Connections for this service, you must be a member of Health Net or Kaiser. You can switch your health plan by contacting California Health Care Options at 1-800-430-4263. Changes made by the end of the month are typically effective on the first of the following month."
+    question: "What if I am not a member of Kaiser Permanente?",
+    answer: "To use Connections for this service, you must be a member of Kaiser. You can switch your health plan by contacting California Health Care Options at 1-800-430-4263. Changes made by the end of the month are typically effective on the first of the following month."
   }
 ];
 

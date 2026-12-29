@@ -21,7 +21,7 @@ export function PrintableProgramInfo() {
         <article className="prose prose-lg max-w-none">
              <div className="text-center mb-10">
                 <h1 className="text-3xl font-bold text-gray-800 tracking-tight">Program Information & Acknowledgment</h1>
-                <p className="mt-2 text-md text-gray-500">The Connect CalAIM application portal for the California Advancing and Innovating Medi-Cal (CalAIM) Community Support for Assisted Transitions (SNF Diversion/Transition) for Health Net and Kaiser.</p>
+                <p className="mt-2 text-md text-gray-500">The Connect CalAIM application portal for the California Advancing and Innovating Medi-Cal (CalAIM) Community Support for Assisted Transitions (SNF Diversion/Transition) for Kaiser.</p>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 mb-10 p-6 bg-gray-50 rounded-lg not-prose border-2 border-primary">
@@ -48,35 +48,15 @@ export function PrintableProgramInfo() {
             <p>Medicare is a federal health insurance program mainly for people 65 or older. Medi-Cal is California&apos;s Medicaid program for low-income individuals. The CalAIM program is a Medi-Cal benefit.</p>
 
             <SectionTitle>Managed Care Plans We Work With</SectionTitle>
-            <p>Connections is currently contracted with <strong>Health Net</strong> and <strong>Kaiser</strong> for the CS for Assisted Living Transitions.</p>
+            <p>Connections is currently contracted with <strong>Kaiser</strong> for the CS for Assisted Living Transitions.</p>
             <ul className="list-disc pl-5 space-y-2">
-                <li><strong>Health Net:</strong> Serving members in <strong>Sacramento</strong> and <strong>Los Angeles</strong> counties.</li>
                 <li><strong>Kaiser:</strong> Serving members in various counties in California, including <strong>Los Angeles</strong>, <strong>Sacramento</strong>, <strong>Riverside</strong>, <strong>San Bernardino</strong>, <strong>Ventura</strong>, <strong>San Diego</strong>, and <strong>Orange</strong>, as well as other counties statewide.</li>
             </ul>
 
-            <SectionTitle>Switching to Health Net or Kaiser</SectionTitle>
+            <SectionTitle>Switching to Kaiser</SectionTitle>
             <p>If you are in another Medi-Cal managed care plan and you would like to work with Connections, you will need to switch.</p>
             <p>You can change your health plan by contacting <a href="https://www.healthcareoptions.dhcs.ca.gov/en/enroll" target="_blank" rel="noopener noreferrer">California Health Care Options</a> at 1-800-430-4263 or visiting their website.</p>
             <p>Generally, changes made by the end of the month are effective on the first day of the following month.</p>
-
-            <SectionTitle>Applying for Health Net (and being assigned to Molina)</SectionTitle>
-            <p>When applying for Medi-Cal with Health Net sometimes people are automatically assigned to Molina instead, you will need to call Health Net (800-675-6110) and request to be switched to Health Net.</p>
-
-            <SectionTitle>Expedited Disenrollment from Molina</SectionTitle>
-            <p>If you were randomly assigned to Molina and need to switch to Health Net urgently (especially for SNF residents needing CalAIM transition services), here are two escalation options:</p>
-            <ul className="list-disc pl-5 space-y-4">
-                <li>
-                    <strong>1. Call Health Net directly: 1-800-675-6110</strong><br />
-                    Contact Health Net Member Services directly to request an expedited transfer from Molina to Health Net.
-                </li>
-                <li>
-                    <strong>2. Contact the Medi-Cal Managed Care <a href="mailto:MMCDOmbudsmanOffice@dhcs.ca.gov">Ombudsman</a></strong><br />
-                    If HCO says they cannot speed up the process, the Medi-Cal Managed Care Ombudsman is the &quot;escalation&quot; office. They have the authority to investigate enrollment errors and can sometimes manually override an assignment if it is preventing a member from receiving necessary care or a safe discharge.<br />
-                    <strong>Phone:</strong> 1-888-452-8609<br />
-                    <strong>Email:</strong> Available via link above<br />
-                    <strong>What to say:</strong> &quot;The member was randomly assigned to Molina despite requesting Health Net. This error is preventing access to CalAIM SNF-to-community transition services, effectively keeping the member institutionalized longer than necessary.&quot;
-                </li>
-            </ul>
 
             <SectionTitle>Non-Medical Out-of-Home Care (NMOHC) Payment</SectionTitle>
             <p>NMOHC is a payment supplement that boosts a person&apos;s monthly SSI check because they live in a licensed assisted living home rather than an apartment or house.</p>
@@ -189,17 +169,9 @@ export function PrintableProgramInfo() {
             <p>Visit <a href="https://www.benefitscal.com" target="_blank" rel="noopener noreferrer">www.benefitscal.com</a> for current SOC verification and more information.</p>
 
             <SectionTitle>Individual Service Plan (ISP)</SectionTitle>
-            <p>An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s (MCP) clinical team to determine the member&apos;s care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is either done virtually (Health Net) or in-person (Kaiser) by a Connections&apos; MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the &apos;assisted living&apos; portion). For Health Net, the tiered level is determined by Connections. For Kaiser, the tiered level is determined by Kaiser.</p>
+            <p>An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s (MCP) clinical team to determine the member&apos;s care needs and to approve them for the program. The ISP assessment is a critical step for getting the MCP&apos;s authorization. The ISP is done in person by a Connections&apos; MSW/RN to administer a tool to determine level of care (the amount the MCP will pay for the &apos;assisted living&apos; portion). The tiered level is determined by Kaiser.</p>
 
             <SectionTitle>CalAIM Turnaround Time</SectionTitle>
-            <SubTitle>For Health Net: 5-7 business days</SubTitle>
-            <ol className="list-decimal pl-5 space-y-1">
-                <li>We compile all the required documents, have a RN do a virtual ISP visit with appropriate party.</li>
-                <li>We determine the tiered rate.</li>
-                <li>We recommend RCFEs to the family (in many cases, the family already knows the RCFE they would like for their relative).</li>
-                <li>We submit the authorization request and receive the determination (approval or denial) within 5-7 business days.</li>
-            </ol>
-
             <SubTitle>For Kaiser: 4-8 weeks</SubTitle>
             <ol className="list-decimal pl-5 space-y-1">
                 <li>Compile required documents &amp; Request Authorization.</li>

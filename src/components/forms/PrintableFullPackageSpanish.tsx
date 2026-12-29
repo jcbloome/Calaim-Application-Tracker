@@ -156,9 +156,6 @@ export function PrintableFullPackageSpanish({
                 <p className="font-semibold mb-2">Referencia Rápida:</p>
                 <ul className="space-y-1">
                   <li>
-                    <strong>Servicios para Miembros de Health Net:</strong> 800-675-6110
-                  </li>
-                  <li>
                     <strong>Opciones de Atención Médica de California:</strong> 800-430-4263
                   </li>
                   <li>

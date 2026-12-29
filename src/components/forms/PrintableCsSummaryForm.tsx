@@ -118,7 +118,7 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
           />
         </PrintableFormRow>
         <div className="col-span-full text-xs text-gray-500 print:text-black">
-          Health Net uses the Medi-Cal number; Kaiser uses a different MRN (often starts with 0000).
+          Kaiser uses a different MRN from the Medi-Cal number (often starts with 0000).
         </div>
       </PrintableFormSection>
 
@@ -393,7 +393,7 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
         <div className="col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2">
           <p className="font-semibold">Important</p>
           <p>
-            To enroll in the CalAIM program through Connections, you must be a member of Health Net or Kaiser.
+            To enroll in the CalAIM program through Connections, you must be a member of Kaiser.
             If you are currently in another Medi-Cal managed care plan, you will need to switch.
           </p>
           <p>
@@ -410,7 +410,7 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
           label="Current Health Plan"
           value={data.healthPlan}
           type="radio"
-          options={['Kaiser Permanente', 'Health Net', 'Other']}
+          options={['Kaiser Permanente', 'Other']}
           required
           width="full"
         />
@@ -469,10 +469,9 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
           <p>
             An Individual Service Plan (ISP) is a comprehensive assessment conducted by the Managed Care Plan&apos;s
             (MCP) clinical team to determine the member’s care needs and to approve them for the program. The ISP
-            assessment is a critical step for getting the MCP&apos;s authorization. The ISP is either done virtually
-            (Health Net) or in-person (Kaiser) by a Connections&apos; MSW/RN to administer a tool to determine level of care
-            (the amount the MCP will pay for the &quot;assisted living&quot; portion). For Health Net, the tiered level is
-            determined by Connections. For Kaiser, the tiered level is determined by Kaiser.
+            assessment is a critical step for getting the MCP&apos;s authorization. The ISP is done in person
+            by a Connections&apos; MSW/RN to administer a tool to determine level of care
+            (the amount the MCP will pay for the &quot;assisted living&quot; portion). The tiered level is determined by Kaiser.
           </p>
           <p>
             Our MSW/RN needs to know who to contact to discuss the care needs of the member, review the Physician&apos;s

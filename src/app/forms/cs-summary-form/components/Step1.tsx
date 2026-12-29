@@ -759,7 +759,7 @@ export default function Step1({
                     />
                   </FormControl>
                   <FormDescription>
-                    Health Net uses the Medi-Cal number; Kaiser uses a different MRN (often starts with 0000). No
+                    Kaiser uses a different MRN from the Medi-Cal number (often starts with 0000). No
                     hyphens needed.
                   </FormDescription>
                   <FormMessage />

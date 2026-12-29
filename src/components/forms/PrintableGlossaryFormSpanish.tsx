@@ -68,8 +68,7 @@ export function PrintableGlossaryFormSpanish({
           </h3>
           <ul className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black list-disc list-inside">
             <li>
-              <strong>MRN (Número de Registro Médico):</strong> Para miembros de Health Net, use su número de Medi-Cal 
-              (comienza con 9). Para miembros de Kaiser, use su MRN específico de Kaiser.
+              <strong>MRN (Número de Registro Médico):</strong> Para miembros de Kaiser, use su MRN específico de Kaiser.
             </li>
             <li>
               <strong>SNF vs. RCFE/ARF:</strong> SNF proporciona atención de enfermería especializada, mientras que RCFE/ARF proporciona 
@@ -109,7 +108,6 @@ export function PrintableGlossaryFormSpanish({
             Números de Teléfono de Referencia Rápida
           </h3>
           <div className="space-y-2 text-sm print:text-xs text-gray-700 print:text-black">
-            <p><strong>Servicios para Miembros de Health Net:</strong> 800-675-6110</p>
             <p><strong>Opciones de Atención Médica de California:</strong> 800-430-4263</p>
             <p><strong>Servicios para Miembros de Kaiser:</strong> 1-800-464-4000</p>
           </div>

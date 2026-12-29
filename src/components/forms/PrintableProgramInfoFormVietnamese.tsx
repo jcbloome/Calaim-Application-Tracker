@@ -49,16 +49,10 @@ export function PrintableProgramInfoFormVietnamese({
             Cac chuong trinh quan ly cham soc chung toi hop tac
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-            Connections hien co hop dong voi <strong>Health Net</strong> va <strong>Kaiser</strong> cho dich vu
-            CS chuyen tiep sang song ho tro. Neu muon lam viec voi Connections, ban can tham gia mot trong hai chuong trinh nay.
+            Connections hien co hop dong voi <strong>Kaiser</strong> cho dich vu
+            CS chuyen tiep sang song ho tro. Neu muon lam viec voi Connections, ban can tham gia Kaiser.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black">Health Net</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                Phuc vu thanh vien tai quận Sacramento va Los Angeles.
-              </p>
-            </div>
+          <div className="grid grid-cols-1 gap-4">
             <div className="p-4 print:p-4 border print:border-black">
               <h4 className="font-semibold text-gray-900 print:text-black">Kaiser</h4>
               <p className="text-sm print:text-xs text-gray-700 print:text-black">
@@ -72,40 +66,12 @@ export function PrintableProgramInfoFormVietnamese({
 
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Chuyen sang Health Net hoac Kaiser
+            Chuyen sang Kaiser
           </h3>
           <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
             <p>Neu ban dang o chuong trinh Medi-Cal quan ly khac va muon lam viec voi Connections, ban can doi chuong trinh.</p>
             <p>Tai California, thanh vien Medi-Cal co the thay doi MCP bat cu luc nao. Thay doi co hieu luc vao dau thang tiep theo.</p>
             <p>Ban co the doi chuong trinh bang cach lien he California Health Care Options theo so 1-800-430-4263.</p>
-          </div>
-        </div>
-
-        <div className="p-4 print:p-6 bg-red-50 print:bg-white border print:border-black">
-          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Huy ghi danh khan cap khoi Molina
-          </h3>
-          <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-            Neu thanh vien bi xep ngau nhien vao Molina va can chuyen gap sang Health Net (dac biet voi truong hop SNF can dich vu CalAIM),
-            ban co the thuc hien hai huong xu ly sau:
-          </p>
-          <div className="space-y-4">
-            <div className="p-3 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black mb-2">1. Goi truc tiep Health Net: 1-800-675-6110</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black mb-2">
-                Lien he bo phan dich vu thanh vien Health Net de yeu cau chuyen nhanh tu Molina sang Health Net.
-              </p>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                <strong>Goi y noi dung:</strong> &quot;Thanh vien bi gan ngau nhien vao Molina du da yeu cau Health Net.
-                Sai sot nay dang ngan can tiep can dich vu chuyen tiep SNF-sang-cong-dong cua CalAIM.&quot;
-              </p>
-            </div>
-            <div className="p-3 print:p-4 border print:border-black">
-              <h4 className="font-semibold text-gray-900 print:text-black mb-2">2. Lien he California Health Care Options: 1-800-430-4263</h4>
-              <p className="text-sm print:text-xs text-gray-700 print:text-black">
-                Yeu cau chuyen nhanh do nhu cau y te cap bach va nhu cau tiep can dich vu CalAIM chuyen biet.
-              </p>
-            </div>
           </div>
         </div>
 
@@ -151,8 +117,7 @@ export function PrintableProgramInfoFormVietnamese({
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black">
             ISP la danh gia toan dien do doi ngu lam sang cua MCP thuc hien de xac dinh nhu cau cham soc va phe duyet tham gia chuong trinh.
-            Danh gia ISP la buoc quan trong de duoc MCP chap thuan. ISP co the duoc thuc hien truc tuyen (Health Net) hoac truc tiep (Kaiser)
-            boi MSW/RN cua Connections de xac dinh muc do cham soc thanh vien.
+            Danh gia ISP la buoc quan trong de duoc MCP chap thuan. ISP duoc thuc hien truc tiep boi MSW/RN cua Connections de xac dinh muc do cham soc thanh vien. Muc cham soc do Kaiser xac dinh.
           </p>
         </div>
 
@@ -161,8 +126,7 @@ export function PrintableProgramInfoFormVietnamese({
             Thoi gian xu ly CalAIM
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black">
-            Thoi gian xu ly ho so CalAIM phu thuoc vao chuong trinh bao hiem va do phuc tap cua ca. Health Net thuong mat 14-30 ngay lam viec,
-            trong khi Kaiser co the mat 30-45 ngay lam viec. Truong hop khan co the duoc uu tien neu co du ho so y te.
+            Thoi gian xu ly Kaiser thuong la 4-8 tuan. Truong hop khan co the duoc uu tien neu co du ho so y te.
           </p>
         </div>
 

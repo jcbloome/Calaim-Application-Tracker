@@ -84,7 +84,6 @@ export function PrintableWaiversForm({
           <div>
             <h4 className="font-semibold text-blue-900 print:text-black text-sm mb-2">MRN Guidelines:</h4>
             <div className="text-xs text-blue-800 print:text-black space-y-1">
-              <div><strong>Health Net:</strong> Use your Medi-Cal number (format: 9XXXXXXXA)</div>
               <div><strong>Kaiser:</strong> Use your specific Kaiser MRN (often starts with zeros)</div>
             </div>
           </div>

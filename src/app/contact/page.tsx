@@ -152,7 +152,7 @@ export default function ContactPage() {
                   </li>
                   <li className="flex items-start gap-2">
                     <div className="w-2 h-2 bg-green-500 rounded-full mt-2 flex-shrink-0"></div>
-                    <span>Assisted Transitions for Kaiser and Health Net</span>
+                    <span>Assisted Transitions for Kaiser</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <div className="w-2 h-2 bg-green-500 rounded-full mt-2 flex-shrink-0"></div>

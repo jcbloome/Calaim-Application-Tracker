@@ -46,7 +46,6 @@ export function PrintableWaiversFormVietnamese({
           <div>
             <h4 className="font-semibold text-blue-900 print:text-black text-sm mb-2">Huong dan MRN:</h4>
             <div className="text-xs text-blue-800 print:text-black space-y-1">
-              <div><strong>Health Net:</strong> Dung so Medi-Cal (dinh dang: 9XXXXXXXA)</div>
               <div><strong>Kaiser:</strong> Dung MRN rieng cua Kaiser (thuong bat dau bang so 0)</div>
             </div>
           </div>
