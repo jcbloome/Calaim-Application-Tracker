@@ -12,6 +12,8 @@ interface ApplicationStatusEmailProps {
   surveyUrl?: string;
   supportEmail?: string;
   supportSubject?: string;
+  hideMessageFromLabel?: boolean;
+  screenshotLinks?: Array<{ fileName: string; url: string }>;
 }
 
 const container = {
@@ -111,6 +113,8 @@ const ApplicationStatusEmail: React.FC<Readonly<ApplicationStatusEmailProps>> = 
   surveyUrl,
   supportEmail,
   supportSubject,
+  hideMessageFromLabel,
+  screenshotLinks,
 }) => (
   <div style={container}>
     <div style={card}>
@@ -122,10 +126,22 @@ const ApplicationStatusEmail: React.FC<Readonly<ApplicationStatusEmailProps>> = 
       
       {message && (
           <div style={highlightBox}>
-            <p style={{ ...paragraph, fontWeight: 'bold', marginBottom: '8px' }}>A message from {staffName}:</p>
+            {hideMessageFromLabel ? null : (
+              <p style={{ ...paragraph, fontWeight: 'bold', marginBottom: '8px' }}>A message from {staffName}:</p>
+            )}
             <p style={highlightText}>
               {message}
             </p>
+            {screenshotLinks && screenshotLinks.length > 0 ? (
+              <div style={{ marginTop: '12px' }}>
+                <p style={{ ...paragraph, fontWeight: 'bold', marginBottom: '8px' }}>Eligibility screenshots:</p>
+                {screenshotLinks.map((item) => (
+                  <div key={`${item.fileName}-${item.url}`} style={{ marginBottom: '6px' }}>
+                    <a href={item.url}>{item.fileName || 'Eligibility screenshot'}</a>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div style={signatureBlock}>
               {staffTitle ? <div>{staffTitle}</div> : null}
               <div>

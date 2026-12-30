@@ -36,6 +36,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAdmin } from '@/hooks/use-admin';
 import { ApplicationTrackerInline } from '@/components/admin/ApplicationTrackerInline';
 import { countPendingDocumentReviews, isCsSummaryFormName, isPendingDocumentReview } from '@/lib/review-queue';
+import { isKaiserManagerActionRequired, isNotCalaimEligibleApplication } from '@/lib/kaiser-manager-action';
 import {
   buildCsSummaryMemberFileName,
   buildCsSummaryPdfSectionsFromApplication,
@@ -291,59 +292,6 @@ const getAssignedStaffLabel = (app: WithId<Application & FormValues>) => {
       .map((value) => String(value ?? '').trim())
       .find((value) => value.length > 0) || '';
   return label || 'Staff unassigned';
-};
-
-const isKaiserManagerActionRequired = (
-  app: WithId<Application & FormValues>,
-  unacknowledgedDocsCount: number
-) => {
-  const isKaiserPlan = String(app.healthPlan || '').trim().toLowerCase().includes('kaiser');
-  if (!isKaiserPlan) return false;
-  if (unacknowledgedDocsCount <= 0) return false;
-  const forms = Array.isArray((app as any)?.forms) ? ((app as any).forms as any[]) : [];
-  const isRequiresRevision = String((app as any)?.status || '').trim().toLowerCase() === 'requires revision';
-  const hasRevisionPhase = forms.some((form: any) => {
-    const formStatus = String(form?.status || '').trim().toLowerCase();
-    if (formStatus === 'requires revision') return true;
-    return Boolean(String(form?.revisionRequestedAt || '').trim() || String(form?.revisionRequestedReason || '').trim());
-  });
-  if (isRequiresRevision || hasRevisionPhase) return false;
-  const kaiserStatus = normalizeKaiserStatus((app as any)?.kaiserStatus || (app as any)?.Kaiser_Status);
-  if (kaiserStatus === 'r&b sent pending ils contract') return false;
-  const kaiserAuthorizationMode = String((app as any)?.kaiserAuthorizationMode || '')
-    .trim()
-    .toLowerCase();
-  const authAlreadyReceived =
-    kaiserAuthorizationMode === 'authorization_received'
-      ? true
-      : kaiserAuthorizationMode === 'authorization_needed'
-        ? false
-        : Boolean((app as any)?.kaiserAuthReceivedViaIls) ||
-          String((app as any)?.intakeType || '').trim().toLowerCase() === 'kaiser_auth_received_via_ils' ||
-          String((app as any)?.status || '').trim().toLowerCase() ===
-            'authorization received (doc collection)';
-  // Auth-already-received intakes do not need the Kaiser referral form workflow.
-  if (authAlreadyReceived) return false;
-  const referral = (app as any)?.kaiserReferralSubmission || {};
-  const step5 = (app as any)?.kaiserReferralStep5 || {};
-  const referralSent = Boolean(
-    referral?.submitted ||
-      referral?.submittedAt ||
-      referral?.submittedAtIso ||
-      referral?.providerMessageId ||
-      step5?.acknowledged ||
-      step5?.acknowledgedAt ||
-      step5?.acknowledgedAtIso
-  );
-  if (referralSent) return false;
-  const hasRevisionEmailSent = forms.some((form: any) => {
-    const sentAt = String(form?.revisionEmailSentAt || '').trim();
-    if (sentAt) return true;
-    const history = Array.isArray(form?.revisionHistory) ? form.revisionHistory : [];
-    return history.some((entry: any) => Boolean(entry?.emailed));
-  });
-  if (isRequiresRevision && hasRevisionEmailSent) return false;
-  return true;
 };
 
 const getLatestStatusLabel = (app: WithId<Application & FormValues>) => {
@@ -1334,6 +1282,11 @@ export const AdminApplicationsTable = ({
                           Skeleton - required fields pending
                         </Badge>
                       )}
+                      {isNotCalaimEligibleApplication(app) ? (
+                        <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 whitespace-nowrap">
+                          Not eligible
+                        </Badge>
+                      ) : null}
                       {kaiserManagerActionRequired ? (
                         <Badge variant="outline" className="bg-red-100 text-red-800 border-red-200 whitespace-nowrap">
                           <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-red-600" />
@@ -1667,6 +1620,11 @@ export const AdminApplicationsTable = ({
                           Skeleton - required fields pending
                         </Badge>
                       )}
+                      {isNotCalaimEligibleApplication(app) ? (
+                        <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 text-xs whitespace-nowrap">
+                          Not eligible
+                        </Badge>
+                      ) : null}
                       {kaiserManagerActionRequired ? (
                         <Badge variant="outline" className="bg-red-100 text-red-800 border-red-200 text-xs whitespace-nowrap">
                           <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-red-600" />

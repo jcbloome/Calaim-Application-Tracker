@@ -161,6 +161,7 @@ import {
   isNotInterestedKaiserStatus,
 } from '@/lib/kaiser-not-interested';
 import { countPendingDocumentReviews } from '@/lib/review-queue';
+import { isKaiserManagerActionRequired, isNotCalaimEligibleApplication } from '@/lib/kaiser-manager-action';
 import { buildMemberActionLogEntry, MEMBER_ACTION_KEYS, type MemberActionLogEntry } from '@/lib/member-action-log';
 import {
   buildFirstContactAckResetFields,
@@ -206,11 +207,13 @@ import { StaffAssignmentDropdown } from './components/StaffAssignmentDropdown';
 import {
   healthNetSteps,
   resolveHealthNetStatus,
-  notEligibleReasonOptions,
+  normalizeNotEligibleReason,
+  composeEligibilityNoteMessage,
+  buildEligibilityIneligibilityExplanation,
+  resolveEligibilityNoteText,
   STRICT_UPLOAD_REQUIRED_FOR_COMPLETION,
   ALLOW_COMPLETE_WITHOUT_UPLOAD,
   PROCESS_TRACKER_REVIEW_TARGETS,
-  PROGRAM_INFO_GUIDE_URL,
   HEALTH_NET_MANAGER_SIGNATURE,
   HEALTH_NET_MANAGER_EMAIL,
   DEFAULT_COORDINATOR_EMAIL,
@@ -280,6 +283,7 @@ function ApplicationDetailPageContent() {
   const [eligibilityPasteLoading, setEligibilityPasteLoading] = useState(false);
   const [eligibilityClipboardBlocked, setEligibilityClipboardBlocked] = useState(false);
   const eligibilityScreenshotInputRef = useRef<HTMLInputElement | null>(null);
+  const eligibilityScreenshotUploadInFlightRef = useRef(false);
   const eligibilityPasteZoneRef = useRef<HTMLDivElement | null>(null);
   const [isResettingEligibilityUploads, setIsResettingEligibilityUploads] = useState(false);
   const authorizedCalaimBackfillRef = useRef<string>('');
@@ -690,6 +694,7 @@ function ApplicationDetailPageContent() {
   }>({ state: 'idle', message: '' });
   const [selectedEligibilityScreenshotIds, setSelectedEligibilityScreenshotIds] = useState<string[]>([]);
   const [eligibilityTemplateSelection, setEligibilityTemplateSelection] = useState<string>('none');
+  const [eligibilityNoteRecipient, setEligibilityNoteRecipient] = useState<'submitter' | 'primary' | 'both'>('submitter');
   const [isUpdatingReminderControls, setIsUpdatingReminderControls] = useState(false);
   const [isSendingTestReminder, setIsSendingTestReminder] = useState(false);
   const [isLoadingReminderPreview, setIsLoadingReminderPreview] = useState(false);
@@ -4362,6 +4367,9 @@ function ApplicationDetailPageContent() {
       .filter((r: EligibilityScreenshotUpload) => Boolean(r.fileName));
   };
 
+  const getEligibilityScreenshotImages = (): EligibilityScreenshotUpload[] =>
+    getEligibilityScreenshotUploads().filter((upload) => upload.assetType !== 'pdf_packet');
+
   const getHealthPlanTag = (): 'H' | 'K' | '' => {
     const plan = String((application as any)?.healthPlan || '').trim().toLowerCase();
     if (plan.includes('health net') || plan.includes('healthnet')) return 'H';
@@ -4455,7 +4463,7 @@ function ApplicationDetailPageContent() {
   };
 
   useEffect(() => {
-    const uploadsWithUrls = getEligibilityScreenshotUploads().filter((upload) =>
+    const uploadsWithUrls = getEligibilityScreenshotImages().filter((upload) =>
       Boolean(String(upload.downloadURL || '').trim())
     );
     const validIds = new Set(uploadsWithUrls.map((upload) => upload.id));
@@ -4562,7 +4570,8 @@ function ApplicationDetailPageContent() {
 
   const uploadEligibilityScreenshotFiles = async (files: File[]) => {
     const requirementTitle = 'Eligibility Screenshot';
-    if (files.length === 0) return;
+    if (files.length === 0 || eligibilityScreenshotUploadInFlightRef.current) return;
+    eligibilityScreenshotUploadInFlightRef.current = true;
 
     setUploading((prev) => ({ ...prev, [requirementTitle]: true }));
     setUploadProgress((prev) => ({ ...prev, [requirementTitle]: 0 }));
@@ -4677,6 +4686,7 @@ function ApplicationDetailPageContent() {
         description: 'Could not upload eligibility screenshots.',
       });
     } finally {
+      eligibilityScreenshotUploadInFlightRef.current = false;
       setUploading((prev) => ({ ...prev, [requirementTitle]: false }));
       setUploadProgress((prev) => ({ ...prev, [requirementTitle]: 0 }));
     }
@@ -5487,17 +5497,7 @@ function ApplicationDetailPageContent() {
             'authorization received (doc collection)';
   // Flag means: unacknowledged docs still need manager review, and Kaiser referral
   // has not been completed yet. Auth-already-received intakes skip the referral step.
-  const kaiserManagerActionRequired =
-    isKaiserPlan &&
-    unacknowledgedDocsCount > 0 &&
-    !isRequiresRevision &&
-    !hasRevisionPhase &&
-    String((application as any)?.kaiserStatus || (application as any)?.Kaiser_Status || '')
-      .trim()
-      .toLowerCase() !== 'r&b sent pending ils contract' &&
-    !isKaiserAuthReceivedIntakeEarly &&
-    !referralAlreadySent &&
-    !(isRequiresRevision && hasRevisionEmailSent);
+  const kaiserManagerActionRequired = isKaiserManagerActionRequired(application, unacknowledgedDocsCount);
   const staffAssigned = Boolean(
     String((application as any)?.assignedStaffId || '').trim() ||
     assignedStaffName
@@ -7344,8 +7344,47 @@ function ApplicationDetailPageContent() {
       const eligibilityCheckDate = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(
         now.getDate()
       ).padStart(2, '0')}/${now.getFullYear()}`;
+      const notEligibleReason = String((application as any)?.calaimNotEligibleReason || '').trim();
+      const existingHoldReason = String((application as any)?.adminProcessingReason || '').trim();
+      const releaseIneligibilityHold =
+        status === 'CalAIM Eligible' && existingHoldReason.toLowerCase().startsWith('ineligible:');
+      const applyIneligibilityHold = status === 'Not CalAIM Eligible';
+      const holdReason = `Ineligible: ${notEligibleReason || 'No reason selected'}`;
       const updateData = {
         calaimTrackingStatus: status,
+        ...(applyIneligibilityHold
+          ? {
+              adminProcessingStatus: 'On Hold',
+              adminProcessingReason: holdReason,
+              adminProcessingUpdatedAt: serverTimestamp(),
+              adminProcessingUpdatedBy: user?.displayName || user?.email || 'Admin',
+              adminProcessingUpdatedByUid: user?.uid || null,
+              adminProcessingHistory: arrayUnion({
+                status: 'On Hold',
+                reason: holdReason,
+                updatedBy: user?.displayName || user?.email || 'Admin',
+                updatedByUid: user?.uid || null,
+                updatedAtIso: now.toISOString(),
+              }),
+              remindersOnHold: true,
+              remindersOnHoldAt: now.toISOString(),
+              remindersOnHoldBy: user?.displayName || user?.email || 'Admin',
+              remindersOnHoldReason: holdReason,
+            }
+          : {}),
+        ...(releaseIneligibilityHold
+          ? {
+              adminProcessingStatus: '',
+              adminProcessingReason: '',
+              adminProcessingUpdatedAt: serverTimestamp(),
+              adminProcessingUpdatedBy: user?.displayName || user?.email || 'Admin',
+              adminProcessingUpdatedByUid: user?.uid || null,
+              remindersOnHold: false,
+              remindersOnHoldAt: null,
+              remindersOnHoldBy: null,
+              remindersOnHoldReason: null,
+            }
+          : {}),
         ...(isEligibilityDecision
           ? {
               lastEligibilityCheckAt: now.toISOString(),
@@ -8610,42 +8649,11 @@ function ApplicationDetailPageContent() {
   const applyEligibilityTemplate = async (templateKey: string) => {
     if (!application || !docRef) return;
     let nextMessage = '';
-    const recipientName = getReferrerDisplayName();
-    const normalizedPlan = String((application as any)?.healthPlan || '').trim().toLowerCase();
-    const planLabel = normalizedPlan.includes('kaiser')
-      ? 'Kaiser'
-      : normalizedPlan.includes('health net') || normalizedPlan.includes('healthnet')
-        ? 'Health Net'
-        : String((application as any)?.healthPlan || 'the selected health plan').trim();
-    const signatureMeta = getManagerSignatureMeta();
-    const templateSignature = signatureMeta.managerName;
-    if (templateKey === 'health-net-molina-switch') {
-      nextMessage = [
-        `Hi ${recipientName}:`,
-        '',
-        "Unfortunately, this member's Medi-Cal through Health Net is currently assigned to Molina.",
-        'We do not work with Molina and, should you choose to work with us, you should call Health Net Member Services at 800-675-6110 and request the Medi-Cal be switched from Molina to Health Net.',
-        'Any requested changes take effect at the end of the month.',
-        `Please see our Program Information guide (${PROGRAM_INFO_GUIDE_URL}) for more information.`,
-        '',
-        'Sincerely,',
-        templateSignature,
-        signatureMeta.managerTitle,
-        signatureMeta.managerEmail,
-        `Website: ${CONNECT_CALAIM_WEBSITE}`,
-      ].join('\n');
-    } else if (templateKey === 'no-medi-cal-assigned-plan') {
-      nextMessage = [
-        `Hi ${recipientName}:`,
-        '',
-        `Unfortunately, this member does not currently have Medi-Cal assigned with ${planLabel}.`,
-        '',
-        'Sincerely,',
-        templateSignature,
-        signatureMeta.managerTitle,
-        signatureMeta.managerEmail,
-        `Website: ${CONNECT_CALAIM_WEBSITE}`,
-      ].join('\n');
+    if (templateKey === 'no-medi-cal-assigned-plan') {
+      nextMessage = buildEligibilityIneligibilityExplanation({
+        templateKey,
+        healthPlan: (application as any)?.healthPlan,
+      });
     }
     if (!nextMessage) return;
 
@@ -8678,31 +8686,99 @@ function ApplicationDetailPageContent() {
     });
   };
 
+  const looksLikeEligibilityEmail = (value: unknown) => {
+    const email = String(value || '').trim().toLowerCase();
+    if (!email || email === 'n/a' || email === 'na' || email === 'none' || email === 'null') return false;
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  };
+  const eligibilitySubmitterEmail = (() => {
+    const candidates = [
+      (application as any)?.referrerEmail,
+      (application as any)?.submittedByEmail,
+      (application as any)?.createdByEmail,
+      (application as any)?.submitterEmail,
+    ];
+    for (const candidate of candidates) {
+      const email = String(candidate || '').trim();
+      if (looksLikeEligibilityEmail(email)) return email;
+    }
+    return '';
+  })();
+  const eligibilityPrimaryEmail = (() => {
+    const candidates = [
+      (application as any)?.bestContactEmail,
+      (application as any)?.primaryContactEmail,
+      (application as any)?.contactEmail,
+      (application as any)?.linkedToFamilyEmail,
+    ];
+    for (const candidate of candidates) {
+      const email = String(candidate || '').trim();
+      if (looksLikeEligibilityEmail(email)) return email;
+    }
+    return '';
+  })();
+  const resolveEligibilityNoteRecipients = (choice: 'submitter' | 'primary' | 'both') => {
+    const selected: Array<{ email: string; name: string; label: string }> = [];
+    const add = (email: string, name: string, label: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized || selected.some((entry) => entry.email.toLowerCase() === normalized)) return;
+      selected.push({ email: email.trim(), name: name.trim() || 'there', label });
+    };
+    if (choice === 'submitter' || choice === 'both') {
+      add(eligibilitySubmitterEmail, getReferrerDisplayName(), 'User submitting document');
+    }
+    if (choice === 'primary' || choice === 'both') {
+      add(eligibilityPrimaryEmail, getPrimaryContactDisplayName(), 'Primary contact');
+    }
+    return selected;
+  };
+
   const sendEligibilityNote = async () => {
-    if (!application?.referrerEmail) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Referrer email is not available for this application.' });
+    const recipients = resolveEligibilityNoteRecipients(eligibilityNoteRecipient);
+    if (recipients.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'No valid email is available for the selected recipient.',
+      });
       return;
     }
-    const note = String((application as any)?.calaimTrackingReason || '').trim();
+    const recipientEmail = recipients.map((entry) => entry.email).join(', ');
+    const recipientName = recipients.length === 1 ? recipients[0].name : 'there';
+    const savedNote = String((application as any)?.calaimTrackingReason || '').trim();
     const isNotEligible = String((application as any)?.calaimTrackingStatus || '').trim() === 'Not CalAIM Eligible';
-    const notEligibleReason = String((application as any)?.calaimNotEligibleReason || '').trim();
+    const notEligibleReason = normalizeNotEligibleReason((application as any)?.calaimNotEligibleReason);
+    const explanation = isNotEligible
+      ? buildEligibilityIneligibilityExplanation({
+          reason: notEligibleReason,
+          otherReason: (application as any)?.calaimNotEligibleOtherReason,
+          templateKey: eligibilityTemplateSelection,
+          healthPlan: (application as any)?.healthPlan,
+        })
+      : '';
+    const note = resolveEligibilityNoteText(savedNote, explanation);
     if (!note) {
       toast({ variant: 'destructive', title: 'Missing Note', description: 'Add a note before sending.' });
       return;
     }
-    if (isNotEligible && !notEligibleReason) {
+    if (isNotEligible && !notEligibleReason && eligibilityTemplateSelection === 'none') {
       toast({ variant: 'destructive', title: 'Missing Reason', description: 'Select a not-eligible reason before sending.' });
       return;
     }
     const selectedScreenshotIdSet = new Set(selectedEligibilityScreenshotIds);
-    const screenshotLinks = getEligibilityScreenshotUploads()
+    const screenshotItems = getEligibilityScreenshotImages()
       .filter((upload) => selectedScreenshotIdSet.has(upload.id))
-      .map((upload) => String(upload.downloadURL || '').trim())
-      .filter(Boolean);
+      .map((upload) => ({
+        fileName: String(upload.fileName || 'Eligibility screenshot').trim() || 'Eligibility screenshot',
+        url: String(upload.downloadURL || '').trim(),
+      }))
+      .filter((upload) => Boolean(upload.url));
+    const screenshotLinks = screenshotItems.map((upload) => upload.url);
     const noteFingerprint = JSON.stringify({
       note,
       notEligibleReason: isNotEligible ? notEligibleReason : '',
       screenshotLinks: [...screenshotLinks].sort(),
+      recipients: recipients.map((entry) => entry.email.toLowerCase()).sort(),
     });
     const latestSuccessFingerprint = String(
       latestEligibilitySuccessNote?.metadata && typeof latestEligibilitySuccessNote.metadata === 'object'
@@ -8724,17 +8800,15 @@ function ApplicationDetailPageContent() {
         subject: `${isNotEligible ? 'CalAIM Ineligibility Notice' : 'CalAIM Eligibility Update'} for ${application.memberFirstName} ${application.memberLastName}`,
         messagePreview: note.slice(0, 300),
         fullMessage: note,
-        recipientName:
-          String(application.referrerName || '').trim() ||
-          `${String(application.referrerFirstName || '').trim()} ${String(application.referrerLastName || '').trim()}`.trim() ||
-          'there',
-        recipientEmail: String(application.referrerEmail || '').trim() || undefined,
+        recipientName,
+        recipientEmail,
         requiresResponse: false,
         respondedAtIso: null,
         metadata: {
           fingerprint: noteFingerprint,
           duplicateOfId: latestEligibilitySuccessNote?.id || null,
           screenshotCount: screenshotLinks.length,
+          recipientChoice: eligibilityNoteRecipient,
         },
       });
       toast({
@@ -8744,12 +8818,10 @@ function ApplicationDetailPageContent() {
       });
       return;
     }
-    const screenshotSection =
-      screenshotLinks.length > 0
-        ? `\n\nEligibility screenshot link(s):\n${screenshotLinks.map((url) => `- ${url}`).join('\n')}`
-        : '';
-    const reasonSection = isNotEligible && notEligibleReason ? `Reason: ${notEligibleReason}\n\n` : '';
-    const composedMessage = `${reasonSection}${note}${screenshotSection}`.trim();
+    const composedMessage = composeEligibilityNoteMessage({
+      note,
+      screenshots: screenshotItems,
+    });
     setIsSendingEligibilityNote(true);
     setEligibilityNoteSendStatus({
       state: 'sending',
@@ -8759,24 +8831,23 @@ function ApplicationDetailPageContent() {
     try {
       const signatureMeta = getManagerSignatureMeta();
       const subjectLine = `${isNotEligible ? 'CalAIM Ineligibility Notice' : 'CalAIM Eligibility Update'} for ${application.memberFirstName} ${application.memberLastName}`;
-      const recipientName =
-        String(application.referrerName || '').trim() ||
-        `${String(application.referrerFirstName || '').trim()} ${String(application.referrerLastName || '').trim()}`.trim() ||
-        'there';
       const response = await fetch('/api/email/send', {
         method: 'POST',
         headers: { ...(await firebaseAuthHeaders()), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          to: application.referrerEmail,
+          to: recipients[0].email,
+          ...(recipients.length > 1 ? { cc: recipients.slice(1).map((entry) => entry.email) } : {}),
           includeBcc: false,
           subject: subjectLine,
           memberName: recipientName,
           staffName: signatureMeta.managerName,
           staffTitle: signatureMeta.managerTitle,
           staffEmail: signatureMeta.managerEmail,
-          message: composedMessage,
+          message: note,
           status: (application.status || 'In Progress') as any,
           healthPlan: String(application.healthPlan || ''),
+          hideMessageFromLabel: true,
+          screenshotLinks: screenshotItems,
         })
       });
       const result = await response.json();
@@ -8792,12 +8863,13 @@ function ApplicationDetailPageContent() {
         messagePreview: composedMessage.slice(0, 300),
         fullMessage: composedMessage,
         recipientName,
-        recipientEmail: String(application.referrerEmail || '').trim() || undefined,
+        recipientEmail,
         requiresResponse: false,
         respondedAtIso: null,
         metadata: {
           screenshotCount: screenshotLinks.length,
           fingerprint: noteFingerprint,
+          recipientChoice: eligibilityNoteRecipient,
         },
       });
       if (isNotEligible && docRef) {
@@ -8815,6 +8887,10 @@ function ApplicationDetailPageContent() {
           adminProcessingUpdatedBy: user?.displayName || user?.email || 'Admin',
           adminProcessingUpdatedByUid: user?.uid || null,
           adminProcessingHistory: arrayUnion(historyEntry),
+          remindersOnHold: true,
+          remindersOnHoldAt: new Date().toISOString(),
+          remindersOnHoldBy: user?.displayName || user?.email || 'Admin',
+          remindersOnHoldReason: `Ineligible: ${notEligibleReason || 'No reason selected'}${note ? ` - ${note}` : ''}`.trim(),
           lastUpdated: serverTimestamp(),
         } as Record<string, any>;
         await setDoc(docRef, holdPatch, { merge: true });
@@ -8834,7 +8910,7 @@ function ApplicationDetailPageContent() {
         title: 'Note Sent',
         description: isNotEligible
           ? 'Ineligibility notice sent. Application has been moved to On Hold.'
-          : 'Your eligibility note was sent to the referrer.',
+          : `Your eligibility note was sent to ${recipients.map((entry) => entry.label).join(' and ')}.`,
         className: 'bg-green-100 text-green-900 border-green-200'
       });
       setEligibilityNoteSendStatus({
@@ -8852,17 +8928,15 @@ function ApplicationDetailPageContent() {
         subject: `${isNotEligible ? 'CalAIM Ineligibility Notice' : 'CalAIM Eligibility Update'} for ${application.memberFirstName} ${application.memberLastName}`,
         messagePreview: composedMessage.slice(0, 300),
         fullMessage: composedMessage,
-        recipientName:
-          String(application.referrerName || '').trim() ||
-          `${String(application.referrerFirstName || '').trim()} ${String(application.referrerLastName || '').trim()}`.trim() ||
-          'there',
-        recipientEmail: String(application.referrerEmail || '').trim() || undefined,
+        recipientName,
+        recipientEmail,
         requiresResponse: false,
         respondedAtIso: null,
         metadata: {
           screenshotCount: screenshotLinks.length,
           errorMessage: String(error?.message || 'Unknown send error'),
           fingerprint: noteFingerprint,
+          recipientChoice: eligibilityNoteRecipient,
         },
       });
       setEligibilityNoteSendStatus({
@@ -9086,7 +9160,7 @@ function ApplicationDetailPageContent() {
     }
     return [] as Array<{ label: string; phone: string }>;
   })();
-  const selectableEligibilityScreenshots = getEligibilityScreenshotUploads().filter((upload) =>
+  const selectableEligibilityScreenshots = getEligibilityScreenshotImages().filter((upload) =>
     Boolean(String(upload.downloadURL || '').trim())
   );
   const communicationNoteLog = getCommunicationNoteLog();
@@ -9100,15 +9174,28 @@ function ApplicationDetailPageContent() {
     (entry) => entry.category === 'interoffice' && entry.requiresResponse && !entry.respondedAtIso
   ).length;
   const currentEligibilityDraftFingerprint = JSON.stringify({
-    note: String((application as any)?.calaimTrackingReason || '').trim(),
+    note: resolveEligibilityNoteText(
+      (application as any)?.calaimTrackingReason,
+      String((application as any)?.calaimTrackingStatus || '').trim() === 'Not CalAIM Eligible'
+        ? buildEligibilityIneligibilityExplanation({
+            reason: (application as any)?.calaimNotEligibleReason,
+            otherReason: (application as any)?.calaimNotEligibleOtherReason,
+            templateKey: eligibilityTemplateSelection,
+            healthPlan: (application as any)?.healthPlan,
+          })
+        : ''
+    ),
     notEligibleReason:
       String((application as any)?.calaimTrackingStatus || '').trim() === 'Not CalAIM Eligible'
-        ? String((application as any)?.calaimNotEligibleReason || '').trim()
+        ? normalizeNotEligibleReason((application as any)?.calaimNotEligibleReason)
         : '',
-    screenshotLinks: getEligibilityScreenshotUploads()
+    screenshotLinks: getEligibilityScreenshotImages()
       .filter((upload) => selectedEligibilityScreenshotIds.includes(upload.id))
       .map((upload) => String(upload.downloadURL || '').trim())
       .filter(Boolean)
+      .sort(),
+    recipients: resolveEligibilityNoteRecipients(eligibilityNoteRecipient)
+      .map((entry) => entry.email.toLowerCase())
       .sort(),
   });
   const isEligibilityDraftDuplicate =
@@ -9589,7 +9676,7 @@ function ApplicationDetailPageContent() {
             );
         case 'Upload':
              if (req.id === 'eligibility-screenshot') {
-              const uploads = getEligibilityScreenshotUploads();
+              const uploads = getEligibilityScreenshotImages();
               const canViewAny = uploads.some((u) => Boolean(getEffectiveDownloadUrl(u.downloadURL, u.filePath)));
 
                return (
@@ -10178,9 +10265,12 @@ function ApplicationDetailPageContent() {
                 {(application as any)?.calaimTrackingStatus === 'CalAIM Eligible' && (
                     <CheckCircle2 className="h-6 w-6 text-green-600" />
                 )}
-                {(application as any)?.calaimTrackingStatus === 'Not CalAIM Eligible' && (
-                    <span title="Not CalAIM Eligible">
+                {isNotCalaimEligibleApplication(application) && (
+                    <span title="Not CalAIM Eligible" className="inline-flex items-center gap-2">
                         <CheckCircle2 className="h-6 w-6 text-red-600" />
+                        <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300">
+                          Not eligible
+                        </Badge>
                     </span>
                 )}
             </CardTitle>
@@ -10626,6 +10716,15 @@ function ApplicationDetailPageContent() {
               selectedEligibilityScreenshotIds={selectedEligibilityScreenshotIds}
               sendEligibilityNote={sendEligibilityNote}
               isSendingEligibilityNote={isSendingEligibilityNote}
+              eligibilityNoteRecipient={eligibilityNoteRecipient}
+              setEligibilityNoteRecipient={setEligibilityNoteRecipient}
+              eligibilitySubmitterEmail={eligibilitySubmitterEmail}
+              eligibilityPrimaryEmail={eligibilityPrimaryEmail}
+              eligibilitySubmitterName={getReferrerDisplayName()}
+              eligibilityPrimaryName={getPrimaryContactDisplayName() || 'Primary contact'}
+              eligibilityNoteStaffName={getManagerSignatureMeta().managerName}
+              eligibilityNoteStaffTitle={getManagerSignatureMeta().managerTitle}
+              eligibilityNoteStaffEmail={getManagerSignatureMeta().managerEmail}
               eligibilityRequirements={eligibilityRequirements}
               resetEligibilityUploads={resetEligibilityUploads}
               isResettingEligibilityUploads={isResettingEligibilityUploads}

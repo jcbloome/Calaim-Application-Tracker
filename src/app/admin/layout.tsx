@@ -93,6 +93,7 @@ import {
   normalizePriorityLabel
 } from '@/lib/notification-utils';
 import { isCsSummaryFormName, isPendingDocumentReview } from '@/lib/review-queue';
+import { isKaiserManagerActionRequired } from '@/lib/kaiser-manager-action';
 import {
   alftActionAudience,
   alftAdminReviewQueueUrl,
@@ -879,9 +880,6 @@ function AdminHeader() {
           return Boolean(a) && (normalized === a || normalized.includes(a));
         });
       };
-      const isKaiserManagerAlias = (staffValue: string, staffKeyValue: string) =>
-        hasAliasHit(staffValue, ['jason', 'jason@carehomefinders.com', 'deydry', 'dedry', 'deydry@carehomefinders.com']) ||
-        hasAliasHit(staffKeyValue, ['jason', 'jason@carehomefinders.com', 'deydry', 'dedry', 'deydry@carehomefinders.com']);
       let nextKaiserManagerDocActions = 0;
       const nextKaiserManagerDocs: Array<{ memberName: string; url: string; count: number }> = [];
       const unassignedKaiserDocs: Array<{ memberName: string; docs: string[]; url: string; newUser: boolean }> = [];
@@ -1028,15 +1026,7 @@ function AdminHeader() {
             referralStep5?.acknowledgedAt ||
             referralStep5?.acknowledgedAtIso
         );
-        if (
-          isKaiser &&
-          unacknowledgedDocsCount > 0 &&
-          isKaiserManagerAlias(assignedStaffLabel, assignedStaffKey) &&
-          !isRequiresRevision &&
-          !hasRevisionPhase &&
-          kaiserStatusNormalized !== 'r&b sent pending ils contract' &&
-          !referralAlreadySent
-        ) {
+        if (isKaiserManagerActionRequired(app, unacknowledgedDocsCount)) {
           nextKaiserManagerDocActions += unacknowledgedDocsCount;
           nextKaiserManagerDocs.push({
             memberName,

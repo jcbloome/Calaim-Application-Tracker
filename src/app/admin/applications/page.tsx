@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { isInactiveCalaimApplication } from '@/lib/inactive-calaim-status';
+import { isNotCalaimEligibleApplication } from '@/lib/kaiser-manager-action';
 import { getApplicationFileSystemPlacement } from '@/lib/application-file-system';
 import { applicationNeedsStaffReview } from '@/lib/review-queue';
 import { cn } from '@/lib/utils';
@@ -627,6 +628,9 @@ function AdminApplicationsPageContent() {
       // (e.g. Final at RCFE) that are otherwise hidden by the default Non-complete view.
       if (hasMemberSearch) return true;
       const inactive = isInactiveCalaimApplication(app);
+      const notEligible = isNotCalaimEligibleApplication(app);
+      const viewingOnHold =
+        summaryViewFilter === 'on-hold' || internalStatusFilter.toLowerCase() === 'on hold';
       switch (summaryViewFilter) {
         case 'inactive':
           return inactive;
@@ -635,19 +639,19 @@ function AdminApplicationsPageContent() {
         case 'complete':
           return !inactive && isCompletedApplication(app) && !applicationNeedsStaffReview(app);
         case 'in-process':
-          return !inactive && isOpenInStaffQueue(app) && placement.bucket === 'active';
+          return !inactive && !notEligible && isOpenInStaffQueue(app) && placement.bucket === 'active';
         case 'on-hold':
           return (
             !inactive &&
             isOpenInStaffQueue(app) &&
-            (isKaiserOnHoldStatus(kaiserStatus) || placement.bucket === 'non-active')
+            (notEligible || isKaiserOnHoldStatus(kaiserStatus) || placement.bucket === 'non-active')
           );
         case 'non-complete':
         default:
-          return !inactive && isOpenInStaffQueue(app);
+          return !inactive && isOpenInStaffQueue(app) && (viewingOnHold || !notEligible);
       }
     });
-  }, [scopedApplications, summaryViewFilter, memberFilter]);
+  }, [scopedApplications, summaryViewFilter, memberFilter, internalStatusFilter]);
 
   const completedMatchesHiddenByView = useMemo(() => {
     if (String(memberFilter || '').trim()) return 0;
@@ -678,6 +682,7 @@ function AdminApplicationsPageContent() {
       allApplications.filter((app) => {
         if (isInactiveCalaimApplication(app)) return false;
         if (!isOpenInStaffQueue(app)) return false;
+        if (isNotCalaimEligibleApplication(app)) return false;
         return getApplicationFileSystemPlacement(app as any).bucket === 'active';
       }).length,
     [allApplications]
@@ -687,6 +692,7 @@ function AdminApplicationsPageContent() {
       allApplications.filter((app) => {
         if (isInactiveCalaimApplication(app)) return false;
         if (!isOpenInStaffQueue(app)) return false;
+        if (isNotCalaimEligibleApplication(app)) return true;
         const kaiserStatus = String((app as any)?.kaiserStatus || (app as any)?.Kaiser_Status || '').trim();
         if (isKaiserOnHoldStatus(kaiserStatus)) return true;
         return getApplicationFileSystemPlacement(app as any).bucket === 'non-active';

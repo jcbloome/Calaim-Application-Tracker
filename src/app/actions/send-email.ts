@@ -123,6 +123,8 @@ interface ApplicationStatusPayload {
   portalUrl?: string;
   surveyUrl?: string;
   healthPlan?: string;
+  hideMessageFromLabel?: boolean;
+  screenshotLinks?: Array<{ fileName: string; url: string }>;
 }
 
 interface ReminderPayload {
@@ -524,7 +526,7 @@ async function getBccRecipients(): Promise<string[]> {
 
 
 export const sendApplicationStatusEmail = async (payload: ApplicationStatusPayload) => {
-    const { to, subject, memberName, staffName, staffTitle, staffEmail, message, status, includeBcc = true, cc, portalUrl, surveyUrl, healthPlan } = payload;
+    const { to, subject, memberName, staffName, staffTitle, staffEmail, message, status, includeBcc = true, cc, portalUrl, surveyUrl, healthPlan, hideMessageFromLabel, screenshotLinks } = payload;
 
     const resend = getResendClient();
     if (!resend) throw new Error('Resend API key is not configured.');
@@ -568,6 +570,8 @@ export const sendApplicationStatusEmail = async (payload: ApplicationStatusPaylo
             supportSubject,
             staffTitle: resolvedStaffTitle,
             staffEmail: resolvedStaffEmail,
+            hideMessageFromLabel,
+            screenshotLinks,
         }) as ReactElement);
 
         return await sendViaResendWithLog({

@@ -50,15 +50,118 @@ export const calaimTrackingOptions = [
   'Not CalAIM Eligible'
 ];
 
+export const NOT_ELIGIBLE_REASON_NO_KAISER_MEDICAL = 'Does not have Medi-Cal with Kaiser';
+
+export const NOT_ELIGIBLE_REASON_EMERGENCY_MEDICAL =
+  'Only has Medi-Cal (EDS): Emergency Medi-Cal and must have normal full scope Medi-Cal instead';
+
 export const notEligibleReasonOptions = [
   'Switching Providers by end of Month',
-  'Has SOC',
   'Not in our contracted CalAIM County',
   'Might be eligible',
-  'Not with Health Net',
-  'Not with Kaiser',
+  NOT_ELIGIBLE_REASON_NO_KAISER_MEDICAL,
+  NOT_ELIGIBLE_REASON_EMERGENCY_MEDICAL,
   'Other'
 ];
+
+const LEGACY_NOT_ELIGIBLE_REASON_ALIASES: Record<string, string> = {
+  'Not with Kaiser': NOT_ELIGIBLE_REASON_NO_KAISER_MEDICAL,
+};
+
+/** Map older saved reasons onto the current dropdown labels. */
+export const normalizeNotEligibleReason = (value: unknown) => {
+  const reason = String(value || '').trim();
+  return LEGACY_NOT_ELIGIBLE_REASON_ALIASES[reason] || reason;
+};
+
+/** Current choices, plus a previously saved reason that is no longer offered. */
+export const notEligibleReasonSelectOptions = (currentReason?: unknown) => {
+  const normalized = normalizeNotEligibleReason(currentReason);
+  if (normalized && !notEligibleReasonOptions.includes(normalized)) {
+    return [...notEligibleReasonOptions, normalized];
+  }
+  return notEligibleReasonOptions;
+};
+
+export const eligibilityPlanLabel = (healthPlan: unknown) => {
+  const normalized = String(healthPlan || '').trim().toLowerCase();
+  if (normalized.includes('kaiser')) return 'Kaiser';
+  if (normalized.includes('health net') || normalized.includes('healthnet')) return 'Health Net';
+  return String(healthPlan || 'the selected health plan').trim() || 'the selected health plan';
+};
+
+/** Member-facing explanation of why the member is not eligible. */
+export const buildEligibilityIneligibilityExplanation = ({
+  reason,
+  otherReason,
+  templateKey,
+  healthPlan,
+}: {
+  reason?: unknown;
+  otherReason?: unknown;
+  templateKey?: unknown;
+  healthPlan?: unknown;
+}) => {
+  const plan = eligibilityPlanLabel(healthPlan);
+  if (String(templateKey || '').trim() === 'no-medi-cal-assigned-plan') {
+    return `Unfortunately, this member does not currently have Medi-Cal assigned with ${plan}.`;
+  }
+  const normalized = normalizeNotEligibleReason(reason);
+  if (normalized === 'Switching Providers by end of Month') {
+    return `This member is switching providers by the end of the month and is not currently eligible for CalAIM Community Supports with ${plan}.`;
+  }
+  if (normalized === 'Not in our contracted CalAIM County') {
+    return 'This member is not in a county where we provide CalAIM Community Supports.';
+  }
+  if (normalized === 'Might be eligible') {
+    return 'This member might be eligible for CalAIM Community Supports, but eligibility is not confirmed at this time.';
+  }
+  if (normalized === NOT_ELIGIBLE_REASON_NO_KAISER_MEDICAL) {
+    return 'This member does not have Medi-Cal with Kaiser. CalAIM Community Supports requires active Medi-Cal assigned with Kaiser.';
+  }
+  if (normalized === NOT_ELIGIBLE_REASON_EMERGENCY_MEDICAL) {
+    return 'This member only has Medi-Cal (EDS), Emergency Medi-Cal. CalAIM Community Supports requires normal full-scope Medi-Cal.';
+  }
+  if (normalized === 'Other') {
+    const detail = String(otherReason || '').trim();
+    return detail
+      ? `This member is not eligible for CalAIM Community Supports. ${detail}`
+      : 'This member is not eligible for CalAIM Community Supports.';
+  }
+  if (normalized) {
+    return `This member is not eligible for CalAIM Community Supports. ${normalized}.`;
+  }
+  return '';
+};
+
+/** Staff note, plus the ineligibility explanation when that explanation is not already in the note. */
+export const resolveEligibilityNoteText = (note: unknown, explanation: unknown) => {
+  const trimmedNote = String(note || '').trim();
+  const trimmedExplanation = String(explanation || '').trim();
+  if (!trimmedNote) return trimmedExplanation;
+  if (!trimmedExplanation || trimmedNote.includes(trimmedExplanation)) return trimmedNote;
+  return `${trimmedExplanation}\n\n${trimmedNote}`;
+};
+
+export type EligibilityScreenshotLink = {
+  fileName: string;
+  url: string;
+};
+
+/** Body of the eligibility status note. Screenshot links are listed by file name. */
+export const composeEligibilityNoteMessage = ({
+  note,
+  screenshots,
+}: {
+  note: string;
+  screenshots: EligibilityScreenshotLink[];
+}) => {
+  const screenshotSection =
+    screenshots.length > 0
+      ? `\n\nEligibility screenshots:\n${screenshots.map((item) => `- ${item.fileName}`).join('\n')}`
+      : '';
+  return `${note}${screenshotSection}`.trim();
+};
 
 export const STRICT_UPLOAD_REQUIRED_FOR_COMPLETION = new Set([
   'Medicine List',

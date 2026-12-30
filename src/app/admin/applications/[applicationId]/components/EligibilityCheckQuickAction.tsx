@@ -23,7 +23,14 @@ import {
   SelectContent,
   SelectItem,
 } from '@/components/ui/select';
-import { notEligibleReasonOptions, type PathwayRequirement } from './application-status-config';
+import {
+  buildEligibilityIneligibilityExplanation,
+  composeEligibilityNoteMessage,
+  normalizeNotEligibleReason,
+  resolveEligibilityNoteText,
+  notEligibleReasonSelectOptions,
+  type PathwayRequirement,
+} from './application-status-config';
 import { Textarea } from '@/components/ui/textarea';
 import { format } from 'date-fns';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -81,6 +88,15 @@ export interface EligibilityCheckQuickActionProps {
   selectedEligibilityScreenshotIds: string[];
   sendEligibilityNote: () => Promise<void>;
   isSendingEligibilityNote: boolean;
+  eligibilityNoteRecipient: 'submitter' | 'primary' | 'both';
+  setEligibilityNoteRecipient: Dispatch<SetStateAction<'submitter' | 'primary' | 'both'>>;
+  eligibilitySubmitterEmail: string;
+  eligibilityPrimaryEmail: string;
+  eligibilitySubmitterName: string;
+  eligibilityPrimaryName: string;
+  eligibilityNoteStaffName: string;
+  eligibilityNoteStaffTitle: string;
+  eligibilityNoteStaffEmail: string;
   eligibilityRequirements: PathwayRequirement[];
   resetEligibilityUploads: () => Promise<void>;
   isResettingEligibilityUploads: boolean;
@@ -136,6 +152,15 @@ export function EligibilityCheckQuickAction({
   selectedEligibilityScreenshotIds,
   sendEligibilityNote,
   isSendingEligibilityNote,
+  eligibilityNoteRecipient,
+  setEligibilityNoteRecipient,
+  eligibilitySubmitterEmail,
+  eligibilityPrimaryEmail,
+  eligibilitySubmitterName,
+  eligibilityPrimaryName,
+  eligibilityNoteStaffName,
+  eligibilityNoteStaffTitle,
+  eligibilityNoteStaffEmail,
   eligibilityRequirements,
   resetEligibilityUploads,
   isResettingEligibilityUploads,
@@ -482,9 +507,9 @@ export function EligibilityCheckQuickAction({
             <div className="space-y-2">
               <Label className="text-sm font-medium">Reason</Label>
               <Select
-                value={(application as any)?.calaimNotEligibleReason || ''}
+                value={normalizeNotEligibleReason((application as any)?.calaimNotEligibleReason)}
                 onValueChange={(value) => {
-                  const nextReason = value || '';
+                  const nextReason = normalizeNotEligibleReason(value);
                   const nextFlags = {
                     calaimNotEligibleSwitchingProviders: nextReason === 'Switching Providers by end of Month',
                     calaimNotEligibleHasSoc: nextReason === 'Has SOC',
@@ -499,12 +524,12 @@ export function EligibilityCheckQuickAction({
                 }}
                 disabled={isUpdatingTracking || (application as any)?.calaimTrackingStatus !== 'Not CalAIM Eligible'}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="h-auto min-h-10 w-full whitespace-normal py-2 text-left">
                   <SelectValue placeholder="Select a reason" />
                 </SelectTrigger>
                 <SelectContent>
-                  {notEligibleReasonOptions.map((option) => (
-                    <SelectItem key={option} value={option}>
+                  {notEligibleReasonSelectOptions((application as any)?.calaimNotEligibleReason).map((option) => (
+                    <SelectItem key={option} value={option} className="whitespace-normal">
                       {option}
                     </SelectItem>
                   ))}
@@ -544,9 +569,6 @@ export function EligibilityCheckQuickAction({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No template</SelectItem>
-                      <SelectItem value="health-net-molina-switch">
-                        Health Net: Member assigned to Molina
-                      </SelectItem>
                       <SelectItem value="no-medi-cal-assigned-plan">
                         Generic: No Medi-Cal assigned with plan
                       </SelectItem>
@@ -674,19 +696,189 @@ export function EligibilityCheckQuickAction({
                     </p>
                   </div>
                 ) : null}
+                <div className="space-y-2 rounded-md border bg-slate-50 p-3">
+                  <div className="text-xs font-medium text-foreground">Send note to</div>
+                  <label className="flex items-start gap-2 text-xs">
+                    <input
+                      type="radio"
+                      name="eligibility-note-recipient"
+                      className="mt-0.5"
+                      checked={eligibilityNoteRecipient === 'submitter'}
+                      disabled={!eligibilitySubmitterEmail || isSendingEligibilityNote}
+                      onChange={() => setEligibilityNoteRecipient('submitter')}
+                    />
+                    <span>
+                      <span className="font-medium">User submitting document — {eligibilitySubmitterName}</span>
+                      <span className="block text-muted-foreground">
+                        {eligibilitySubmitterEmail || 'No valid submitter email on file'}
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs">
+                    <input
+                      type="radio"
+                      name="eligibility-note-recipient"
+                      className="mt-0.5"
+                      checked={eligibilityNoteRecipient === 'primary'}
+                      disabled={!eligibilityPrimaryEmail || isSendingEligibilityNote}
+                      onChange={() => setEligibilityNoteRecipient('primary')}
+                    />
+                    <span>
+                      <span className="font-medium">Primary contact — {eligibilityPrimaryName}</span>
+                      <span className="block text-muted-foreground">
+                        {eligibilityPrimaryEmail || 'No valid primary contact email on file'}
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-xs">
+                    <input
+                      type="radio"
+                      name="eligibility-note-recipient"
+                      className="mt-0.5"
+                      checked={eligibilityNoteRecipient === 'both'}
+                      disabled={
+                        !eligibilitySubmitterEmail ||
+                        !eligibilityPrimaryEmail ||
+                        isSendingEligibilityNote
+                      }
+                      onChange={() => setEligibilityNoteRecipient('both')}
+                    />
+                    <span>
+                      <span className="font-medium">Both</span>
+                      <span className="block text-muted-foreground">
+                        {eligibilitySubmitterEmail && eligibilityPrimaryEmail
+                          ? eligibilitySubmitterEmail.toLowerCase() === eligibilityPrimaryEmail.toLowerCase()
+                            ? 'Submitter and primary contact use the same email'
+                            : `${eligibilitySubmitterEmail} and ${eligibilityPrimaryEmail}`
+                          : 'Both emails are required to send to both'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+                {(() => {
+                  const isNotEligible =
+                    String((application as any)?.calaimTrackingStatus || '').trim() === 'Not CalAIM Eligible';
+                  const notEligibleReason = normalizeNotEligibleReason(
+                    (application as any)?.calaimNotEligibleReason
+                  );
+                  const explanation = isNotEligible
+                    ? buildEligibilityIneligibilityExplanation({
+                        reason: notEligibleReason,
+                        otherReason: (application as any)?.calaimNotEligibleOtherReason,
+                        templateKey: eligibilityTemplateSelection,
+                        healthPlan: application?.healthPlan,
+                      })
+                    : '';
+                  const note = resolveEligibilityNoteText(
+                    (application as any)?.calaimTrackingReason,
+                    explanation
+                  );
+                  const screenshots = selectableEligibilityScreenshots
+                    .filter((upload) => selectedEligibilityScreenshotIds.includes(upload.id))
+                    .map((upload) => ({
+                      fileName: String(upload.fileName || 'Eligibility screenshot').trim() || 'Eligibility screenshot',
+                      url: String(upload.downloadURL || '').trim(),
+                    }))
+                    .filter((upload) => Boolean(upload.url));
+                  const previewMessage = composeEligibilityNoteMessage({
+                    note,
+                    screenshots,
+                  });
+                  const memberName = `${String(application?.memberFirstName || '').trim()} ${String(
+                    application?.memberLastName || ''
+                  ).trim()}`.trim();
+                  const subject = `${isNotEligible ? 'CalAIM Ineligibility Notice' : 'CalAIM Eligibility Update'}${
+                    memberName ? ` for ${memberName}` : ''
+                  }`;
+                  const greetingName =
+                    eligibilityNoteRecipient === 'primary'
+                      ? eligibilityPrimaryName || 'there'
+                      : eligibilityNoteRecipient === 'both'
+                        ? 'there'
+                        : eligibilitySubmitterName || 'there';
+                  const toEmail =
+                    eligibilityNoteRecipient === 'primary'
+                      ? eligibilityPrimaryEmail
+                      : eligibilitySubmitterEmail;
+                  const ccEmail =
+                    eligibilityNoteRecipient === 'both' &&
+                    eligibilityPrimaryEmail &&
+                    eligibilityPrimaryEmail.toLowerCase() !== eligibilitySubmitterEmail.toLowerCase()
+                      ? eligibilityPrimaryEmail
+                      : '';
+                  return (
+                    <div className="space-y-2 rounded-md border bg-white p-3 text-xs">
+                      <div className="font-medium text-foreground">Note preview</div>
+                      <div>
+                        <span className="font-medium">To:</span> {toEmail || 'No recipient selected'}
+                      </div>
+                      {ccEmail ? (
+                        <div>
+                          <span className="font-medium">Cc:</span> {ccEmail}
+                        </div>
+                      ) : null}
+                      <div>
+                        <span className="font-medium">Subject:</span> {subject}
+                      </div>
+                      <div className="space-y-2 rounded-md border bg-slate-50 p-2 text-foreground">
+                        {previewMessage ? (
+                          <>
+                            <div>An Update on Your CalAIM Application</div>
+                            <div>Dear {greetingName},</div>
+                            <div>This email is to inform you that your CalAIM application has been updated.</div>
+                            {note ? <div className="whitespace-pre-wrap">{note}</div> : null}
+                            {screenshots.length > 0 ? (
+                              <div className="space-y-1">
+                                <div className="font-medium">Eligibility screenshots:</div>
+                                {screenshots.map((item) => (
+                                  <a
+                                    key={`${item.fileName}-${item.url}`}
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block text-sky-700 underline"
+                                  >
+                                    {item.fileName}
+                                  </a>
+                                ))}
+                              </div>
+                            ) : null}
+                            <div>
+                              {eligibilityNoteStaffTitle ? <div>{eligibilityNoteStaffTitle}</div> : null}
+                              <div>{eligibilityNoteStaffEmail}</div>
+                              <div>connectcalaim.com</div>
+                            </div>
+                          </>
+                        ) : (
+                          'Add a note or select why the member is not eligible to preview the email.'
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <Button
                   variant="outline"
                   className="w-full"
                   onClick={sendEligibilityNote}
-                  disabled={isSendingEligibilityNote || isEligibilityDraftDuplicate}
+                  disabled={
+                    isSendingEligibilityNote ||
+                    isEligibilityDraftDuplicate ||
+                    (eligibilityNoteRecipient === 'submitter' && !eligibilitySubmitterEmail) ||
+                    (eligibilityNoteRecipient === 'primary' && !eligibilityPrimaryEmail) ||
+                    (eligibilityNoteRecipient === 'both' && (!eligibilitySubmitterEmail || !eligibilityPrimaryEmail))
+                  }
                 >
                   {isSendingEligibilityNote ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       Sending Note...
                     </>
+                  ) : eligibilityNoteRecipient === 'primary' ? (
+                    'Send Note to Primary Contact'
+                  ) : eligibilityNoteRecipient === 'both' ? (
+                    'Send Note to Both'
                   ) : (
-                    'Send Note to Referrer'
+                    'Send Note to User Submitting Document'
                   )}
                 </Button>
               </div>
