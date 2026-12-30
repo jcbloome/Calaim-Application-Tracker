@@ -32,7 +32,7 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-29
 
-- **Cleared unused eligibility and Kaiser manager lint errors that blocked the push.** The eligibility preview no longer reads the unused staff-name prop, and the admin layout no longer keeps unused Kaiser manager checks after the shared queue helper. Files: `src/app/admin/applications/[applicationId]/components/EligibilityCheckQuickAction.tsx`, `src/app/admin/layout.tsx`, `handoff.md`. Commit: pending.
+- **Cleared unused eligibility and Kaiser manager lint errors that blocked the push.** The eligibility preview no longer reads the unused staff-name prop, and the admin layout no longer keeps unused Kaiser manager checks after the shared queue helper. Files: `src/app/admin/applications/[applicationId]/components/EligibilityCheckQuickAction.tsx`, `src/app/admin/layout.tsx`, `handoff.md`. Commit: `7f83e88f`.
 
 - **Recorded the eligibility workflow commit hash.** The eligibility note, ineligible-application, Kaiser manager action, and screenshot listing changes are in `78526c8e`. Files: `handoff.md`. Commit: `d41fc70d`.
 
