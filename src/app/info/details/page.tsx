@@ -16,15 +16,18 @@ import {
   SNF_DIVERSION_BASE_REQUIREMENTS,
   SNF_DIVERSION_CLINICAL_CRITERIA,
   SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO,
-  SNF_DIVERSION_ELIGIBILITY_INTRO,
   SNF_DIVERSION_HOME_SUPPORT_CRITERIA,
+  SNF_DIVERSION_PATHWAY_FIRST_SENTENCE,
+  SNF_DIVERSION_PATHWAY_REST,
+  SNF_PATHWAY_DIFFERENCE_INTRO,
+  SNF_TRANSITION_PATHWAY_EXPLANATION,
 } from '@/app/forms/cs-summary-form/snf-diversion-criteria';
 
 const infoSections = [
   {
     title: 'Managed Care Plans We Work With',
     content: [
-      'Connections is currently contracted with Kaiser for the CS for Assisted Living Transitions.',
+      'Connections is currently contracted with Kaiser for the CS for Assisted Living Facility Transitions (ALFT).',
     ],
     list: [
       <>Kaiser: Serving members in various counties in California, including <strong>Los Angeles</strong>, <strong>Sacramento</strong>, <strong>Riverside</strong>, <strong>San Bernardino</strong>, <strong>Ventura</strong>, <strong>San Diego</strong>, and <strong>Orange</strong>, as well as other counties statewide.</>,
@@ -39,14 +42,28 @@ const infoSections = [
     ],
   },
   {
+    title: 'Skilled Nursing Facility (SNF) Diversion and Skilled Nursing Facility (SNF) Transition',
+    content: [
+      SNF_PATHWAY_DIFFERENCE_INTRO,
+      <p key="snf-transition-pathway">
+        <strong>SNF Transition:</strong> {SNF_TRANSITION_PATHWAY_EXPLANATION}
+      </p>,
+      <div key="snf-diversion-pathway" className="space-y-2">
+        <p>
+          <strong>SNF Diversion:</strong> {SNF_DIVERSION_PATHWAY_FIRST_SENTENCE}
+        </p>
+        <ul className="list-disc pl-5 space-y-2">
+          {SNF_DIVERSION_BASE_REQUIREMENTS.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <p>{SNF_DIVERSION_PATHWAY_REST}</p>
+      </div>,
+    ],
+  },
+  {
     title: 'SNF Diversion Eligibility Requirements',
     content: [
-      SNF_DIVERSION_ELIGIBILITY_INTRO,
-      <ul key="diversion-base" className="list-disc pl-5 space-y-2">
-        {SNF_DIVERSION_BASE_REQUIREMENTS.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>,
       SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO,
       <div key="diversion-home" className="space-y-2">
         <p className="font-semibold">Stricter rules on existing community and home supports</p>

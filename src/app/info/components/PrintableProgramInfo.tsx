@@ -35,7 +35,7 @@ export function PrintableProgramInfo() {
 
             <SectionTitle>What are CalAIM and Community Supports (CS)?</SectionTitle>
             <p>California Advancing and Innovating Medi-Cal (CalAIM) is California&apos;s statewide effort to improve Medi-Cal by focusing on whole-person care, reducing health disparities, and better coordinating medical and social services through managed care plans.</p>
-            <p>CalAIM has two components: Enhanced Care Management (ECM), which provides ongoing case management for members with complex care needs, and Community Supports (CS), optional Medi-Cal services that address needs affecting health outcomes. This portal is related to one CS service, Assisted Living Transitions, which helps eligible members in skilled nursing facilities or in the community who are at risk of premature institutionalization transition to assisted living settings.</p>
+            <p>CalAIM has two components: Enhanced Care Management (ECM), which provides ongoing case management for members with complex care needs, and Community Supports (CS), optional Medi-Cal services that address needs affecting health outcomes. This portal is related to one CS service, Assisted Living Facility Transitions (ALFT), which helps eligible members in skilled nursing facilities or in the community who are at risk of premature institutionalization transition to assisted living settings.</p>
 
             <SectionTitle>Types of Assisted Living (RCFEs/ARFs)</SectionTitle>
             <p>Assisted living--also known as residential care facilities for the elderly (RCFEs) or adult residential facilities (ARFs)--comes in various sizes, each offering a different environment. Connections can help you find a setting that best suits your needs:</p>
@@ -48,7 +48,7 @@ export function PrintableProgramInfo() {
             <p>Medicare is a federal health insurance program mainly for people 65 or older. Medi-Cal is California&apos;s Medicaid program for low-income individuals. The CalAIM program is a Medi-Cal benefit.</p>
 
             <SectionTitle>Managed Care Plans We Work With</SectionTitle>
-            <p>Connections is currently contracted with <strong>Kaiser</strong> for the CS for Assisted Living Transitions.</p>
+            <p>Connections is currently contracted with <strong>Kaiser</strong> for the CS for Assisted Living Facility Transitions (ALFT).</p>
             <ul className="list-disc pl-5 space-y-2">
                 <li><strong>Kaiser:</strong> Serving members in various counties in California, including <strong>Los Angeles</strong>, <strong>Sacramento</strong>, <strong>Riverside</strong>, <strong>San Bernardino</strong>, <strong>Ventura</strong>, <strong>San Diego</strong>, and <strong>Orange</strong>, as well as other counties statewide.</li>
             </ul>
@@ -58,14 +58,19 @@ export function PrintableProgramInfo() {
             <p>You can change your health plan by contacting <a href="https://www.healthcareoptions.dhcs.ca.gov/en/enroll" target="_blank" rel="noopener noreferrer">California Health Care Options</a> at 1-800-430-4263 or visiting their website.</p>
             <p>Generally, changes made by the end of the month are effective on the first day of the following month.</p>
 
-            <SectionTitle>SNF Diversion Eligibility Requirements</SectionTitle>
-            <p>Transition a member who, without this support, would need to reside in a SNF and instead transitions to an RCFE or ARF in the community (for example, from home or from the hospital).</p>
+            <SectionTitle>Skilled Nursing Facility (SNF) Diversion and Skilled Nursing Facility (SNF) Transition</SectionTitle>
+            <p>SNF Diversion and SNF Transition both help a member move to assisted living, an RCFE or ARF. The difference is where the member is coming from.</p>
+            <p><strong>SNF Transition:</strong> SNF Transition is for a member transferring from a skilled nursing facility to assisted living. The member has resided in a SNF for at least 60 consecutive days. Those days may combine Medicare and Medi-Cal stays, including back-and-forth stays between the SNF and a hospital. A member recently discharged from a SNF after that 60-day stay is also considered SNF Transition.</p>
+            <p><strong>SNF Diversion:</strong> SNF Diversion is for a member transferring to assisted living from home, a hospital, assisted living, or another community setting.</p>
             <ul className="list-disc pl-5 space-y-1">
                 <li>Interested in remaining in the community; and</li>
                 <li>Is able to safely reside in an RCFE with appropriate and cost-effective supports and services; and</li>
                 <li>Must be currently at medically necessary SNF level of care: for example, require substantial help with activities of daily living (help with dressing, bathing, incontinence, etc.) or be at risk of premature institutionalization; and meet the criteria to receive those services in an RCFE or ARF.</li>
             </ul>
-            <p>The state has imposed stricter SNF Diversion eligibility requirements.</p>
+            <p>Without this support, the member would need to reside in a SNF. A hospital stay or a short-term SNF rehab stay is considered under SNF Diversion when the member otherwise meets the diversion rules.</p>
+
+            <SectionTitle>SNF Diversion Eligibility Requirements</SectionTitle>
+            <p>As of January, 2027, the state has imposed stricter SNF Diversion eligibility requirements.</p>
             <p><strong>Stricter rules on existing community and home supports</strong></p>
             <ul className="list-disc pl-5 space-y-1">
                 <li>IHSS exhaustion: If the member lives in a private home or subsidized housing, the referral must document that authorized or available In-Home Supportive Services (IHSS) cannot reliably meet Activities of Daily Living (ADL) or Instrumental Activities of Daily Living (IADL) needs, making it unsafe to remain at home.</li>
@@ -84,29 +89,29 @@ export function PrintableProgramInfo() {
             <p><strong>1. Confirm Financial Eligibility (The &quot;Paper&quot; Test)</strong></p>
             <p>Since NMOHC is part of the SSI program, you can verify the financial requirements now.</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Income: For 2026, total &quot;countable&quot; monthly income must be less than $1,626.07.</li>
-              <li>Assets: As of January 1, 2026, asset limits are reinstated. An individual must have less than $2,000 in countable resources ($3,000 for a couple).</li>
+              <li>Income: For 2027, total &quot;countable&quot; monthly income must be less than $1,661.07.</li>
+              <li>Assets: For 2027, an individual must have less than $2,000 in countable resources ($3,000 for a couple).</li>
               <li>Note: One car and the primary home are usually excluded from this limit.</li>
             </ul>
             <p><strong>2. Verification with Social Security (The &quot;Pre-Move&quot; Call)</strong></p>
             <p>Visit a local Social Security office in person for a living arrangement interview to confirm NMOHC eligibility and the supplement amount.</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Tell them the person plans to move into a licensed RCFE.</li>
-              <li>Ask for the new SSI payment calculation based on the 2026 NMOHC rate.</li>
+              <li>Ask for the new SSI payment calculation based on the 2027 NMOHC rate.</li>
             </ul>
             <p><strong>3. Program Information Pathways</strong></p>
             <p><strong>Supplemental Security Income (SSI)</strong></p>
-            <p>This is the most direct pathway. If the member already receives SSI, the monthly payment is automatically bumped up to the NMOHC rate (approximately $1,626.07 in 2026) once they move into a licensed Residential Care Facility for the Elderly (RCFE). Of this amount, the member typically keeps a small Personal Needs Allowance (around $182), and the remainder is paid to the facility for room and board.</p>
+            <p>This is the most direct pathway. If the member already receives SSI, the monthly payment is automatically bumped up to the NMOHC rate (approximately $1,661.07 in 2027) once they move into a licensed Residential Care Facility for the Elderly (RCFE). Of this amount, the member typically keeps a small Personal Needs Allowance ($186), and the remainder is paid to the facility for room and board.</p>
             <p><strong>Social Security Administration (SSA) and SSDI</strong></p>
             <p>If the member&apos;s primary income is SSA (Retirement) or SSDI (Disability), they can still access the NMOHC pathway, provided monthly income is lower than the current NMOHC rate.</p>
             <p><strong>The &quot;Gap&quot; strategy</strong></p>
-            <p>If the SSDI/SSA check is, for example, $1,200, it is higher than the standard SSI limit, but lower than the NMOHC rate ($1,626.07).</p>
+            <p>If the SSDI/SSA check is, for example, $1,200, it is higher than the standard SSI limit, but lower than the NMOHC rate ($1,661.07).</p>
             <p><strong>How it works</strong></p>
             <p>Once the member moves into assisted living, SSA considers the NMOHC rate as the new income ceiling. Because a $1,200 income is below that ceiling, the member may become eligible for a small SSI supplement. This technical SSI eligibility then triggers the full NMOHC rate for the facility.</p>
 
             <SectionTitle>&quot;Room and Board&quot; and &quot;Assisted Living&quot; Payments</SectionTitle>
             <p>The MCP member is responsible for paying the RCFE the &apos;room and board&apos; portion and the MCP is responsible for paying the RCFE the &apos;assisted living&apos; portion.</p>
-            <p>For members eligible for SSI/SSP and the 2026 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,626.07. The member usually retains $182 for personal needs expenses and the RCFE receives the $1,444.07 balance as payment for &quot;room and board&quot;. Also, members eligible for the NMOHC will pay at least $1,447.00 to the RCFE. Members who receive more than this amount can pay more for &apos;room and board&apos; for a private room or to open up RCFEs in more expensive areas.</p>
+            <p>For members eligible for SSI/SSP and the 2027 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,661.07. The member usually retains $186 for personal needs expenses and the RCFE receives the $1,475.07 balance as payment for &quot;room and board&quot;. Also, members eligible for the NMOHC will pay at least $1,475.07 to the RCFE. Members who receive more than this amount can pay more for &apos;room and board&apos; for a private room or to open up RCFEs in more expensive areas.</p>
             <p>Members not eligible for the NMOHC will still have a &apos;room and board&apos; obligation but the amount could be flexible depending on the RCFE and the assessed tiered level.</p>
             <p>Members who cannot pay any room and board portion usually are not eligible for the CS since program requirements mandate a &apos;room and board&apos; payment from the member (or their family).</p>
             <p>Working with CalAIM is at the discretion of the RCFEs. Many RCFEs, especially in more expensive areas, most likely will not participate in CalAIM. Families looking to place members in expensive real estate areas should have the realistic expectation that CalAIM RCFEs might only be located in more affordable areas.</p>
@@ -144,9 +149,9 @@ export function PrintableProgramInfo() {
                 <p><strong>1. The &quot;Excess Income&quot; Room and Board Adjustment</strong></p>
                 <p>Under California law (and often reflected in RCFE Admission Agreements), there is a distinction between what an SSI recipient pays and what a private-pay or high-income resident pays.</p>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>The SSI Rate Cap:</strong> For residents on SSI, the room and board rate is strictly capped (currently around $1,444.07 for 2026).</li>
+                  <li><strong>The SSI Rate Cap:</strong> For residents on SSI, the room and board rate is strictly capped (currently around $1,475.07 for 2027).</li>
                   <li><strong>The Non-SSI Exception:</strong> If a member has income other than SSI, the facility may charge the basic room and board rate plus an additional amount, depending on the admission agreement.</li>
-                  <li><strong>The Strategy:</strong> Increasing room and board on the admission agreement to match available income (minus the $182 personal needs allowance) can reduce countable income.</li>
+                  <li><strong>The Strategy:</strong> Increasing room and board on the admission agreement to match available income (minus the $186 personal needs allowance) can reduce countable income.</li>
                   <li><strong>Practical rule of thumb:</strong> paying about 90% of monthly income toward room and board can eliminate SOC. This method can only be implemented once the member has moved into assisted living.</li>
                 </ul>
               </div>

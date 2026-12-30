@@ -50,7 +50,7 @@ export function PrintableProgramInfoFormVietnamese({
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
             Connections hien co hop dong voi <strong>Kaiser</strong> cho dich vu
-            CS chuyen tiep sang song ho tro. Neu muon lam viec voi Connections, ban can tham gia Kaiser.
+            CS Chuyen tiep Co so Song ho tro (ALFT). Neu muon lam viec voi Connections, ban can tham gia Kaiser.
           </p>
           <div className="grid grid-cols-1 gap-4">
             <div className="p-4 print:p-4 border print:border-black">
@@ -77,16 +77,27 @@ export function PrintableProgramInfoFormVietnamese({
 
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Dieu kien du dieu kien chuyen huong SNF
+            Chuyen huong Co so Dieu duong Chuyen mon (SNF) va Chuyen tiep Co so Dieu duong Chuyen mon (SNF)
           </h3>
           <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
-            <p>Ho tro thanh vien ma neu khong co dich vu nay se can o SNF, de chuyen sang RCFE hoac ARF trong cong dong (vi du tu nha hoac benh vien).</p>
+            <p>Chuyen huong SNF va chuyen tiep SNF deu giup thanh vien chuyen sang song ho tro, RCFE hoac ARF. Su khac biet la thanh vien dang den tu dau.</p>
+            <p><strong>Chuyen tiep SNF:</strong> Chuyen tiep SNF danh cho thanh vien chuyen tu co so dieu duong chuyen mon sang song ho tro. Thanh vien da o SNF it nhat 60 ngay lien tuc. Nhung ngay do co the gom ngay Medicare va Medi-Cal, ke ca di lai giua SNF va benh vien. Thanh vien moi xuat vien tu SNF sau ky o 60 ngay do cung duoc xem la chuyen tiep SNF.</p>
+            <p><strong>Chuyen huong SNF:</strong> Chuyen huong SNF danh cho thanh vien chuyen sang song ho tro tu nha, benh vien, song ho tro, hoac moi truong cong dong khac.</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Muon tiep tuc song trong cong dong; va</li>
               <li>Co the song an toan tai RCFE voi ho tro phu hop va hieu qua chi phi; va</li>
               <li>Hien dang o muc cham soc SNF can thiet ve y khoa, vi du can giup do dang ke trong sinh hoat hang ngay hoac co nguy co bi dua vao co so som, va dap ung tieu chi nhan dich vu tai RCFE hoac ARF.</li>
             </ul>
-            <p>Tieu bang da ap dung dieu kien chat che hon cho chuyen huong SNF.</p>
+            <p>Neu khong co ho tro nay, thanh vien se can o SNF. Nam vien hoac phuc hoi SNF ngan han duoc xem la chuyen huong SNF khi thanh vien cung dap ung cac quy dinh chuyen huong.</p>
+          </div>
+        </div>
+
+        <div className="p-4 print:p-6 border print:border-black">
+          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
+            Dieu kien du dieu kien chuyen huong SNF
+          </h3>
+          <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
+            <p>Ke tu thang 1 nam 2027, tieu bang da ap dung dieu kien chat che hon cho chuyen huong SNF.</p>
             <p className="font-semibold">Quy dinh chat che hon ve ho tro cong dong va tai nha</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Het IHSS: Neu thanh vien song tai nha rieng hoac nha o tro cap, ho so gioi thieu phai ghi ro IHSS duoc chap thuan hoac co san khong the dap ung on dinh nhu cau ADL hoac IADL, khien viec o nha khong an toan.</li>
@@ -165,15 +176,15 @@ export function PrintableProgramInfoFormVietnamese({
             <p>Neu song tai RCFE, tieu bang cong nhan chi phi sinh hoat cao hon va dieu chinh muc chi tra tu muc &quot;doc lap&quot; sang muc NMOHC.</p>
             <p><strong>1. Xac nhan dieu kien tai chinh (kiem tra giay to)</strong></p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Thu nhap: nam 2026, tong thu nhap &quot;tinh vao&quot; phai duoi $1,626.07/thang.</li>
-              <li>Tai san: tu 01/01/2026, tai san tinh vao phai duoi $2,000 (ca nhan) hoac $3,000 (vo/chong).</li>
+              <li>Thu nhap: nam 2027, tong thu nhap &quot;tinh vao&quot; phai duoi $1,661.07/thang.</li>
+              <li>Tai san: nam 2027, tai san tinh vao phai duoi $2,000 (ca nhan) hoac $3,000 (vo/chong).</li>
               <li>Luu y: thuong 1 xe hoi va nha chinh duoc loai tru khoi gioi han tai san.</li>
             </ul>
             <p><strong>2. Xac minh voi So An sinh Xa hoi (truoc khi chuyen)</strong></p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Den van phong SSA de phong van ve hinh thuc cu tru.</li>
               <li>Thong bao ke hoach chuyen vao RCFE co giay phep.</li>
-              <li>Yeu cau tinh lai muc SSI theo NMOHC nam 2026.</li>
+              <li>Yeu cau tinh lai muc SSI theo NMOHC nam 2027.</li>
             </ul>
           </div>
         </div>
@@ -184,7 +195,7 @@ export function PrintableProgramInfoFormVietnamese({
           </h3>
           <div className="space-y-4 text-sm print:text-xs text-gray-700 print:text-black">
             <p>Thanh vien MCP chiu trach nhiem chi tra phan &quot;an o&quot; cho RCFE, con MCP chi tra phan &quot;song ho tro&quot;.</p>
-            <p>Neu du dieu kien SSI/SSP va NMOHC 2026, muc chi tra SSI/SSP tang len $1,626.07; thanh vien thuong giu lai $182 cho chi phi ca nhan va RCFE nhan $1,444.07 cho phan an o.</p>
+            <p>Neu du dieu kien SSI/SSP va NMOHC 2027, muc chi tra SSI/SSP tang len $1,661.07; thanh vien thuong giu lai $186 cho chi phi ca nhan va RCFE nhan $1,475.07 cho phan an o.</p>
             <p>Neu khong du dieu kien NMOHC, thanh vien van co nghia vu dong gop an o, nhung muc co the linh hoat tuy RCFE va muc danh gia cham soc.</p>
             <p>Thanh vien khong co kha nang dong bat ky phan an o nao thuong se khong du dieu kien CS theo yeu cau chuong trinh.</p>
             <p>Viec RCFE tham gia CalAIM la tuy quyen tung co so; nhieu co so o khu vuc gia cao co the khong tham gia.</p>
@@ -192,10 +203,10 @@ export function PrintableProgramInfoFormVietnamese({
               <div>
                 <h4 className="font-semibold text-gray-900 print:text-black mb-2">Co SSI/SSP va NMOHC:</h4>
                 <ul className="list-disc list-inside space-y-1">
-                  <li>SSI/SSP tang len $1,626.07</li>
-                  <li>Thanh vien giu lai $182 cho chi phi ca nhan</li>
-                  <li>RCFE nhan $1,444.07 cho an o</li>
-                  <li>Muc dong toi thieu: $1,447.00</li>
+                  <li>SSI/SSP tang len $1,661.07</li>
+                  <li>Thanh vien giu lai $186 cho chi phi ca nhan</li>
+                  <li>RCFE nhan $1,475.07 cho an o</li>
+                  <li>Muc dong toi thieu: $1,475.07</li>
                 </ul>
               </div>
               <div>
@@ -229,9 +240,9 @@ export function PrintableProgramInfoFormVietnamese({
                 <div>
                   <p className="font-semibold">1. Dieu chinh &quot;thu nhap vuot muc&quot; cho an o</p>
                   <ul className="list-disc pl-5 space-y-1">
-                    <li><strong>Tran SSI:</strong> nguoi nhan SSI co muc an o bi gioi han (khoang $1,444.07 nam 2026).</li>
+                    <li><strong>Tran SSI:</strong> nguoi nhan SSI co muc an o bi gioi han (khoang $1,475.07 nam 2027).</li>
                     <li><strong>Ngoai le khong-SSI:</strong> neu co thu nhap khac SSI, RCFE co the tinh muc co ban cong phi hop dong.</li>
-                    <li><strong>Chien luoc:</strong> tang nghia vu an o trong hop dong (tru $182 chi phi ca nhan) co the giam thu nhap tinh SOC.</li>
+                    <li><strong>Chien luoc:</strong> tang nghia vu an o trong hop dong (tru $186 chi phi ca nhan) co the giam thu nhap tinh SOC.</li>
                     <li><strong>Quy tac thuc te:</strong> dong khoang 90% thu nhap hang thang cho an o co the dua SOC ve 0; ap dung sau khi da chuyen vao co so song ho tro.</li>
                   </ul>
                 </div>

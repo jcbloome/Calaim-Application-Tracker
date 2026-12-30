@@ -25,7 +25,7 @@ const infoSections: InfoSection[] = [
     title: 'What is the California Advancing and Innovating Medi-Cal program?',
     content: [
       "California Advancing and Innovating Medi-Cal (CalAIM) is California's statewide effort to improve Medi-Cal by focusing on whole-person care, reducing health disparities, and better coordinating medical and social services through managed care plans.",
-      "CalAIM has two components: Enhanced Care Management (ECM), which provides ongoing case management for members with complex care needs, and Community Supports (CS), optional Medi-Cal services that address needs affecting health outcomes. This portal is related to one CS service, Assisted Living Transitions, which helps eligible members in skilled nursing facilities or in the community who are at risk of premature institutionalization transition to assisted living settings.",
+      "CalAIM has two components: Enhanced Care Management (ECM), which provides ongoing case management for members with complex care needs, and Community Supports (CS), optional Medi-Cal services that address needs affecting health outcomes. This portal is related to one CS service, Assisted Living Facility Transitions (ALFT), which helps eligible members in skilled nursing facilities or in the community who are at risk of premature institutionalization transition to assisted living settings.",
     ],
   },
   {

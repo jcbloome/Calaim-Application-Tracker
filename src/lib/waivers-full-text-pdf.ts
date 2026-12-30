@@ -299,7 +299,7 @@ export async function buildWaiversFullTextPdf(input: WaiversSignedPdfInput): Pro
   );
   drawParagraph('Families can go to benefitscal.com to see if there is Medi-Cal SOC.');
   drawParagraph(
-    'Members who receive less than $1,626.08 in 2026 may be eligible for the Non-Medical Out-of-Home Care (NMOHC) payment. The member generally pays the RCFE $1,444 and receives back $182 for personal-needs expenses.'
+    'Members who receive less than $1,661.08 in 2027 may be eligible for the Non-Medical Out-of-Home Care (NMOHC) payment. The member generally pays the RCFE $1,475 and receives back $186 for personal-needs expenses.'
   );
   drawParagraph(
     'Proof of income might need to be furnished as part of this application process (for example, an annual award letter or 3 months of bank statements showing Social Security income).'

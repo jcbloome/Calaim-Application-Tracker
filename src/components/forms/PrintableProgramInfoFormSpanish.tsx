@@ -48,7 +48,7 @@ export function PrintableProgramInfoFormSpanish({
             Planes de Atención Administrada con los que Trabajamos
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">
-            Connections actualmente tiene contrato con <strong>Kaiser</strong> para el CS para Transiciones de Vida Asistida. Debe cambiar a Kaiser si desea trabajar con Connections.
+            Connections actualmente tiene contrato con <strong>Kaiser</strong> para el CS para Transiciones de Instalaciones de Vida Asistida (ALFT). Debe cambiar a Kaiser si desea trabajar con Connections.
           </p>
           <div className="grid grid-cols-1 gap-4">
             <div className="p-4 print:p-4 border print:border-black">
@@ -74,16 +74,27 @@ export function PrintableProgramInfoFormSpanish({
 
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
-            Requisitos de elegibilidad para la desviación de SNF
+            Desviación de Centro de Enfermería Especializada (SNF) y Transición de Centro de Enfermería Especializada (SNF)
           </h3>
           <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
-            <p>Transfiere a un miembro que, sin este apoyo, necesitaría residir en un SNF y, en su lugar, pasa a un RCFE o ARF en la comunidad (por ejemplo, desde el hogar o desde el hospital).</p>
+            <p>La desviación de SNF y la transición de SNF ayudan a un miembro a mudarse a vida asistida, un RCFE o ARF. La diferencia es de dónde viene el miembro.</p>
+            <p><strong>Transición de SNF:</strong> La transición de SNF es para un miembro que se traslada de un centro de enfermería especializada a vida asistida. El miembro ha residido en un SNF durante al menos 60 días consecutivos. Esos días pueden combinar estancias de Medicare y Medi-Cal, incluyendo idas y vueltas entre el SNF y un hospital. Un miembro dado de alta recientemente de un SNF después de esa estancia de 60 días también se considera transición de SNF.</p>
+            <p><strong>Desviación de SNF:</strong> La desviación de SNF es para un miembro que se traslada a vida asistida desde el hogar, un hospital, vida asistida u otro entorno comunitario.</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Está interesado en permanecer en la comunidad; y</li>
               <li>Puede residir de manera segura en un RCFE con apoyos y servicios apropiados y rentables; y</li>
               <li>Debe estar actualmente en un nivel de atención de SNF médicamente necesario: por ejemplo, requiere ayuda sustancial con las actividades de la vida diaria o está en riesgo de institucionalización prematura, y cumple los criterios para recibir esos servicios en un RCFE o ARF.</li>
             </ul>
-            <p>El estado ha impuesto requisitos de elegibilidad más estrictos para la desviación de SNF.</p>
+            <p>Sin este apoyo, el miembro necesitaría residir en un SNF. Una estancia hospitalaria o una rehabilitación corta en un SNF se considera desviación de SNF cuando el miembro también cumple las reglas de desviación.</p>
+          </div>
+        </div>
+
+        <div className="p-4 print:p-6 border print:border-black">
+          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
+            Requisitos de elegibilidad para la desviación de SNF
+          </h3>
+          <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
+            <p>A partir de enero de 2027, el estado ha impuesto requisitos de elegibilidad más estrictos para la desviación de SNF.</p>
             <p className="font-semibold">Reglas más estrictas sobre los apoyos comunitarios y del hogar</p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Agotamiento de IHSS: si el miembro vive en un hogar privado o vivienda subsidiada, la referencia debe documentar que los Servicios de Apoyo en el Hogar (IHSS) autorizados o disponibles no pueden cubrir de manera confiable las actividades de la vida diaria (ADL) o instrumentales (IADL), haciendo inseguro permanecer en casa.</li>
@@ -171,15 +182,15 @@ export function PrintableProgramInfoFormSpanish({
             </p>
             <p><strong>1. Confirmar elegibilidad financiera (prueba de documentación)</strong></p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Ingresos: para 2026, el ingreso mensual &quot;contable&quot; total debe ser menor a $1,626.07.</li>
-              <li>Activos: desde el 1 de enero de 2026, una persona debe tener menos de $2,000 en recursos contables ($3,000 para pareja).</li>
+              <li>Ingresos: para 2027, el ingreso mensual &quot;contable&quot; total debe ser menor a $1,661.07.</li>
+              <li>Activos: para 2027, una persona debe tener menos de $2,000 en recursos contables ($3,000 para pareja).</li>
               <li>Nota: normalmente, un auto y la vivienda principal están excluidos de este límite.</li>
             </ul>
             <p><strong>2. Verificación con Seguro Social (antes de la mudanza)</strong></p>
             <ul className="list-disc pl-5 space-y-1">
               <li>Visite una oficina local del Seguro Social para entrevista de arreglo de vivienda.</li>
               <li>Indique que la persona planea mudarse a un RCFE con licencia.</li>
-              <li>Solicite el cálculo de SSI con la tarifa NMOHC 2026.</li>
+              <li>Solicite el cálculo de SSI con la tarifa NMOHC 2027.</li>
             </ul>
           </div>
         </div>
@@ -195,7 +206,7 @@ export function PrintableProgramInfoFormSpanish({
               responsable de pagar al RCFE la porción de &apos;vida asistida&apos;.
             </p>
             <p>
-              Para miembros elegibles para SSI/SSP y el pago de Atención No Médica Fuera del Hogar 2026 (NMOHC), SSI/SSP se aumenta a $1,626.07. El miembro generalmente retiene $182 para gastos de necesidades personales y el RCFE recibe el saldo de $1,444.07 como pago por &quot;alojamiento y comida&quot;. Además, los miembros elegibles para el NMOHC pagarán al menos $1,447.00 al RCFE. Los miembros que reciben más de esta cantidad pueden pagar más por &apos;alojamiento y comida&apos; para una habitación privada o para abrir RCFEs en áreas más caras.
+              Para miembros elegibles para SSI/SSP y el pago de Atención No Médica Fuera del Hogar 2027 (NMOHC), SSI/SSP se aumenta a $1,661.07. El miembro generalmente retiene $186 para gastos de necesidades personales y el RCFE recibe el saldo de $1,475.07 como pago por &quot;alojamiento y comida&quot;. Además, los miembros elegibles para el NMOHC pagarán al menos $1,475.07 al RCFE. Los miembros que reciben más de esta cantidad pueden pagar más por &apos;alojamiento y comida&apos; para una habitación privada o para abrir RCFEs en áreas más caras.
             </p>
             <p>
               Los miembros no elegibles para el NMOHC aún tendrán una obligación de &apos;alojamiento y comida&apos; pero la cantidad podría ser flexible dependiendo del RCFE y el nivel escalonado evaluado.
@@ -210,10 +221,10 @@ export function PrintableProgramInfoFormSpanish({
               <div>
                 <h4 className="font-semibold text-gray-900 print:text-black mb-2">Con SSI/SSP y NMOHC:</h4>
                 <ul className="list-disc list-inside space-y-1">
-                  <li>SSI/SSP aumentado a $1,626.07</li>
-                  <li>El miembro retiene $182 para necesidades personales</li>
-                  <li>RCFE recibe $1,444.07 para alojamiento y comida</li>
-                  <li>Pago mínimo: $1,447.00</li>
+                  <li>SSI/SSP aumentado a $1,661.07</li>
+                  <li>El miembro retiene $186 para necesidades personales</li>
+                  <li>RCFE recibe $1,475.07 para alojamiento y comida</li>
+                  <li>Pago mínimo: $1,475.07</li>
                 </ul>
               </div>
               <div>
@@ -252,9 +263,9 @@ export function PrintableProgramInfoFormSpanish({
                 <div>
                   <p className="font-semibold">1. Ajuste por &quot;ingreso excedente&quot; en alojamiento y comida</p>
                   <ul className="list-disc pl-5 space-y-1">
-                    <li><strong>Límite SSI:</strong> para residentes con SSI, alojamiento y comida está limitado (aprox. $1,444.07 en 2026).</li>
+                    <li><strong>Límite SSI:</strong> para residentes con SSI, alojamiento y comida está limitado (aprox. $1,475.07 en 2027).</li>
                     <li><strong>Excepción no-SSI:</strong> si hay ingresos distintos a SSI, el RCFE puede cobrar monto base más cargos contractuales.</li>
-                    <li><strong>Estrategia:</strong> aumentar la obligación de alojamiento/comida en el contrato (menos $182 de gastos personales) puede reducir ingresos contables.</li>
+                    <li><strong>Estrategia:</strong> aumentar la obligación de alojamiento/comida en el contrato (menos $186 de gastos personales) puede reducir ingresos contables.</li>
                     <li><strong>Regla práctica:</strong> pagar cerca de 90% del ingreso mensual para alojamiento/comida puede eliminar SOC; esto aplica una vez que la persona ya vive en vida asistida.</li>
                   </ul>
                 </div>

@@ -46,9 +46,9 @@ export function PrintableRoomBoardObligationFormSpanish({
               responsable de pagar al RCFE la porción de &quot;servicios de vida asistida&quot;.
             </p>
             <p>
-              Para miembros elegibles para SSI/SSP y el pago 2026 de Non-Medical Out of Home Care (NMOHC), el SSI/SSP sube
-              a $1,626.07. El miembro normalmente conserva $182 para gastos personales y el RCFE recibe el saldo de
-              $1,444.07 como pago por &quot;alojamiento y comida&quot;. Cualquier ingreso por encima de $1,444.07 no se paga como
+              Para miembros elegibles para SSI/SSP y el pago 2027 de Non-Medical Out of Home Care (NMOHC), el SSI/SSP sube
+              a $1,661.07. El miembro normalmente conserva $186 para gastos personales y el RCFE recibe el saldo de
+              $1,475.07 como pago por &quot;alojamiento y comida&quot;. Cualquier ingreso por encima de $1,475.07 no se paga como
               &quot;alojamiento y comida&quot; a menos que el miembro quiera pagar más para acceder a áreas geográficas más costosas
               o que el RCFE/ARF acepte una cantidad mayor por un cuarto privado (ya que el programa no exige cuartos privados).
             </p>

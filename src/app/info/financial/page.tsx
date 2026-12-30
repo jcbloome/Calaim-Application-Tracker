@@ -68,7 +68,7 @@ const infoSections = [
             <ul className="mt-2 list-disc pl-5 space-y-1">
               <li>
                 <span className="font-semibold">The SSI Rate Cap:</span> for residents on SSI, room and board is
-                strictly capped (around $1,444.07 for 2026).
+                strictly capped (around $1,475.07 for 2027).
               </li>
               <li>
                 <span className="font-semibold">The Non-SSI Exception:</span> if a member has income other than
@@ -76,7 +76,7 @@ const infoSections = [
               </li>
               <li>
                 <span className="font-semibold">The Strategy:</span> increasing room and board obligations on the
-                admission agreement (minus the $182 personal needs allowance) may reduce countable income.
+                admission agreement (minus the $186 personal needs allowance) may reduce countable income.
               </li>
               <li>
                 <span className="font-semibold">Practical rule of thumb:</span> paying about 90% of monthly income

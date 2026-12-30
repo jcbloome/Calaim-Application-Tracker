@@ -1,7 +1,16 @@
 /** Stricter California SNF Diversion criteria shown on program information and the CS Summary form. */
 
-export const SNF_DIVERSION_ELIGIBILITY_INTRO =
-  'Transition a member who, without this support, would need to reside in a SNF and instead transitions to an RCFE or ARF in the community (for example, from home or from the hospital).';
+export const SNF_PATHWAY_DIFFERENCE_INTRO =
+  'SNF Diversion and SNF Transition both help a member move to assisted living, an RCFE or ARF. The difference is where the member is coming from.';
+
+export const SNF_DIVERSION_PATHWAY_FIRST_SENTENCE =
+  'SNF Diversion is for a member transferring to assisted living from home, a hospital, assisted living, or another community setting.';
+
+export const SNF_DIVERSION_PATHWAY_REST =
+  'Without this support, the member would need to reside in a SNF. A hospital stay or a short-term SNF rehab stay is considered under SNF Diversion when the member otherwise meets the diversion rules.';
+
+export const SNF_TRANSITION_PATHWAY_EXPLANATION =
+  'SNF Transition is for a member transferring from a skilled nursing facility to assisted living. The member has resided in a SNF for at least 60 consecutive days. Those days may combine Medicare and Medi-Cal stays, including back-and-forth stays between the SNF and a hospital. A member recently discharged from a SNF after that 60-day stay is also considered SNF Transition.';
 
 export const SNF_DIVERSION_BASE_REQUIREMENTS = [
   'Interested in remaining in the community; and',
@@ -13,7 +22,7 @@ export const SNF_DIVERSION_CRITERIA_INTRO =
   'The state has imposed stricter SNF Diversion criteria. The Reason for Diversion notes must address the items that apply to this member.';
 
 export const SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO =
-  'The state has imposed stricter SNF Diversion eligibility requirements.';
+  'As of January, 2027, the state has imposed stricter SNF Diversion eligibility requirements.';
 
 export const SNF_DIVERSION_HOME_SUPPORT_CRITERIA = [
   'IHSS exhaustion: If the member lives in a private home or subsidized housing, the referral must document that authorized or available In-Home Supportive Services (IHSS) cannot reliably meet Activities of Daily Living (ADL) or Instrumental Activities of Daily Living (IADL) needs, making it unsafe to remain at home.',

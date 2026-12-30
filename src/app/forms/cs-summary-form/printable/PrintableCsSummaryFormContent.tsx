@@ -293,7 +293,7 @@ export function PrintableCsSummaryFormContent() {
 
                 <h3 className="text-sm font-medium text-gray-800 mt-6">Section 8: Non-Medical Out-of-Home Care (NMOHC)</h3>
                 <div className="prose prose-sm max-w-none text-gray-700 p-4 border rounded-lg bg-gray-50 text-xs mt-2">
-                    <p>Non-Medical Out-of-Home Care (NMOHC) is an SSI/SSP payment supplement for people who live in a licensed assisted living home (RCFE). In 2026 the NMOHC rate is about $1,626.07 a month; the member usually keeps about $182 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some members on SSA or SSDI whose income is below the NMOHC rate, may qualify. For eligibility rules, how to verify with Social Security, and the SSI / SSA / SSDI pathways, see Program Information (https://connectcalaim.com/info/payments).</p>
+                    <p>Non-Medical Out-of-Home Care (NMOHC) is an SSI/SSP payment supplement for people who live in a licensed assisted living home (RCFE). In 2027 the NMOHC rate is about $1,661.07 a month; the member usually keeps about $186 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some members on SSA or SSDI whose income is below the NMOHC rate, may qualify. For eligibility rules, how to verify with Social Security, and the SSI / SSA / SSDI pathways, see Program Information (https://connectcalaim.com/info/payments).</p>
                 </div>
 
                 <h3 className="text-sm font-medium text-gray-800 mt-4">Section 13: RCFE Selection</h3>
@@ -324,8 +324,8 @@ export function PrintableCsSummaryFormContent() {
                         <p>In California, if a person lives in an RCFE, the state recognizes higher costs and moves the person from the &quot;Independent Living&quot; rate to the &quot;NMOHC&quot; rate.</p>
                         <p><strong>1. Confirm Financial Eligibility (The &quot;Paper&quot; Test)</strong></p>
                         <ul className="list-disc pl-5 space-y-1">
-                            <li>Income: For 2026, total &quot;countable&quot; monthly income must be less than $1,626.07.</li>
-                            <li>Assets: As of January 1, 2026, asset limits are reinstated. An individual must have less than $2,000 in countable resources ($3,000 for a couple).</li>
+                            <li>Income: For 2027, total &quot;countable&quot; monthly income must be less than $1,661.07.</li>
+                            <li>Assets: For 2027, an individual must have less than $2,000 in countable resources ($3,000 for a couple).</li>
                             <li>Note: One car and the primary home are usually excluded.</li>
                         </ul>
                         <p><strong>2. Get a Medical Assessment (The &quot;Care&quot; Test)</strong></p>
@@ -337,13 +337,13 @@ export function PrintableCsSummaryFormContent() {
                         <ul className="list-disc pl-5 space-y-1">
                             <li>Visit a local Social Security office in person for a living arrangement interview to confirm NMOHC eligibility and the supplement amount.</li>
                             <li>Tell them the person plans to move into a licensed RCFE.</li>
-                            <li>Ask for the new SSI payment calculation based on the 2026 NMOHC rate.</li>
+                            <li>Ask for the new SSI payment calculation based on the 2027 NMOHC rate.</li>
                         </ul>
                     </div>
                     <div className="prose prose-sm max-w-none text-gray-700 space-y-3 p-4 border rounded-lg bg-gray-50 text-xs">
                         <p>The MCP member is responsible for paying the RCFE the &quot;room and board&quot; portion and the MCP is responsible for paying the RCFE the &quot;assisted living&quot; portion.</p>
-                        <p>For members eligible for SSI/SSP and the 2026 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,626.07. The member usually retains $182 for personal needs expenses and the RCFE receives the $1,444.07 balance as payment for &quot;room and board&quot;. Any income above $1,444.07 is not paid as &quot;room and board&quot; unless the member wants to pay more to access more expensive geographic areas or the RCFE/ARF agrees to a higher amount for a private room (since the program does not mandate private rooms).</p>
-                        <p>For example, Mr. Johnson is eligible for NMOHC and receives $500/month. The NMOHC will bump up the payment to the RCFE to $1,444.07 for &quot;room and board&quot; and he will retain $182 for personal needs expenses.</p>
+                        <p>For members eligible for SSI/SSP and the 2027 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,661.07. The member usually retains $186 for personal needs expenses and the RCFE receives the $1,475.07 balance as payment for &quot;room and board&quot;. Any income above $1,475.07 is not paid as &quot;room and board&quot; unless the member wants to pay more to access more expensive geographic areas or the RCFE/ARF agrees to a higher amount for a private room (since the program does not mandate private rooms).</p>
+                        <p>For example, Mr. Johnson is eligible for NMOHC and receives $500/month. The NMOHC will bump up the payment to the RCFE to $1,475.07 for &quot;room and board&quot; and he will retain $186 for personal needs expenses.</p>
                         <p>Members not eligible for the NMOHC will still have a &quot;room and board&quot; obligation but the amount could be flexible depending on the RCFE and the assessed tiered level.</p>
                         <p>Members who cannot pay any room and board portion usually are not eligible for the CS since program requirements mandate a &quot;room and board&quot; payment from the member (or their family).</p>
                         <p>Working with CalAIM is at the discretion of the RCFEs. RCFEs, especially in more expensive areas, might not participate in CalAIM. Families looking to place members in expensive real estate areas should have the realistic expectation that CalAIM RCFEs might only be located in more affordable areas. Before accepting CalAIM members, RCFEs will need to know the &quot;room and board&quot; payment.</p>

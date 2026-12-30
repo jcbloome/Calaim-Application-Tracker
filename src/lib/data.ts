@@ -2,6 +2,7 @@
 import { Acronym } from './definitions';
 
 export const acronyms: Acronym[] = [
+  { term: 'ALFT', definition: 'Assisted Living Facility Transitions' },
   { term: 'ARF', definition: 'Adult Residential Facility' },
   { term: 'CalAIM', definition: 'California Advancing and Innovating Medi-Cal' },
   { term: 'CS', definition: 'Community Supports' },

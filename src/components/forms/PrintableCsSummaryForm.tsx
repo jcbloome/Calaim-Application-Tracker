@@ -643,9 +643,9 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
             for paying the RCFE the &quot;assisted living&quot; portion.
           </p>
           <p>
-            For members eligible for SSI/SSP and the 2026 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is
-            bumped up to $1,626.07. The member usually retains $182 for personal needs expenses and the RCFE receives
-            the $1,444.07 balance as payment for &quot;room and board&quot;. Any income above $1,444.07 is not paid as &quot;room and
+            For members eligible for SSI/SSP and the 2027 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is
+            bumped up to $1,661.07. The member usually retains $186 for personal needs expenses and the RCFE receives
+            the $1,475.07 balance as payment for &quot;room and board&quot;. Any income above $1,475.07 is not paid as &quot;room and
             board&quot; unless the member wants to pay more to access more expensive geographic areas or the RCFE/ARF agrees
             to a higher amount for a private room (since the program does not mandate private rooms).
           </p>
@@ -671,8 +671,8 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
         <div className="col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black">
           <p>
             Non-Medical Out-of-Home Care (NMOHC) is an SSI/SSP payment supplement for people who live in a licensed
-            assisted living home (RCFE). In 2026 the NMOHC rate is about $1,626.07 a month; the member usually keeps
-            about $182 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some
+            assisted living home (RCFE). In 2027 the NMOHC rate is about $1,661.07 a month; the member usually keeps
+            about $186 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some
             members on SSA or SSDI whose income is below the NMOHC rate, may qualify. For eligibility rules, how to
             verify with Social Security, and the SSI / SSA / SSDI pathways, see Program Information
             (https://connectcalaim.com/info/payments).

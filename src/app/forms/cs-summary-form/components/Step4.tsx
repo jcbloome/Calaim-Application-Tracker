@@ -24,8 +24,8 @@ export default function Step4() {
           <div className="prose prose-sm max-w-none text-gray-700 p-4 border rounded-lg bg-muted/30">
             <p>
               Non-Medical Out-of-Home Care (NMOHC) is an SSI/SSP payment supplement for people who live in a licensed
-              assisted living home (RCFE). In 2026 the NMOHC rate is about $1,626.07 a month; the member usually keeps
-              about $182 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some
+              assisted living home (RCFE). In 2027 the NMOHC rate is about $1,661.07 a month; the member usually keeps
+              about $186 for personal needs and the rest goes to the RCFE for room and board. Members on SSI, and some
               members on SSA or SSDI whose income is below the NMOHC rate, may qualify. For eligibility rules, how to
               verify with Social Security, and the SSI / SSA / SSDI pathways, see Program Information:{' '}
               <a
@@ -87,7 +87,7 @@ export default function Step4() {
         <CardContent className="space-y-4">
           <div className="prose prose-sm max-w-none text-gray-700 space-y-3 p-4 border rounded-lg bg-muted/30">
             <p>The MCP member is responsible for paying the RCFE the &quot;room and board&quot; portion and the MCP is responsible for paying the RCFE the &quot;assisted living&quot; portion.</p>
-            <p>For members eligible for SSI/SSP and the 2026 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,626.07. The member usually retains $182 for personal needs expenses and the RCFE receives the $1,444.07 balance as payment for &quot;room and board&quot;. Also, members eligible for the NMOHC will pay at least $1,447.00 to the RCFE. Members who receive more than this amount can pay more for &quot;room and board&quot; for a private room or to open up RCFEs in more expensive areas.</p>
+            <p>For members eligible for SSI/SSP and the 2027 Non-Medical Out of Home Care payment (NMOHC), SSI/SSP is bumped up to $1,661.07. The member usually retains $186 for personal needs expenses and the RCFE receives the $1,475.07 balance as payment for &quot;room and board&quot;. Also, members eligible for the NMOHC will pay at least $1,475.07 to the RCFE. Members who receive more than this amount can pay more for &quot;room and board&quot; for a private room or to open up RCFEs in more expensive areas.</p>
             <p>Members not eligible for the NMOHC will still have a &quot;room and board&quot; obligation but the amount could be flexible depending on the RCFE and the assessed tiered level.</p>
             <p>Members who cannot pay any room and board portion usually are not eligible for the CS since program requirements mandate a &quot;room and board&quot; payment from the member (or their family).</p>
             <p>Working with CalAIM is at the discretion of the RCFEs. RCFEs, especially in more expensive areas, might not participate in CalAIM. Families looking to place members in expensive real estate areas should have the realistic expectation that CalAIM RCFEs might only be located in more affordable areas. Before accepting CalAIM members, RCFEs will need to know the &quot;room and board&quot; payment.</p>

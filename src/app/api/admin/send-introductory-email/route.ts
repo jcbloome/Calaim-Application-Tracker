@@ -449,7 +449,7 @@ function buildDefaultDraft(params: {
         "1) 602 (Physician's Report), filled out by Primary Care Provider",
         '2) Liability forms, filled out by member or POA',
         "3) Proof of income (3 months of bank statements showing Social Security income).",
-        `4) Please call the Social Security office and ask whether the member is eligible for Non-Medical Out of Home Care Payment (NMOHC), which is a supplemental Social Security payment for members who move to assisted living and receive less than $1,620/month. This can increase the member's room-and-board payment to the RCFE. Kaiser pays the assisted living portion, and both the room-and-board and assisted-living payments support the RCFE.`,
+        `4) Please call the Social Security office and ask whether the member is eligible for Non-Medical Out of Home Care Payment (NMOHC), which is a supplemental Social Security payment for members who move to assisted living and receive less than $1,661.07/month. This can increase the member's room-and-board payment to the RCFE. Kaiser pays the assisted living portion, and both the room-and-board and assisted-living payments support the RCFE.`,
         '',
         '2nd Step: Assessment and RCFE Contracting and Member Move-In',
         '',

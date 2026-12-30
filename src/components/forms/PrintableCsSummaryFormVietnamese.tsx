@@ -303,14 +303,14 @@ export function PrintableCsSummaryFormVietnamese({
         key: 'nmohc-info',
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
-        React.createElement('p', { key: 'nmohc-1' }, 'Non-Medical Out of Home Care (NMOHC) la khoan bo sung SSI/SSP cho nguoi song tai co so song ho tro co cap phep (RCFE). Nam 2026 muc NMOHC khoang $1,626.07/thang; thanh vien thuong giu khoang $182 cho chi phi ca nhan, phan con lai tra cho RCFE cho "an o". Thanh vien co SSI, va mot so thanh vien co SSA hoac SSDI voi thu nhap thap hon muc NMOHC, co the du dieu kien. De biet dieu kien, cach xac minh voi So An Sinh Xa Hoi va cac huong SSI / SSA / SSDI, xem Thong tin Chuong trinh (https://connectcalaim.com/info/payments).')
+        React.createElement('p', { key: 'nmohc-1' }, 'Non-Medical Out of Home Care (NMOHC) la khoan bo sung SSI/SSP cho nguoi song tai co so song ho tro co cap phep (RCFE). Nam 2027 muc NMOHC khoang $1,661.07/thang; thanh vien thuong giu khoang $186 cho chi phi ca nhan, phan con lai tra cho RCFE cho "an o". Thanh vien co SSI, va mot so thanh vien co SSA hoac SSDI voi thu nhap thap hon muc NMOHC, co the du dieu kien. De biet dieu kien, cach xac minh voi So An Sinh Xa Hoi va cac huong SSI / SSA / SSDI, xem Thong tin Chuong trinh (https://connectcalaim.com/info/payments).')
       ]),
       React.createElement('div', {
         key: 'room-board-info',
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-2'
       }, [
         React.createElement('p', { key: 'rb-1' }, 'Thanh vien MCP chiu trach nhiem thanh toan phan "an o", va MCP thanh toan phan "song ho tro" cho RCFE.'),
-        React.createElement('p', { key: 'rb-2' }, 'Voi thanh vien du dieu kien SSI/SSP va NMOHC 2026, muc SSI/SSP la $1,626.07. Thanh vien thuong giu $182 cho chi phi ca nhan; RCFE nhan $1,444.07 cho "an o". Thu nhap vuot $1,444.07 co the dong them cho khu vuc gia cao hoac phong rieng neu RCFE/ARF dong y.'),
+        React.createElement('p', { key: 'rb-2' }, 'Voi thanh vien du dieu kien SSI/SSP va NMOHC 2027, muc SSI/SSP la $1,661.07. Thanh vien thuong giu $186 cho chi phi ca nhan; RCFE nhan $1,475.07 cho "an o". Thu nhap vuot $1,475.07 co the dong them cho khu vuc gia cao hoac phong rieng neu RCFE/ARF dong y.'),
         React.createElement('p', { key: 'rb-3' }, 'Thanh vien khong du dieu kien NMOHC van co nghia vu dong gop an o, nhung muc co the linh hoat theo RCFE va muc danh gia cham soc.'),
         React.createElement('p', { key: 'rb-4' }, 'Thanh vien khong the dong bat ky phan an o nao thuong khong du dieu kien CS, vi chuong trinh yeu cau co dong gop an o tu thanh vien (hoac gia dinh).'),
         React.createElement('p', { key: 'rb-5' }, 'RCFE tham gia CalAIM theo quyet dinh rieng cua tung co so. Dac biet o khu vuc dat do, co the it co so tham gia. Gia dinh nen ky vong thuc te rang co so CalAIM co the nam o khu vuc chi phi hop ly hon.')
