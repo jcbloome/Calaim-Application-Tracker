@@ -1,9 +1,15 @@
 import { PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 import {
+  attachKaiserPdfJavaScriptActions,
+  ensureKaiserKpTierDropdownInteractive,
+} from '@/lib/kaiser-cover-sheet-pdf-js';
+import {
   buildKaiserMaxExpenseCalculateScript,
   buildKaiserTierApplyInlineScript,
   buildKaiserTierCalcAcrobatScript,
   buildKaiserTierDropdownChangeScript,
+  buildKaiserTierFormatScript,
+  buildKaiserTierValidateScript,
   buildKaiserTotalCostsCalculateScript,
   computeCoverSheetTotalCosts,
   dropdownOptionsLookLikeTiers,
@@ -120,31 +126,12 @@ export type UpgradeKaiserCoverSheetResult = {
   roomBoardSource: 'pdf' | 'override' | 'none';
 };
 
-function makeJsAction(pdfDoc: PDFDocument, script: string) {
-  return pdfDoc.context.obj({
-    Type: 'Action',
-    S: 'JavaScript',
-    JS: PDFString.of(script),
-  });
-}
-
 function attachFieldAdditionalActions(
   pdfDoc: PDFDocument,
   field: AcroFieldWithDict | null | undefined,
   actions: Record<string, string>
 ) {
-  try {
-    const dict = field?.acroField?.dict;
-    if (!dict || typeof dict.set !== 'function') return;
-    const entries: Record<string, ReturnType<typeof makeJsAction>> = {};
-    for (const [key, script] of Object.entries(actions)) {
-      if (!script) continue;
-      entries[key] = makeJsAction(pdfDoc, script);
-    }
-    dict.set(PDFName.of('AA'), pdfDoc.context.obj(entries as any));
-  } catch {
-    // Keep upgrading if one widget cannot accept an action.
-  }
+  attachKaiserPdfJavaScriptActions(pdfDoc, field, actions);
 }
 
 function readText(field: AcroFieldWithDict | null | undefined): string {
@@ -257,6 +244,8 @@ export async function upgradeKaiserCoverSheetPdf(
   for (const name of KAISER_COVER_YES_NO_DROPDOWN_NAMES) {
     ensureYesNoDropdownOptions(getField(name));
   }
+  ensureKaiserKpTierDropdownInteractive(authKp);
+  ensureKaiserKpTierDropdownInteractive(reauthKp);
   ensureKpTierOptions(authKp);
   ensureKpTierOptions(reauthKp);
   const reauthMax = reauthMaxResolved.field;
@@ -389,17 +378,46 @@ export async function upgradeKaiserCoverSheetPdf(
     bakedRoomBoard,
   });
 
+  const authTierFormat = buildKaiserTierFormatScript({
+    tierField: authKpName,
+    maxField: authMaxName,
+    roomBoardField: KAISER_COVER_AUTH_ROOM_BOARD_FIELD,
+    totalField: authTotalName,
+    bakedRoomBoard,
+  });
+  const reauthTierFormat = buildKaiserTierFormatScript({
+    tierField: reauthKpName,
+    maxField: reauthMaxName,
+    roomBoardField: reauthRoomName,
+    totalField: reauthTotalName,
+    bakedRoomBoard,
+  });
+  const authTierValidate = buildKaiserTierValidateScript({
+    tierField: authKpName,
+    maxField: authMaxName,
+    roomBoardField: KAISER_COVER_AUTH_ROOM_BOARD_FIELD,
+    totalField: authTotalName,
+    bakedRoomBoard,
+  });
+  const reauthTierValidate = buildKaiserTierValidateScript({
+    tierField: reauthKpName,
+    maxField: reauthMaxName,
+    roomBoardField: reauthRoomName,
+    totalField: reauthTotalName,
+    bakedRoomBoard,
+  });
+
   attachFieldAdditionalActions(pdfDoc, authKp, {
     K: authTierChange,
-    F: authTierChange,
-    V: authTierChange,
+    F: authTierFormat,
+    V: authTierValidate,
     U: authApply,
     Bl: authApply,
   });
   attachFieldAdditionalActions(pdfDoc, reauthKp, {
     K: reauthTierChange,
-    F: reauthTierChange,
-    V: reauthTierChange,
+    F: reauthTierFormat,
+    V: reauthTierValidate,
     U: reauthApply,
     Bl: reauthApply,
   });
@@ -467,6 +485,11 @@ export async function upgradeKaiserCoverSheetPdf(
   } catch {
     // ignore
   }
+
+  ensureKaiserKpTierDropdownInteractive(authKp);
+  ensureKaiserKpTierDropdownInteractive(reauthKp);
+  ensureKpTierOptions(authKp);
+  ensureKpTierOptions(reauthKp);
 
   const bytes = await pdfDoc.save({ updateFieldAppearances: false, useObjectStreams: false });
   return {

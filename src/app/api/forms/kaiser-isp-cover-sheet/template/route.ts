@@ -26,6 +26,8 @@ import {
   buildKaiserTierApplyInlineScript,
   buildKaiserTierCalcAcrobatScript,
   buildKaiserTierDropdownChangeScript,
+  buildKaiserTierFormatScript,
+  buildKaiserTierValidateScript,
   buildKaiserTotalCostsCalculateScript,
   computeCoverSheetTotalCosts,
   dropdownOptionsLookLikeCounties,
@@ -47,6 +49,10 @@ import {
   KAISER_COVER_YES_NO_OPTIONS,
 } from '@/lib/kaiser-cover-sheet-tier-rates';
 import { KAISER_COVER_TEMPLATE_SETTINGS_DOC } from '@/lib/kaiser-isp-cover-sheet-template';
+import {
+  attachKaiserPdfJavaScriptActions,
+  ensureKaiserKpTierDropdownInteractive,
+} from '@/lib/kaiser-cover-sheet-pdf-js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -398,32 +404,13 @@ type AcroFieldWithDict = {
   ref?: unknown;
 };
 
-function makeJsAction(pdfDoc: PDFDocument, script: string) {
-  return pdfDoc.context.obj({
-    Type: 'Action',
-    S: 'JavaScript',
-    JS: PDFString.of(script),
-  });
-}
-
 /** Merge Acrobat Additional-Actions (AA) entries onto a field without wiping existing ones. */
 function attachFieldAdditionalActions(
   pdfDoc: PDFDocument,
   field: AcroFieldWithDict | null | undefined,
   actions: Record<string, string>
 ) {
-  try {
-    const dict = field?.acroField?.dict;
-    if (!dict || typeof dict.set !== 'function') return;
-    const entries: Record<string, ReturnType<typeof makeJsAction>> = {};
-    for (const [key, script] of Object.entries(actions)) {
-      if (!script) continue;
-      entries[key] = makeJsAction(pdfDoc, script);
-    }
-    dict.set(PDFName.of('AA'), pdfDoc.context.obj(entries as any));
-  } catch {
-    // Keep generating if one widget cannot accept an action.
-  }
+  attachKaiserPdfJavaScriptActions(pdfDoc, field, actions);
 }
 
 function isTextFieldLike(field: unknown): field is TextFieldLike {
@@ -574,6 +561,7 @@ function isPlaceholderDropdownOption(value: unknown): boolean {
 function resetKaiserOnlyDropdown(field: DropdownFieldLike): void {
   try {
     if (typeof field.disableReadOnly === 'function') field.disableReadOnly();
+    ensureKaiserKpTierDropdownInteractive(field);
     ensureKaiserKpTierDropdownOptions(field);
     const options = field.getOptions();
     if (!Array.isArray(options) || options.length === 0) return;
@@ -1297,17 +1285,46 @@ export async function GET(req: NextRequest) {
       // K=Keystroke, F=Format, V=Validate, U=MouseUp, Bl=Blur — cover Acrobat combo-box
       // commit paths so Max Tier Expenses / Total fill as soon as KP picks a tier (no
       // need to click into Max Tier Expenses to force a recalculation).
+      const authTierFormat = buildKaiserTierFormatScript({
+        tierField: KAISER_COVER_AUTH_KP_TIER_FIELD,
+        maxField: KAISER_COVER_AUTH_MAX_EXPENSE_FIELD,
+        roomBoardField: KAISER_COVER_AUTH_ROOM_BOARD_FIELD,
+        totalField: KAISER_COVER_AUTH_TOTAL_FIELD,
+        bakedRoomBoard,
+      });
+      const reauthTierFormat = buildKaiserTierFormatScript({
+        tierField: KAISER_COVER_REAUTH_KP_TIER_FIELD,
+        maxField: KAISER_COVER_REAUTH_MAX_EXPENSE_FIELD,
+        roomBoardField: KAISER_COVER_REAUTH_ROOM_BOARD_FIELD,
+        totalField: KAISER_COVER_REAUTH_TOTAL_FIELD,
+        bakedRoomBoard,
+      });
+      const authTierValidate = buildKaiserTierValidateScript({
+        tierField: KAISER_COVER_AUTH_KP_TIER_FIELD,
+        maxField: KAISER_COVER_AUTH_MAX_EXPENSE_FIELD,
+        roomBoardField: KAISER_COVER_AUTH_ROOM_BOARD_FIELD,
+        totalField: KAISER_COVER_AUTH_TOTAL_FIELD,
+        bakedRoomBoard,
+      });
+      const reauthTierValidate = buildKaiserTierValidateScript({
+        tierField: KAISER_COVER_REAUTH_KP_TIER_FIELD,
+        maxField: KAISER_COVER_REAUTH_MAX_EXPENSE_FIELD,
+        roomBoardField: KAISER_COVER_REAUTH_ROOM_BOARD_FIELD,
+        totalField: KAISER_COVER_REAUTH_TOTAL_FIELD,
+        bakedRoomBoard,
+      });
+
       attachFieldAdditionalActions(pdfDoc, authKp, {
         K: authTierChange,
-        F: authTierChange,
-        V: authTierChange,
+        F: authTierFormat,
+        V: authTierValidate,
         U: authApply,
         Bl: authApply,
       });
       attachFieldAdditionalActions(pdfDoc, reauthKp, {
         K: reauthTierChange,
-        F: reauthTierChange,
-        V: reauthTierChange,
+        F: reauthTierFormat,
+        V: reauthTierValidate,
         U: reauthApply,
         Bl: reauthApply,
       });
@@ -1364,7 +1381,10 @@ export async function GET(req: NextRequest) {
         if (!isDropdownFieldLike(field)) continue;
         if (typeof field.disableReadOnly === 'function') field.disableReadOnly();
         const name = String((field as { getName?: () => string }).getName?.() || '');
-        if (KP_ONLY_DROPDOWN_NAMES.has(name)) resetKaiserOnlyDropdown(field);
+        if (KP_ONLY_DROPDOWN_NAMES.has(name)) {
+          ensureKaiserKpTierDropdownInteractive(field);
+          resetKaiserOnlyDropdown(field);
+        }
       } catch {
         // ignore
       }
@@ -1439,7 +1459,10 @@ export async function GET(req: NextRequest) {
       }
       for (const kpName of KP_ONLY_DROPDOWN_NAMES) {
         const kpField = getFieldMaybe(kpName);
-        if (kpField && isDropdownFieldLike(kpField)) resetKaiserOnlyDropdown(kpField);
+        if (kpField && isDropdownFieldLike(kpField)) {
+          ensureKaiserKpTierDropdownInteractive(kpField);
+          resetKaiserOnlyDropdown(kpField);
+        }
       }
       form.updateFieldAppearances(font);
       // Bake county AFTER updateFieldAppearances so Chrome does not keep a stale placeholder stream.
@@ -1461,6 +1484,14 @@ export async function GET(req: NextRequest) {
       }
     } catch (finalTotalsError) {
       console.warn('[kaiser-isp-cover-sheet/template] final Total Costs appearance pass failed', finalTotalsError);
+    }
+
+    for (const kpName of KP_ONLY_DROPDOWN_NAMES) {
+      const kpField = getFieldMaybe(kpName);
+      if (kpField && isDropdownFieldLike(kpField)) {
+        ensureKaiserKpTierDropdownInteractive(kpField);
+        resetKaiserOnlyDropdown(kpField);
+      }
     }
 
     try {

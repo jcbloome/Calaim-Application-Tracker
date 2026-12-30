@@ -413,6 +413,40 @@ try{
 `.trim();
 }
 
+/** Format must write event.value or Acrobat can leave the combo box looking unchanged. */
+export function buildKaiserTierFormatScript(opts: {
+  tierField: string;
+  maxField: string;
+  roomBoardField: string;
+  totalField: string;
+  bakedRoomBoard?: string;
+}): string {
+  return `
+try{
+  if (typeof event != "undefined") {
+    var formatted = event.value != null ? String(event.value) : "";
+    if (!formatted && event.change != null) formatted = String(event.change);
+    event.value = formatted;
+  }
+}catch(eFmt){}
+${buildKaiserTierDropdownChangeScript(opts)}
+`.trim();
+}
+
+/** Validate must keep event.rc true so Kaiser can commit Tier 1–5. */
+export function buildKaiserTierValidateScript(opts: {
+  tierField: string;
+  maxField: string;
+  roomBoardField: string;
+  totalField: string;
+  bakedRoomBoard?: string;
+}): string {
+  return `
+try{ if (typeof event != "undefined") event.rc = true; }catch(eVal){}
+${buildKaiserTierDropdownChangeScript(opts)}
+`.trim();
+}
+
 export function buildKaiserTierCalcAcrobatScript(opts?: { bakedRoomBoard?: string }): string {
   return `
 ${acrobatHelpersBlock({ bakedRoomBoard: opts?.bakedRoomBoard })}
