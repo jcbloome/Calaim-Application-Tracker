@@ -13,7 +13,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, updateDoc } from 'firebase/firestore';
 import { appConfirm, appAlert } from '@/components/AppDialogHost';
-import { MisdirectedSouthResendCard } from './components/MisdirectedSouthResendCard';
 
 type EmailLogEntry = {
   id: string;
@@ -235,7 +234,7 @@ function isAuthReceived(row: EmailLogEntry): boolean {
 }
 
 function KaiserReferralEmailLogsPageContent() {
-  const { isAdmin, isSuperAdmin, isUserLoading } = useAdmin();
+  const { isAdmin, isUserLoading } = useAdmin();
   const firestore = useFirestore();
   const [logs, setLogs] = useState<EmailLogEntry[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'failure'>('all');
@@ -466,8 +465,6 @@ function KaiserReferralEmailLogsPageContent() {
           <Button variant="outline" size="sm">Back to All Email Logs</Button>
         </Link>
       </div>
-
-      {isSuperAdmin ? <MisdirectedSouthResendCard /> : null}
 
       <Card>
         <CardHeader>
