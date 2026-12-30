@@ -32,7 +32,7 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-30
 
-- **Recorded the Kaiser South misspelled-address card removal handoff hash commit in the handoff.** The hash record for `be8cf044` is in `7c807c4d`. Files: `handoff.md`. Commit: pending.
+- **Recorded the Kaiser South misspelled-address card removal handoff hash commit in the handoff.** The hash record for `be8cf044` is in `7c807c4d`. Files: `handoff.md`. Commit: `31e1954b`.
 
 - **Recorded the Kaiser South misspelled-address card removal commit hash.** That work is in `be8cf044`. Files: `handoff.md`. Commit: `7c807c4d`.
 
