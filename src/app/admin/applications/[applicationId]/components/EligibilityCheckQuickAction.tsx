@@ -158,7 +158,6 @@ export function EligibilityCheckQuickAction({
   eligibilityPrimaryEmail,
   eligibilitySubmitterName,
   eligibilityPrimaryName,
-  eligibilityNoteStaffName,
   eligibilityNoteStaffTitle,
   eligibilityNoteStaffEmail,
   eligibilityRequirements,

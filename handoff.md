@@ -32,6 +32,8 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-29
 
+- **Cleared unused eligibility and Kaiser manager lint errors that blocked the push.** The eligibility preview no longer reads the unused staff-name prop, and the admin layout no longer keeps unused Kaiser manager checks after the shared queue helper. Files: `src/app/admin/applications/[applicationId]/components/EligibilityCheckQuickAction.tsx`, `src/app/admin/layout.tsx`, `handoff.md`. Commit: pending.
+
 - **Recorded the eligibility workflow commit hash.** The eligibility note, ineligible-application, Kaiser manager action, and screenshot listing changes are in `78526c8e`. Files: `handoff.md`. Commit: `d41fc70d`.
 
 - **Eligibility screenshot upload no longer lists the generated packet as a second screenshot.** Uploading one screenshot still stores the image and can create a packet PDF, but the eligibility card and note email list only the screenshot. A second upload click while the first upload is still running is ignored. Files: `src/app/admin/applications/[applicationId]/page.tsx`, `handoff.md`. Verified: `tsc`; on Anthony Brown, the eligibility card shows **Uploaded screenshot (1)** and the note email list shows only **Brown, Anthony - 10527824 - Eligibility Screenshot 1.png**. No new screenshot was uploaded. Commit: `78526c8e`.

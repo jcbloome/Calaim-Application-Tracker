@@ -872,14 +872,6 @@ function AdminHeader() {
           .trim()
           .toLowerCase()
           .replace(/\s+/g, ' ');
-      const hasAliasHit = (value: string, aliases: string[]) => {
-        const normalized = normalizeIdentity(value);
-        if (!normalized) return false;
-        return aliases.some((alias) => {
-          const a = normalizeIdentity(alias);
-          return Boolean(a) && (normalized === a || normalized.includes(a));
-        });
-      };
       let nextKaiserManagerDocActions = 0;
       const nextKaiserManagerDocs: Array<{ memberName: string; url: string; count: number }> = [];
       const unassignedKaiserDocs: Array<{ memberName: string; docs: string[]; url: string; newUser: boolean }> = [];
@@ -1008,24 +1000,6 @@ function AdminHeader() {
         };
         const nonSummaryPendingDocs = forms.filter((form: any) => isDocStillNeedingReview(form));
         const unacknowledgedDocsCount = nonSummaryPendingDocs.length;
-        const isRequiresRevision = String(app?.status || '').trim().toLowerCase() === 'requires revision';
-        const hasRevisionPhase = forms.some((form: any) => {
-          const formStatus = String(form?.status || '').trim().toLowerCase();
-          if (formStatus === 'requires revision') return true;
-          return Boolean(String(form?.revisionRequestedAt || '').trim() || String(form?.revisionRequestedReason || '').trim());
-        });
-        const kaiserStatusNormalized = String(app?.kaiserStatus || app?.Kaiser_Status || '').trim().toLowerCase();
-        const referralSubmission = app?.kaiserReferralSubmission || {};
-        const referralStep5 = app?.kaiserReferralStep5 || {};
-        const referralAlreadySent = Boolean(
-          referralSubmission?.submitted ||
-            referralSubmission?.submittedAt ||
-            referralSubmission?.submittedAtIso ||
-            referralSubmission?.providerMessageId ||
-            referralStep5?.acknowledged ||
-            referralStep5?.acknowledgedAt ||
-            referralStep5?.acknowledgedAtIso
-        );
         if (isKaiserManagerActionRequired(app, unacknowledgedDocsCount)) {
           nextKaiserManagerDocActions += unacknowledgedDocsCount;
           nextKaiserManagerDocs.push({
