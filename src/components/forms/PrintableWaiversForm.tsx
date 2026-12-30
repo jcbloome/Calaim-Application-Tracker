@@ -291,11 +291,11 @@ export function PrintableWaiversForm({
           <p>
             CalAIM applicants must have a zero Medi-Cal Share of Cost (SOC) before enrollment can proceed. Monthly
             income helps determine if there may be a Medi-Cal Share of Cost (SOC). Generally, a monthly income of more
-            than $1,801 (single)/$2,433 (couple) will have a Medi-Cal SOC.
+            than $1,856 (single)/$2,510 (couple) will have a Medi-Cal SOC. These current limits stay in effect until April 1, 2027.
           </p>
           <p className="text-xs text-gray-700 print:text-black">
-            If the member&apos;s monthly income is over $1,801, the family should confirm there is no Medi-Cal SOC. For
-            example, a Medicare Part B deduction (about $200) can reduce countable income and SOC.
+            If the member&apos;s monthly income is over $1,856, the family should confirm there is no Medi-Cal SOC. For
+            example, a Medicare Part B deduction ($209.40 in 2027) can reduce countable income and SOC.
           </p>
           <p className="text-xs text-gray-700 print:text-black">
             Families can go to benefitscal.com to see if there is Medi-Cal SOC.

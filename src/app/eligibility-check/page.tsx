@@ -382,7 +382,7 @@ export default function EligibilityCheckPage() {
                 {/* SOC Threshold */}
                 <div className="p-3 bg-orange-100 rounded-md border border-orange-300">
                   <p className="font-semibold text-orange-900 mb-1">SOC Threshold:</p>
-                  <p>Share of Cost is usually triggered if a member receives more than <strong>$1,856/month</strong>, although this can vary by county and circumstances.</p>
+                  <p>Share of Cost is usually triggered if a member receives more than <strong>$1,856/month</strong> as a single person, or <strong>$2,510/month</strong> as a couple, although this can vary by county and circumstances. These current limits stay in effect until the 2027 federal poverty levels take effect on April 1, 2027.</p>
                 </div>
                 
                 {/* SNF Considerations */}

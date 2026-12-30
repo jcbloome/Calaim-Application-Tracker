@@ -349,7 +349,7 @@ export function PrintableCsSummaryFormContent() {
                         <p>Working with CalAIM is at the discretion of the RCFEs. RCFEs, especially in more expensive areas, might not participate in CalAIM. Families looking to place members in expensive real estate areas should have the realistic expectation that CalAIM RCFEs might only be located in more affordable areas. Before accepting CalAIM members, RCFEs will need to know the &quot;room and board&quot; payment.</p>
                     </div>
                     <div className="p-3 border border-gray-300 text-xs text-gray-700 mb-2">
-                        Proof of income (annual award letter or 3 months of bank statements showing Social Security income) is required by some managed care plans. If income is above approximately $1,800, this might trigger Medi-Cal Share of Cost which needs to be resolved before applying for CalAIM. See Program Information: https://connectcalaim.com/info/eligibility
+                        Proof of income (annual award letter or 3 months of bank statements showing Social Security income) is required by some managed care plans. If income is above approximately $1,856 for a single person, or $2,510 for a couple, this might trigger Medi-Cal Share of Cost which needs to be resolved before applying for CalAIM. These current limits stay in effect until April 1, 2027. See Program Information: https://connectcalaim.com/info/eligibility
                     </div>
                 </div>
             </div>

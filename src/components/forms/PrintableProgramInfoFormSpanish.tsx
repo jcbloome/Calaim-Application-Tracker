@@ -258,7 +258,25 @@ export function PrintableProgramInfoFormSpanish({
               Reform (CANHR) en <a href="https://canhr.org/understanding-the-share-of-cost-for-medi-cal/" target="_blank" rel="noopener noreferrer" className="text-blue-600 print:text-blue-800 hover:underline">https://canhr.org/understanding-the-share-of-cost-for-medi-cal/</a> o contacte a su trabajador de caso.
             </p>
             <div className="mt-3 rounded border border-zinc-300 bg-white p-3">
-              <h4 className="font-semibold text-gray-900 print:text-black">Estrategias adicionales para reducir SOC</h4>
+              <h4 className="font-semibold text-gray-900 print:text-black">Programa para Personas con Discapacidad que Trabajan del 250% (WDP)</h4>
+              <p className="mt-1">
+                Para muchas personas mayores y con discapacidades, un ingreso mensual superior a <strong>$1,856</strong> para una persona, o <strong>$2,510</strong> para una pareja, genera una Participación en el Costo alta. Estos límites actuales siguen vigentes hasta que los niveles federales de pobreza de 2027 entren en vigor el 1 de abril de 2027. El Programa WDP del 250% puede eliminar ese costo.
+              </p>
+              <ul className="mt-2 list-disc pl-5 space-y-1">
+                <li><strong>Ingreso permitido:</strong> el ingreso neto contable debe ser inferior al 250% del Nivel Federal de Pobreza, unos <strong>$3,325</strong> al mes para una persona y <strong>$4,510</strong> para una pareja, con prima mensual de $0 y SOC de $0. Estos límites de 2026 siguen vigentes hasta el 31 de marzo de 2027. DHCS aplica las cifras de pobreza de 2027 a este programa el 1 de abril de 2027. El aumento por costo de vida del Seguro Social de 2027 no se cuenta para la elegibilidad del WDP hasta esa fecha.</li>
+                <li><strong>Trabajo:</strong> no se requiere un empleo de tiempo completo. No hay mínimo de horas ni de pago. El trabajo puede incluir tareas para un amigo, vecino o familiar.</li>
+                <li><strong>Protección de ingresos:</strong> el ingreso por discapacidad, incluido SSDI, no se cuenta. Otros ingresos no derivados del trabajo, como una pensión, deben quedar por debajo del estándar SSI/SSP 2027 de vida independiente de <strong>$1,268.94</strong>.</li>
+                <li><strong>Límite de activos:</strong> los activos contables deben ser inferiores a <strong>$130,000</strong> para una persona y <strong>$195,000</strong> para una pareja, al menos hasta el 30 de junio de 2027. Un límite menor de $21,000 / $31,000 está programado no antes del 1 de julio de 2027.</li>
+              </ul>
+              <p className="mt-2 font-semibold">Para cambiar de un plan con Participación en el Costo</p>
+              <p>No necesita una solicitud nueva de Medi-Cal. Siga estos pasos con la oficina del condado:</p>
+              <ol className="mt-1 list-decimal pl-5 space-y-1">
+                <li><strong>Reúna prueba de trabajo.</strong> Basta un talón de pago, registros de trabajo por cuenta propia, o una nota firmada y fechada de un amigo, vecino o familiar que indique el trabajo realizado y cuánto le pagaron.</li>
+                <li><strong>Confirme los límites de ingreso y activos de arriba.</strong> El ingreso neto contable debe quedar bajo el límite actual del 250%, otros ingresos no derivados del trabajo bajo $1,268.94, y los activos contables bajo $130,000 para una persona.</li>
+                <li><strong>Contacte a su trabajador de Medi-Cal del condado.</strong> Llame, entre a BenefitsCal o visite la oficina y diga: <strong>&quot;Tengo una discapacidad, estoy trabajando y quiero que me evalúen para el Programa para Personas con Discapacidad que Trabajan del 250% para eliminar mi Participación en el Costo.&quot;</strong></li>
+                <li><strong>Entregue la prueba de trabajo.</strong> Súbala por BenefitsCal, envíela por correo o llévela a la oficina del condado. Si necesita ayuda para que el condado procese el cambio, llame a la Unidad de Apoyo del Programa WDP de DHCS al (916) 445-9891.</li>
+              </ol>
+              <h4 className="mt-4 font-semibold text-gray-900 print:text-black">Estrategias adicionales para reducir SOC</h4>
               <div className="mt-2 space-y-3">
                 <div>
                   <p className="font-semibold">1. Ajuste por &quot;ingreso excedente&quot; en alojamiento y comida</p>
@@ -273,14 +291,14 @@ export function PrintableProgramInfoFormSpanish({
                   <p className="font-semibold">2. Comprar seguro suplementario</p>
                   <ul className="list-disc pl-5 space-y-1">
                     <li>Primas dentales/visión/salud pueden ser deducibles por el condado.</li>
-                    <li>Verifique que primas de Medicare Parte B/D estén incluidas por el trabajador de elegibilidad.</li>
+                    <li>Verifique que primas de Medicare Parte B/D estén incluidas por el trabajador de elegibilidad. La prima de Medicare Parte B de 2027 es $209.40.</li>
                   </ul>
                 </div>
                 <div>
                   <p className="font-semibold">3. Usar protecciones de empobrecimiento conyugal (HCBS)</p>
                   <ul className="list-disc pl-5 space-y-1">
                     <li><strong>Exclusión de ingresos del cónyuge en comunidad:</strong> el SOC se calcula con ingreso contable del cónyuge solicitante.</li>
-                    <li><strong>Asignación MMMNA:</strong> si ingreso del cónyuge en comunidad es menor de <strong>$4,066.50</strong> (MMMNA 2026), se puede asignar ingreso para llegar a ese piso.</li>
+                    <li><strong>Asignación MMMNA:</strong> si ingreso del cónyuge en comunidad es menor de <strong>$4,218</strong> (MMMNA 2027), se puede asignar ingreso para llegar a ese piso. La asignación de recursos del cónyuge en comunidad de 2027 es $168,720.</li>
                     <li><strong>Resultado SOC:</strong> al aplicar correctamente estas protecciones, el SOC suele bajar significativamente y puede llegar a $0.</li>
                   </ul>
                 </div>

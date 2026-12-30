@@ -235,7 +235,25 @@ export function PrintableProgramInfoFormVietnamese({
               De tim hieu cach giam SOC, truy cap <a href="https://canhr.org/understanding-the-share-of-cost-for-medi-cal/" target="_blank" rel="noopener noreferrer" className="text-blue-600 print:text-blue-800 hover:underline">https://canhr.org/understanding-the-share-of-cost-for-medi-cal/</a> hoac lien he nhan vien phu trach ho so.
             </p>
             <div className="mt-3 rounded border border-zinc-300 bg-white p-3">
-              <h4 className="font-semibold text-gray-900 print:text-black">Cac chien luoc bo sung giam SOC</h4>
+              <h4 className="font-semibold text-gray-900 print:text-black">Chuong trinh Nguoi Khuyet Tat Di Lam 250% (WDP)</h4>
+              <p className="mt-1">
+                Nhieu nguoi cao tuoi va nguoi khuyet tat co thu nhap hang thang tren <strong>$1,856</strong> cho mot nguoi, hoac <strong>$2,510</strong> cho mot cap, se co SOC cao. Cac muc hien tai nay van ap dung den khi muc ngheo lien bang nam 2027 co hieu luc vao ngay 1 thang 4 nam 2027. Chuong trinh WDP 250% co the xoa khoan SOC do.
+              </p>
+              <ul className="mt-2 list-disc pl-5 space-y-1">
+                <li><strong>Thu nhap duoc phep:</strong> thu nhap rong tinh vao phai duoi 250% muc ngheo lien bang, khoang <strong>$3,325</strong>/thang cho mot nguoi va <strong>$4,510</strong> cho mot cap, voi phi hang thang $0 va SOC $0. Cac muc nam 2026 nay van ap dung den het ngay 31 thang 3 nam 2027. DHCS ap dung muc ngheo nam 2027 cho chuong trinh nay vao ngay 1 thang 4 nam 2027. Muc tang chi phi sinh hoat An Sinh Xa Hoi nam 2027 khong duoc tinh cho dieu kien WDP den ngay do.</li>
+                <li><strong>Viec lam:</strong> khong can viec toan thoi gian. Khong co so gio toi thieu hay muc luong toi thieu. Viec lam co the la giup ban be, hang xom hoac nguoi than.</li>
+                <li><strong>Bao ve thu nhap:</strong> thu nhap khuyet tat, ke ca SSDI, khong duoc tinh. Thu nhap khong tu viec lam khac, nhu luong huu, phai duoi muc SSI/SSP song doc lap nam 2027 la <strong>$1,268.94</strong>.</li>
+                <li><strong>Gioi han tai san:</strong> tai san tinh vao phai duoi <strong>$130,000</strong> cho mot nguoi va <strong>$195,000</strong> cho mot cap, it nhat den ngay 30 thang 6 nam 2027. Muc thap hon $21,000 / $31,000 duoc len lich khong som hon ngay 1 thang 7 nam 2027.</li>
+              </ul>
+              <p className="mt-2 font-semibold">Cach chuyen tu chuong trinh co SOC</p>
+              <p>Khong can nop don Medi-Cal moi. Lam theo cac buoc sau voi van phong huyen:</p>
+              <ol className="mt-1 list-decimal pl-5 space-y-1">
+                <li><strong>Chuan bi bang chung viec lam.</strong> Phieu luong, ho so tu kinh doanh, hoac thu ky ten va ghi ngay cua ban be, hang xom hoac nguoi than neu ro cong viec va so tien da tra la du.</li>
+                <li><strong>Xac nhan cac muc thu nhap va tai san o tren.</strong> Thu nhap rong tinh vao phai duoi muc 250% hien tai, thu nhap khong tu viec lam khac phai duoi $1,268.94, va tai san tinh vao phai duoi $130,000 cho mot nguoi.</li>
+                <li><strong>Lien he nhan vien Medi-Cal cua huyen.</strong> Goi dien, vao BenefitsCal, hoac den van phong va noi: <strong>&quot;Toi bi khuyet tat, toi dang di lam, va toi muon duoc xet cho Chuong trinh Nguoi Khuyet Tat Di Lam 250% de xoa SOC cua toi.&quot;</strong></li>
+                <li><strong>Nop bang chung viec lam.</strong> Tai len BenefitsCal, gui thu, hoac mang den van phong huyen. Neu can giup de huyen xu ly viec chuyen doi, goi Don vi Ho tro Chuong trinh WDP cua DHCS theo so (916) 445-9891.</li>
+              </ol>
+              <h4 className="mt-4 font-semibold text-gray-900 print:text-black">Cac chien luoc bo sung giam SOC</h4>
               <div className="mt-2 space-y-3">
                 <div>
                   <p className="font-semibold">1. Dieu chinh &quot;thu nhap vuot muc&quot; cho an o</p>
@@ -250,14 +268,14 @@ export function PrintableProgramInfoFormVietnamese({
                   <p className="font-semibold">2. Mua bao hiem bo sung</p>
                   <ul className="list-disc pl-5 space-y-1">
                     <li>Phi bao hiem nha khoa/thi luc/suc khoe co the duoc huyen khau tru.</li>
-                    <li>Dam bao phi Medicare Part B/D duoc nhan vien xet duyet ghi nhan day du.</li>
+                    <li>Dam bao phi Medicare Part B/D duoc nhan vien xet duyet ghi nhan day du. Phi Medicare Part B nam 2027 la $209.40.</li>
                   </ul>
                 </div>
                 <div>
                   <p className="font-semibold">3. Ap dung bao ve &quot;spousal impoverishment&quot; (HCBS)</p>
                   <ul className="list-disc pl-5 space-y-1">
                     <li><strong>Loai tru thu nhap vo/chong song trong cong dong:</strong> SOC dua tren thu nhap tinh vao cua nguoi nop don.</li>
-                    <li><strong>MMMNA:</strong> neu thu nhap vo/chong trong cong dong thap hon <strong>$4,066.50</strong> (MMMNA 2026), co the phan bo thu nhap de dat muc nay.</li>
+                    <li><strong>MMMNA:</strong> neu thu nhap vo/chong trong cong dong thap hon <strong>$4,218</strong> (MMMNA 2027), co the phan bo thu nhap de dat muc nay. Muc tai san cua vo/chong trong cong dong nam 2027 la $168,720.</li>
                     <li><strong>Ket qua SOC:</strong> khi huyen ap dung dung quy dinh, SOC thuong giam manh va co the ve $0.</li>
                   </ul>
                 </div>

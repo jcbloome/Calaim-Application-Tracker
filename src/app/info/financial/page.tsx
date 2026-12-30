@@ -31,31 +31,76 @@ const infoSections = [
             <span className="font-semibold">Full-Scope, $0 Share of Cost</span> Medi-Cal.
           </p>
           <p>
-            For many seniors and disabled individuals, a monthly income above <span className="font-semibold">$1,856</span> (the 2026 limit)
-            triggers a high Share of Cost. However, California&apos;s <span className="font-semibold">250% Working Disabled Program (WDP)</span> offers
-            a legal way to eliminate that cost and keep more of your money.
+            For many seniors and disabled individuals, a monthly income above <span className="font-semibold">$1,856</span> for a single
+            person, or <span className="font-semibold">$2,510</span> for a couple, triggers a high Share of Cost. These current limits stay
+            in effect until the 2027 federal poverty levels take effect on April 1, 2027. However, California&apos;s{' '}
+            <span className="font-semibold">250% Working Disabled Program (WDP)</span> offers a legal way to eliminate that cost and keep
+            more of your money.
           </p>
         </div>
 
         <div className="mt-4 font-semibold text-gray-900">How the 250% Working Disabled Program Works</div>
         <ul className="mt-2 list-disc pl-5 space-y-2 text-sm text-gray-700">
           <li>
-            <span className="font-semibold">Higher income allowed</span>: up to <span className="font-semibold">$3,260</span> per month with a{' '}
-            <span className="font-semibold">$0 monthly premium</span> and <span className="font-semibold">$0 Share of Cost</span>.
+            <span className="font-semibold">Higher income allowed</span>: countable net income must be under 250% of the Federal Poverty Level,
+            about <span className="font-semibold">$3,325</span> per month for a single person and{' '}
+            <span className="font-semibold">$4,510</span> for a couple, with a{' '}
+            <span className="font-semibold">$0 monthly premium</span> and <span className="font-semibold">$0 Share of Cost</span>. These 2026
+            limits stay in effect through March 31, 2027. DHCS applies the 2027 poverty-level rates to this program on April 1, 2027. The
+            2027 Social Security cost-of-living increase is disregarded for Working Disabled Program eligibility until that date.
           </li>
           <li>
             <span className="font-semibold">Broad definition of &quot;work&quot;</span>: no traditional full-time job required. &quot;Working&quot; can include
-            part-time tasks like pet sitting, consulting for a neighbor, or even recycling. No minimum hours required.
+            part-time tasks like pet sitting, consulting for a neighbor, or even recycling. No minimum hours or minimum pay required.
           </li>
           <li>
-            <span className="font-semibold">Income protection</span>: most disability-related income (like SSDI or private disability) is not
-            counted toward the limit. Even if SSDI converted to Social Security Retirement, it may still be exempt.
+            <span className="font-semibold">Income protection</span>: most disability-related income, including Social Security Disability/SSDI or
+            private disability, is not counted toward the limit. Even if SSDI converted to Social Security Retirement, it may still be exempt.
+            Other unearned income, such as a pension, must stay below the 2027 SSI/SSP independent-living standard of{' '}
+            <span className="font-semibold">$1,268.94</span>.
+          </li>
+          <li>
+            <span className="font-semibold">Asset limit</span>: countable assets must be under{' '}
+            <span className="font-semibold">$130,000</span> for an individual and <span className="font-semibold">$195,000</span> for a couple
+            through at least June 30, 2027. A lower limit of $21,000 for an individual and $31,000 for a couple is scheduled no sooner than
+            July 1, 2027.
           </li>
           <li>
             <span className="font-semibold">CalAIM ready</span>: once Share of Cost is $0, you can qualify for CalAIM services, including Enhanced
             Care Management and Community Supports for care home placement.
           </li>
         </ul>
+
+        <div className="mt-5 font-semibold text-gray-900">To switch from a Share of Cost plan</div>
+        <div className="mt-2 text-sm text-gray-700 leading-relaxed">
+          You do not need a brand-new Medi-Cal application. Take these steps with your county office:
+        </div>
+        <ol className="mt-2 list-decimal pl-5 space-y-2 text-sm text-gray-700">
+          <li>
+            <span className="font-semibold">Gather proof of work.</span> A paystub, self-employment records, or a signed and dated note from a
+            friend, neighbor, or relative stating what work you did for them and how much they paid you is enough.
+          </li>
+          <li>
+            <span className="font-semibold">Confirm the income and asset limits above.</span> Countable net income must stay under the current
+            250% limit, other unearned income must stay under $1,268.94, and countable assets must stay under $130,000 for an individual.
+          </li>
+          <li>
+            <span className="font-semibold">Contact your county Medi-Cal worker.</span> Call your local county social services office, log into{' '}
+            <a className="text-primary hover:underline" href="https://www.benefitscal.com" target="_blank" rel="noopener noreferrer">
+              BenefitsCal
+            </a>
+            , or visit an office in person and say:{' '}
+            <span className="font-semibold">
+              &quot;I have a disability, I am working, and I want to be evaluated for the 250% Working Disabled Program to eliminate my Share of Cost.&quot;
+            </span>
+          </li>
+          <li>
+            <span className="font-semibold">Submit your work proof.</span> Upload the paystub or signed work letter through BenefitsCal, mail it,
+            or drop it off at your county office. If you need help getting the county to process the change, call the DHCS Working Disabled
+            Program Support Unit at{' '}
+            <a className="text-primary hover:underline" href="tel:19164459891">(916) 445-9891</a>.
+          </li>
+        </ol>
 
         <div className="mt-5 font-semibold text-gray-900">Additional SOC Reduction Strategies (County Eligibility Process)</div>
         <div className="mt-2 space-y-3 text-sm text-gray-700 leading-relaxed">
@@ -99,7 +144,7 @@ const infoSections = [
               </li>
               <li>
                 <span className="font-semibold">Medicare Part B/D:</span> ensure all premiums are captured by the
-                county eligibility worker.
+                county eligibility worker. The 2027 Medicare Part B premium is $209.40.
               </li>
             </ul>
           </div>
@@ -114,7 +159,7 @@ const infoSections = [
                 <span className="font-semibold">Spousal deeming protection:</span> the community spouse&apos;s income is excluded; SOC is based on the applicant spouse&apos;s countable income.
               </li>
               <li>
-                <span className="font-semibold">MMMNA allocation:</span> if the community spouse&apos;s income is below <span className="font-semibold">$4,066.50</span> (2026 MMMNA), income can be allocated to reach that floor.
+                <span className="font-semibold">MMMNA allocation:</span> if the community spouse&apos;s income is below <span className="font-semibold">$4,218</span> (2027 MMMNA), income can be allocated to reach that floor. The 2027 community spouse resource allowance is $168,720.
               </li>
               <li>
                 <span className="font-semibold">SOC outcome:</span> once county staff apply these protections correctly, SOC is often lowered substantially and may be reduced to $0.
@@ -177,14 +222,20 @@ const infoSections = [
           <div>
             <div className="font-semibold text-gray-900">3. Your Local County Social Services (DPSS)</div>
             <div>
-              Contact your local county eligibility worker and ask for an{' '}
-              <span className="font-semibold">&quot;evaluation for the 250% Working Disabled Program.&quot;</span>
-            </div>
-            <div>
-              <span className="font-semibold">Online Portal:</span>{' '}
+              Use the switch steps above to call, visit, or contact your local county eligibility worker through{' '}
               <a className="text-primary hover:underline" href="https://www.benefitscal.com" target="_blank" rel="noopener noreferrer">
                 BenefitsCal.com
               </a>
+              . Ask for an evaluation for the 250% Working Disabled Program.
+            </div>
+          </div>
+
+          <div>
+            <div className="font-semibold text-gray-900">4. DHCS Working Disabled Program Support Unit</div>
+            <div>Call if you need help getting the county to process the change from Share of Cost to the 250% Working Disabled Program.</div>
+            <div>
+              <span className="font-semibold">Phone:</span>{' '}
+              <a className="text-primary hover:underline" href="tel:19164459891">(916) 445-9891</a>
             </div>
           </div>
         </div>
