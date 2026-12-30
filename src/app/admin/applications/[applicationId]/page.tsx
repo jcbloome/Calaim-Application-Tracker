@@ -630,6 +630,7 @@ function ApplicationDetailPageContent() {
     'Medicine List': false,
     'SNF Facesheet': false,
     'Declaration of Eligibility': false,
+    'Change in Condition Documentation': false,
   });
 
   const [isUpdatingProgression, setIsUpdatingProgression] = useState(false);
@@ -4009,6 +4010,9 @@ function ApplicationDetailPageContent() {
     if (componentKey === 'Declaration of Eligibility' && (application?.pathway !== 'SNF Diversion' || isKaiserPlan)) {
       return 'Not Applicable';
     }
+    if (componentKey === 'Change in Condition Documentation' && application?.pathway !== 'SNF Diversion') {
+      return 'Not Applicable';
+    }
     if (
       componentKey === 'SNF Facesheet' &&
       !requiresSnfFacesheet({
@@ -4918,6 +4922,7 @@ function ApplicationDetailPageContent() {
           'Medicine List': false,
           'SNF Facesheet': false,
           'Declaration of Eligibility': false,
+          'Change in Condition Documentation': false,
         });
         event.target.value = '';
     }
@@ -6650,6 +6655,7 @@ function ApplicationDetailPageContent() {
       "lic 602a - physician's report": 'lic-602a',
       'medicine list': 'medicine-list',
       'declaration of eligibility': 'declaration-of-eligibility',
+      'change in condition documentation': 'change-in-condition',
       'snf facesheet': 'snf-facesheet',
     };
     const focusId = focusIdByFormName[String(formName || '').trim().toLowerCase()] || '';
@@ -7084,6 +7090,7 @@ function ApplicationDetailPageContent() {
       { id: 'med-list-check', name: 'Medicine List' },
       { id: 'facesheet-check', name: 'SNF Facesheet' },
       { id: 'decl-elig-check', name: 'Declaration of Eligibility' },
+      { id: 'change-in-condition-check', name: 'Change in Condition Documentation' },
   ].filter(doc => pathwayRequirements.some(req => req.title === doc.name));
 
   const persistApplicationPatch = async (patch: Record<string, any>) => {

@@ -77,6 +77,32 @@ export function PrintableProgramInfoFormVietnamese({
 
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
+            Dieu kien du dieu kien chuyen huong SNF
+          </h3>
+          <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
+            <p>Ho tro thanh vien ma neu khong co dich vu nay se can o SNF, de chuyen sang RCFE hoac ARF trong cong dong (vi du tu nha hoac benh vien).</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Muon tiep tuc song trong cong dong; va</li>
+              <li>Co the song an toan tai RCFE voi ho tro phu hop va hieu qua chi phi; va</li>
+              <li>Hien dang o muc cham soc SNF can thiet ve y khoa, vi du can giup do dang ke trong sinh hoat hang ngay hoac co nguy co bi dua vao co so som, va dap ung tieu chi nhan dich vu tai RCFE hoac ARF.</li>
+            </ul>
+            <p>Tieu bang da ap dung dieu kien chat che hon cho chuyen huong SNF.</p>
+            <p className="font-semibold">Quy dinh chat che hon ve ho tro cong dong va tai nha</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Het IHSS: Neu thanh vien song tai nha rieng hoac nha o tro cap, ho so gioi thieu phai ghi ro IHSS duoc chap thuan hoac co san khong the dap ung on dinh nhu cau ADL hoac IADL, khien viec o nha khong an toan.</li>
+              <li>Thay doi hoan canh cho nguoi dang o ALF: Thanh vien dang o RCFE hoac ARF khong du dieu kien chi vi dat muc cham soc co so dieu duong. Doi ngu cham soc phai ghi nhan thay doi hoan canh hoac tinh trang y te moi khien thanh vien co nguy co vao SNF trong 90 ngay neu khong co tai tro ALFT.</li>
+            </ul>
+            <p className="font-semibold">Ho so lam sang chat che hon tu doi ngu cham soc</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Khong tu xac nhan nguy co: Nguy co vao SNF trong 90 ngay khong the chi dua tren yeu cau cua gia dinh hoac thanh vien. Nguy co phai duoc ghi trong ho so y te boi doi ngu cham soc cua thanh vien.</li>
+              <li>Nam vien ngan han: Thanh vien dang nam vien cap tinh hoac phuc hoi SNF ngan han khong tu dong duoc xem la chuyen huong. Thanh vien van phai dap ung moi dieu kien nguy co chuyen huong cong dong, nhu cham soc tai nha that bai hoac suy giam chuc nang, de khong ap dung quy dinh 60 ngay o SNF, theo xac nhan cua doi ngu cham soc (vi du bac si).</li>
+            </ul>
+            <p>Moi ho so chuyen huong SNF phai co mau ghi nhan thay doi hoan canh hoac tinh trang y te. Chuyen gia cham soc, vi du bac si chinh hoac y ta hospice, phai hoan tat va ky mau nay. Gia dinh va quan tri RCFE hoac ARF khong duoc hoan tat mau nay.</p>
+          </div>
+        </div>
+
+        <div className="p-4 print:p-6 border print:border-black">
+          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
             Cac loai hinh song ho tro (RCFE/ARF)
           </h3>
           <p className="text-sm print:text-xs text-gray-700 print:text-black mb-4">

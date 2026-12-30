@@ -12,6 +12,13 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { GlossaryDialog } from '@/components/GlossaryDialog';
+import {
+  SNF_DIVERSION_BASE_REQUIREMENTS,
+  SNF_DIVERSION_CLINICAL_CRITERIA,
+  SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO,
+  SNF_DIVERSION_ELIGIBILITY_INTRO,
+  SNF_DIVERSION_HOME_SUPPORT_CRITERIA,
+} from '@/app/forms/cs-summary-form/snf-diversion-criteria';
 
 const infoSections = [
   {
@@ -29,6 +36,35 @@ const infoSections = [
       'If you are in another Medi-Cal managed care plan and you would like to work with Connections, you will need to switch.',
       <>You can change your health plan by contacting <a href="https://www.healthcareoptions.dhcs.ca.gov/en/enroll" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">California Health Care Options</a> at 1-800-430-4263 or visiting their website.</>,
       'Generally, changes made by the end of the month are effective on the first day of the following month.',
+    ],
+  },
+  {
+    title: 'SNF Diversion Eligibility Requirements',
+    content: [
+      SNF_DIVERSION_ELIGIBILITY_INTRO,
+      <ul key="diversion-base" className="list-disc pl-5 space-y-2">
+        {SNF_DIVERSION_BASE_REQUIREMENTS.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>,
+      SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO,
+      <div key="diversion-home" className="space-y-2">
+        <p className="font-semibold">Stricter rules on existing community and home supports</p>
+        <ul className="list-disc pl-5 space-y-2">
+          {SNF_DIVERSION_HOME_SUPPORT_CRITERIA.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>,
+      <div key="diversion-clinical" className="space-y-2">
+        <p className="font-semibold">Tighter clinical documentation by the care team</p>
+        <ul className="list-disc pl-5 space-y-2">
+          {SNF_DIVERSION_CLINICAL_CRITERIA.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>,
+      'Every SNF Diversion application must include a Documented Change in Circumstance or Medical Condition form. A care professional, such as the primary physician or hospice nurse, must complete and sign this form. Family members and RCFE or ARF administrators cannot complete it.',
     ],
   },
 ];
@@ -50,7 +86,11 @@ export default function InfoDetailsPage() {
             </div>
 
             {infoSections.map((section, index) => (
-                <Card key={index} className="shadow-sm">
+                <Card
+                  key={index}
+                  id={section.title === 'SNF Diversion Eligibility Requirements' ? 'snf-diversion-eligibility' : undefined}
+                  className="shadow-sm"
+                >
                 <CardHeader>
                     <CardTitle className="text-xl sm:text-2xl">{section.title}</CardTitle>
                 </CardHeader>

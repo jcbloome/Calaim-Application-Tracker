@@ -57,6 +57,7 @@ const REQUIREMENT_TITLE_TO_ID: Record<string, string> = {
     "lic 602a - physician's report": 'lic-602a',
     'medicine list': 'medicine-list',
     'declaration of eligibility': 'declaration-of-eligibility',
+    'change in condition documentation': 'change-in-condition',
     'snf facesheet': 'snf-facesheet',
 };
 

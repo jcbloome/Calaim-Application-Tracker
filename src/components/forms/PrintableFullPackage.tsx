@@ -6,6 +6,7 @@ import { Printer, Download, Loader2 } from 'lucide-react';
 import { PrintableCsSummaryForm } from './PrintableCsSummaryForm';
 import { PrintableWaiversForm } from './PrintableWaiversForm';
 import { PrintableDeclarationForm } from './PrintableDeclarationForm';
+import { PrintableChangeInConditionForm } from './PrintableChangeInConditionForm';
 import { PrintableGlossaryForm } from './PrintableGlossaryForm';
 import { PrintableProgramInfoForm } from './PrintableProgramInfoForm';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
@@ -107,6 +108,19 @@ export function PrintableFullPackage({
 
         <div className="printable-package-section">
           <PrintableWaiversForm
+            memberName={
+              applicationData.memberFirstName && applicationData.memberLastName
+                ? `${applicationData.memberFirstName} ${applicationData.memberLastName}`
+                : ''
+            }
+            memberMrn={applicationData.memberMrn || ''}
+            applicationId={applicationId}
+            showPrintButton={false}
+          />
+        </div>
+
+        <div className="printable-package-section">
+          <PrintableChangeInConditionForm
             memberName={
               applicationData.memberFirstName && applicationData.memberLastName
                 ? `${applicationData.memberFirstName} ${applicationData.memberLastName}`

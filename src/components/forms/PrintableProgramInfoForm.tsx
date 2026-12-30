@@ -138,6 +138,33 @@ export function PrintableProgramInfoForm({
         </div>
       </div>
 
+      {/* SNF Diversion Eligibility Requirements */}
+      <div className="col-span-full mb-8">
+        <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4 pb-2 border-b print:border-black">
+          SNF Diversion Eligibility Requirements
+        </h2>
+        <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
+          <p>Transition a member who, without this support, would need to reside in a SNF and instead transitions to an RCFE or ARF in the community (for example, from home or from the hospital).</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>Interested in remaining in the community; and</li>
+            <li>Is able to safely reside in an RCFE with appropriate and cost-effective supports and services; and</li>
+            <li>Must be currently at medically necessary SNF level of care: for example, require substantial help with activities of daily living (help with dressing, bathing, incontinence, etc.) or be at risk of premature institutionalization; and meet the criteria to receive those services in an RCFE or ARF.</li>
+          </ul>
+          <p>The state has imposed stricter SNF Diversion eligibility requirements.</p>
+          <p className="font-semibold">Stricter rules on existing community and home supports</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>IHSS exhaustion: If the member lives in a private home or subsidized housing, the referral must document that authorized or available In-Home Supportive Services (IHSS) cannot reliably meet Activities of Daily Living (ADL) or Instrumental Activities of Daily Living (IADL) needs, making it unsafe to remain at home.</li>
+            <li>Change in circumstance for current ALF residents: A member already living in an RCFE or ARF cannot qualify only by meeting the general nursing facility level of care. The care team must document a new change in circumstance or medical condition that puts the member at imminent 90-day risk of SNF admission without ALFT funding.</li>
+          </ul>
+          <p className="font-semibold">Tighter clinical documentation by the care team</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>No self-attestation for risk: The 90-day imminent risk of SNF admission cannot be based only on a family or member request. It must be substantiated in medical records by the member’s health care team.</li>
+            <li>Short-term facility stays: A member in an acute hospital or short-term post-acute SNF rehab stay is not automatically treated as diversion. The member must still meet every community-diversion risk trigger, such as documented home care failure or functional decline, to be considered outside the standard 60-day SNF residency rule, as attested by the care team (for example, a doctor).</li>
+          </ul>
+          <p>Every SNF Diversion application must include a Documented Change in Circumstance or Medical Condition form. A care professional, such as the primary physician or hospice nurse, must complete and sign this form. Family members and RCFE or ARF administrators cannot complete it.</p>
+        </div>
+      </div>
+
       {/* Benefitscal.com */}
       <div className="col-span-full mb-8">
         <h2 className="text-xl font-semibold text-gray-900 print:text-black mb-4 pb-2 border-b print:border-black">

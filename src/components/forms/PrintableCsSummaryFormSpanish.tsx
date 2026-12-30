@@ -17,13 +17,22 @@ interface PrintableCsSummaryFormSpanishProps {
 
 type FieldProps = React.ComponentProps<typeof PrintableField>;
 
-const buildField = (props: FieldProps) => React.createElement(PrintableField, props);
+const withListKeys = (children: React.ReactNode[]) =>
+  children.map((child, index) => {
+    if (!React.isValidElement(child) || child.key != null) return child;
+    return React.cloneElement(child, { key: `item-${index}` });
+  });
+
+const buildField = (props: FieldProps) =>
+  React.createElement(PrintableField, { ...props, key: props.label });
 
 const buildRow = (children: React.ReactNode[]) =>
-  React.createElement(PrintableFormRow, null, children);
+  React.createElement(PrintableFormRow, null, withListKeys(children));
 
 const buildSection = (title: string, children: React.ReactNode[]) => (
-  <PrintableFormSection title={title}>{children}</PrintableFormSection>
+  <PrintableFormSection key={title} title={title}>
+    {withListKeys(children)}
+  </PrintableFormSection>
 );
 
 export function PrintableCsSummaryFormSpanish({
@@ -187,9 +196,9 @@ export function PrintableCsSummaryFormSpanish({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-3'
       }, [
         React.createElement('div', { key: 'transition' }, [
-          React.createElement('p', { className: 'font-semibold' }, 'Requisitos de Elegibilidad para Transición de SNF'),
-          React.createElement('p', null, 'Permite que un residente actual de SNF se transfiera a un RCFE o ARF.'),
-          React.createElement('ul', { className: 'list-disc pl-5 mt-2 space-y-1' }, [
+          React.createElement('p', { key: 't-title', className: 'font-semibold' }, 'Requisitos de Elegibilidad para Transición de SNF'),
+          React.createElement('p', { key: 't-intro' }, 'Permite que un residente actual de SNF se transfiera a un RCFE o ARF.'),
+          React.createElement('ul', { key: 't-list', className: 'list-disc pl-5 mt-2 space-y-1' }, [
             React.createElement('li', { key: 't1' }, 'Ha residido en un SNF por al menos 60 días consecutivos (puede incluir una combinación de días de Medicare y Medi-Cal y traslados SNF-hospital-SNF); y'),
             React.createElement('li', { key: 't2' }, 'Está dispuesto a vivir en un RCFE como alternativa a un SNF; y'),
             React.createElement('li', { key: 't3' }, 'Puede residir de manera segura en un RCFE con apoyos y servicios apropiados y rentables.'),
@@ -197,13 +206,15 @@ export function PrintableCsSummaryFormSpanish({
           ])
         ]),
         React.createElement('div', { key: 'diversion' }, [
-          React.createElement('p', { className: 'font-semibold' }, 'Requisitos de Elegibilidad para Desviación de SNF'),
-          React.createElement('p', null, 'Transita a un miembro que, sin este apoyo, necesitaría residir en un SNF y en su lugar transiciona a un RCFE o ARF en la comunidad (por ejemplo, desde el hogar o desde el hospital).'),
-          React.createElement('ul', { className: 'list-disc pl-5 mt-2 space-y-1' }, [
+          React.createElement('p', { key: 'd-title', className: 'font-semibold' }, 'Requisitos de Elegibilidad para Desviación de SNF'),
+          React.createElement('p', { key: 'd-intro' }, 'Transita a un miembro que, sin este apoyo, necesitaría residir en un SNF y en su lugar transiciona a un RCFE o ARF en la comunidad (por ejemplo, desde el hogar o desde el hospital).'),
+          React.createElement('ul', { key: 'd-list', className: 'list-disc pl-5 mt-2 space-y-1' }, [
             React.createElement('li', { key: 'd1' }, 'Interesado en permanecer en la comunidad; y'),
             React.createElement('li', { key: 'd2' }, 'Puede residir de manera segura en un RCFE con apoyos y servicios apropiados y rentables; y'),
             React.createElement('li', { key: 'd3' }, 'Debe estar actualmente en nivel de atención SNF médicamente necesario: por ejemplo, requiere ayuda sustancial con actividades de la vida diaria (ayuda con vestirse, bañarse, incontinencia, etc.) o está en riesgo de institucionalización prematura; y cumple con los criterios para recibir esos servicios en RCFE o ARF.')
-          ])
+          ]),
+          React.createElement('p', { key: 'd-ref', className: 'mt-3' }, 'Consulte la Página 2 de Información del Programa (https://connectcalaim.com/info/details) para los Requisitos de Elegibilidad para Desviación de SNF completos, incluidos los criterios estatales más estrictos.'),
+          React.createElement('p', { key: 'd-form', className: 'mt-2' }, 'Toda solicitud de Desviación de SNF debe incluir el formulario de Cambio documentado de circunstancia o condición médica, completado y firmado por un profesional de la salud, como el médico de cabecera o una enfermera de hospicio. Los familiares y los administradores del RCFE no pueden completar este formulario.')
         ]),
         React.createElement('div', { key: 'confirm', className: 'flex items-start gap-2' }, [
           React.createElement('span', { key: 'box', className: 'w-4 h-4 border border-gray-400 print:border-black rounded-sm mt-0.5' }),
@@ -225,7 +236,7 @@ export function PrintableCsSummaryFormSpanish({
         React.createElement('label', {
           key: 'snf-diversion-reason-label',
           className: 'mb-2 block text-sm font-medium text-gray-700 print:text-black'
-        }, 'Razón para la Desviación de SNF (completar cuando se seleccione Desviación de SNF)'),
+        }, 'Razón para la Desviación de SNF (completar cuando se seleccione Desviación de SNF). Describa el riesgo de 90 días documentado por el equipo de atención y los hechos de IHSS, cambio de circunstancia o estancia corta que apliquen.'),
         React.createElement('div', { key: 'snf-diversion-reason-lines-wrap', className: 'space-y-2' },
           Array.from({ length: 5 }).map((_, idx) =>
             React.createElement('div', {

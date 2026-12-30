@@ -17,13 +17,22 @@ interface PrintableCsSummaryFormVietnameseProps {
 
 type FieldProps = React.ComponentProps<typeof PrintableField>;
 
-const buildField = (props: FieldProps) => React.createElement(PrintableField, props);
+const withListKeys = (children: React.ReactNode[]) =>
+  children.map((child, index) => {
+    if (!React.isValidElement(child) || child.key != null) return child;
+    return React.cloneElement(child, { key: `item-${index}` });
+  });
+
+const buildField = (props: FieldProps) =>
+  React.createElement(PrintableField, { ...props, key: props.label });
 
 const buildRow = (children: React.ReactNode[]) =>
-  React.createElement(PrintableFormRow, null, children);
+  React.createElement(PrintableFormRow, null, withListKeys(children));
 
 const buildSection = (title: string, children: React.ReactNode[]) => (
-  <PrintableFormSection title={title}>{children}</PrintableFormSection>
+  <PrintableFormSection key={title} title={title}>
+    {withListKeys(children)}
+  </PrintableFormSection>
 );
 
 export function PrintableCsSummaryFormVietnamese({
@@ -187,9 +196,9 @@ export function PrintableCsSummaryFormVietnamese({
         className: 'col-span-full p-3 border border-gray-300 text-sm text-gray-700 print:text-black print:border-black space-y-3'
       }, [
         React.createElement('div', { key: 'transition' }, [
-          React.createElement('p', { className: 'font-semibold' }, 'Dieu kien du dieu kien: Chuyen tiep SNF'),
-          React.createElement('p', null, 'Cho phep nguoi dang o SNF chuyen sang RCFE hoac ARF.'),
-          React.createElement('ul', { className: 'list-disc pl-5 mt-2 space-y-1' }, [
+          React.createElement('p', { key: 't-title', className: 'font-semibold' }, 'Dieu kien du dieu kien: Chuyen tiep SNF'),
+          React.createElement('p', { key: 't-intro' }, 'Cho phep nguoi dang o SNF chuyen sang RCFE hoac ARF.'),
+          React.createElement('ul', { key: 't-list', className: 'list-disc pl-5 mt-2 space-y-1' }, [
             React.createElement('li', { key: 't1' }, 'Da o SNF it nhat 60 ngay lien tuc (co the gom ngay Medicare + Medi-Cal, ke ca chuyen SNF-benh vien-SNF); va'),
             React.createElement('li', { key: 't2' }, 'Dong y song tai RCFE thay cho SNF; va'),
             React.createElement('li', { key: 't3' }, 'Co the song an toan tai RCFE voi dich vu ho tro phu hop, hieu qua chi phi.'),
@@ -197,13 +206,15 @@ export function PrintableCsSummaryFormVietnamese({
           ])
         ]),
         React.createElement('div', { key: 'diversion' }, [
-          React.createElement('p', { className: 'font-semibold' }, 'Dieu kien du dieu kien: Chuyen huong SNF'),
-          React.createElement('p', null, 'Ho tro thanh vien co nguy co phai vao SNF nhung duoc chuyen sang RCFE/ARF trong cong dong (vi du: tu nha hoac benh vien).'),
-          React.createElement('ul', { className: 'list-disc pl-5 mt-2 space-y-1' }, [
+          React.createElement('p', { key: 'd-title', className: 'font-semibold' }, 'Dieu kien du dieu kien: Chuyen huong SNF'),
+          React.createElement('p', { key: 'd-intro' }, 'Ho tro thanh vien co nguy co phai vao SNF nhung duoc chuyen sang RCFE/ARF trong cong dong (vi du: tu nha hoac benh vien).'),
+          React.createElement('ul', { key: 'd-list', className: 'list-disc pl-5 mt-2 space-y-1' }, [
             React.createElement('li', { key: 'd1' }, 'Muon tiep tuc song trong cong dong; va'),
             React.createElement('li', { key: 'd2' }, 'Co the song an toan tai RCFE voi ho tro phu hop, hieu qua chi phi; va'),
             React.createElement('li', { key: 'd3' }, 'Hien dang o muc cham soc SNF can thiet ve y khoa (can tro giup dang ke voi sinh hoat hang ngay, hoac co nguy co cao bi the che hoa som) va dap ung tieu chi nhan dich vu tai RCFE/ARF.')
-          ])
+          ]),
+          React.createElement('p', { key: 'd-ref', className: 'mt-3' }, 'Xem Trang 2 Thong tin Chuong trinh (https://connectcalaim.com/info/details) de biet day du Dieu kien Chuyen huong SNF, ke ca tieu chi chat che hon cua tieu bang.'),
+          React.createElement('p', { key: 'd-form', className: 'mt-2' }, 'Moi ho so Chuyen huong SNF phai co mau Ghi nhan thay doi hoan canh hoac tinh trang y te, do chuyen gia cham soc hoan tat va ky, vi du bac si chinh hoac y ta hospice. Gia dinh va quan tri RCFE khong duoc hoan tat mau nay.')
         ]),
         React.createElement('div', { key: 'confirm', className: 'flex items-start gap-2' }, [
           React.createElement('span', { key: 'box', className: 'w-4 h-4 border border-gray-400 print:border-black rounded-sm mt-0.5' }),
@@ -225,7 +236,7 @@ export function PrintableCsSummaryFormVietnamese({
         React.createElement('label', {
           key: 'snf-diversion-reason-label',
           className: 'mb-2 block text-sm font-medium text-gray-700 print:text-black'
-        }, 'Ly do Chuyen huong SNF (dien khi chon Chuyen huong SNF)'),
+        }, 'Ly do Chuyen huong SNF (dien khi chon Chuyen huong SNF). Mo ta nguy co 90 ngay do doi ngu cham soc ghi nhan va cac thong tin IHSS, thay doi hoan canh, hoac nam vien ngan han ap dung.'),
         React.createElement('div', { key: 'snf-diversion-reason-lines-wrap', className: 'space-y-2' },
           Array.from({ length: 5 }).map((_, idx) =>
             React.createElement('div', {

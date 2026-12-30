@@ -16,6 +16,7 @@ export const TRACKED_COMPONENTS: TrackedComponent[] = [
   { key: 'Proof of Income', abbreviation: 'POI' },
   { key: "LIC 602A - Physician's Report", abbreviation: '602' },
   { key: 'Medicine List', abbreviation: 'Meds' },
+  { key: 'Change in Condition Documentation', abbreviation: 'CIC' },
   { key: 'SNF Facesheet', abbreviation: 'SNF' },
   { key: 'Eligibility Check Pending', abbreviation: 'Elig Pending' },
   { key: 'Sent to Caspio', abbreviation: 'Caspio' },
@@ -61,6 +62,12 @@ export function getComponentStatus(
   }
   if (componentKey === 'Sent to Caspio') {
     return (app as any)?.caspioSent ? 'Completed' : 'Pending';
+  }
+  if (
+    componentKey === 'Change in Condition Documentation' &&
+    String((app as any)?.pathway || '').trim() !== 'SNF Diversion'
+  ) {
+    return 'Not Applicable';
   }
   if (
     componentKey === 'SNF Facesheet' &&

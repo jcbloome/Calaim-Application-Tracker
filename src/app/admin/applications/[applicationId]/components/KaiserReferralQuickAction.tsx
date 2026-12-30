@@ -64,12 +64,17 @@ export function KaiserReferralQuickAction({
     assignedStaffName,
     calaimStatus,
     kaiserStatus,
+    authorizationReceivedAtIntake: isKaiserAuthReceivedIntake,
   });
-  const referralBlockedReason = kaiserReferralGeneratorBlockedReason(referralGate.missing);
+  const referralBlockedReason = kaiserReferralGeneratorBlockedReason(
+    referralGate.missing,
+    referralGate.authorizationAlreadyReceived
+  );
   const referralGenerated = Boolean(String(kaiserReferralFormGeneratedAtLabel || '').trim()) || kaiserStep5Acknowledged;
   if (!isKaiserPlan) return null;
   // Step 5 sits before Push to Caspio so the T2038 requested date can be pushed after the send.
-  // Staff may stay Unassigned. Authorized members keep the button for a T2038 reauthorization request.
+  // Staff may stay Unassigned. Once authorization is already received, the button stays greyed.
+  // Later authorization or extension requests use the standalone Kaiser Referral Generator.
 
   return (
     <>

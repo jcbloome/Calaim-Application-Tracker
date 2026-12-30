@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { GlossaryDialog } from '@/components/GlossaryDialog';
 import { US_STATE_OPTIONS, normalizeUsStateCode } from '@/lib/us-states';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SnfDiversionEligibilityReference } from './SnfDiversionEligibilityReference';
 
 const locationOptions = ['Home', 'Hospital', 'Skilled Nursing', 'Unhoused', 'Sub-Acute', 'Assisted Living', 'Other', 'Unknown'];
 
@@ -339,22 +340,23 @@ export default function Step5({
           </div>
           {pathway === 'SNF Diversion' ? (
             <div className="space-y-3 p-4 border rounded-md bg-slate-50">
+              <SnfDiversionEligibilityReference currentLocation={currentLocation} />
               <FormField
                 control={control}
                 name="snfDiversionReason"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Reason for SNF Diversion (notes)</FormLabel>
+                    <FormLabel>Reason for SNF Diversion (notes) <span className="text-destructive">*</span></FormLabel>
                     <FormControl>
                       <Textarea
                         {...field}
                         value={field.value ?? ''}
-                        rows={4}
-                        placeholder="Describe why the member is at risk of skilled nursing facility (SNF) admission."
+                        rows={6}
+                        placeholder="Describe the care-team documented 90-day risk of SNF admission, and the IHSS, change-in-circumstance, or short-term stay facts that apply."
                       />
                     </FormControl>
                     <FormDescription>
-                      Please describe why the member is at risk of SNF admission and any related notes. Our staff will review them.
+                      Describe why the member is at imminent 90-day risk of SNF admission. Include the applicable IHSS, change-in-circumstance, or short-term stay facts. Family or member request alone is not enough; the care team must document the risk in medical records.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

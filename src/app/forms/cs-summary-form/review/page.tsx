@@ -56,6 +56,7 @@ const getRequiredFormsForPathway = (pathway?: FormValues['pathway'], healthPlan?
   if (pathway === 'SNF Diversion') {
     return [
       ...commonForms,
+      { name: 'Change in Condition Documentation', status: 'Pending', type: 'Upload', href: '/forms/change-in-condition/printable' },
       ...(isHealthNet
         ? [{ name: 'Declaration of Eligibility', status: 'Pending', type: 'Upload', href: '/forms/declaration-of-eligibility/printable' } as FormStatusType]
         : []),

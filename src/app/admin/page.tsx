@@ -491,6 +491,7 @@ export default function AdminDashboardPage() {
     if (normalized === "lic 602a - physician's report") return 'lic-602a';
     if (normalized === 'medicine list') return 'medicine-list';
     if (normalized === 'declaration of eligibility') return 'declaration-of-eligibility';
+    if (normalized === 'change in condition documentation') return 'change-in-condition';
     if (normalized === 'snf facesheet') return 'snf-facesheet';
     return '';
   };

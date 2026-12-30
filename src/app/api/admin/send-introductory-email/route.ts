@@ -311,6 +311,7 @@ function getMissingRequestedDocuments(appData: Record<string, unknown>): string[
     'Medicine List',
     ...(healthPlan.includes('health net') ? [] : ['Proof of Income']),
     ...(needsSnfFacesheet ? ['SNF Facesheet'] : []),
+    ...(pathway === 'snf diversion' ? ['Change in Condition Documentation'] : []),
     ...(pathway === 'snf diversion' && healthPlan.includes('health net')
       ? ['Declaration of Eligibility']
       : []),
@@ -330,6 +331,7 @@ function getMissingRequestedDocuments(appData: Record<string, unknown>): string[
       // Keep pathway-specific requirements out of "missing docs" when they are not applicable.
       if (normalizedName === 'snf facesheet' && !needsSnfFacesheet) return false;
       if (normalizedName === 'declaration of eligibility' && (!isSnfDiversion || !isHealthNet)) return false;
+      if (normalizedName === 'change in condition documentation' && !isSnfDiversion) return false;
       if (String(form?.type || '').trim().toLowerCase() === 'info') return false;
       const status = String(form?.status || '').trim().toLowerCase();
       return status !== 'completed';
@@ -348,6 +350,7 @@ const REQUIREMENT_TITLE_TO_ID: Record<string, string> = {
   "lic 602a - physician's report": 'lic-602a',
   'medicine list': 'medicine-list',
   'declaration of eligibility': 'declaration-of-eligibility',
+  'change in condition documentation': 'change-in-condition',
   'snf facesheet': 'snf-facesheet',
 };
 

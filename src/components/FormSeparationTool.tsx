@@ -29,7 +29,7 @@ import {
 interface SeparatedForm {
   id: string;
   name: string;
-  type: 'CS Member Summary' | 'Waivers & Authorizations' | 'LIC 602A' | 'Declaration of Eligibility' | 'SNF Facesheet' | 'Proof of Income' | 'Other';
+  type: 'CS Member Summary' | 'Waivers & Authorizations' | 'LIC 602A' | 'Declaration of Eligibility' | 'Change in Condition Documentation' | 'SNF Facesheet' | 'Proof of Income' | 'Other';
   pages: number[];
   confidence: number;
   previewUrl?: string;

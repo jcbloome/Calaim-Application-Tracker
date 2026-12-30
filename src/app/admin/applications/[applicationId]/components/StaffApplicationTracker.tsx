@@ -52,6 +52,7 @@ export const quickStatusItems = [
   { key: 'Medicine List', label: 'Meds' },
   { key: 'Proof of Income', label: 'POI' },
   { key: 'Declaration of Eligibility', label: 'DE' },
+  { key: 'Change in Condition Documentation', label: 'CIC' },
   { key: 'SNF Facesheet', label: 'SNF' },
   { key: 'Eligibility Check', label: 'Elig' },
   { key: 'Sent to Caspio', label: 'Caspio' },

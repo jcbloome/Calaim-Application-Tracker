@@ -36,4 +36,37 @@ assert.equal(
   'Available after CalAIM Status, and Kaiser Status.'
 );
 
+const alreadyAuthorized = getKaiserReferralGeneratorGate({
+  calaimStatus: 'Authorized',
+  kaiserStatus: 'T2038 Received, doc collection',
+});
+assert.equal(alreadyAuthorized.ready, false);
+assert.equal(alreadyAuthorized.authorizationAlreadyReceived, true);
+assert.equal(
+  kaiserReferralGeneratorBlockedReason(alreadyAuthorized.missing, true),
+  'Authorization is already received. Use the Kaiser Referral Generator for a later authorization or extension request.'
+);
+
+const receivedStatus = getKaiserReferralGeneratorGate({
+  calaimStatus: 'Pending',
+  kaiserStatus: 'T2038 Received, Need First Contact',
+});
+assert.equal(receivedStatus.ready, false);
+assert.equal(receivedStatus.authorizationAlreadyReceived, true);
+
+const intakeAuthorized = getKaiserReferralGeneratorGate({
+  calaimStatus: 'Pending',
+  kaiserStatus: 'T2038 Requested',
+  authorizationReceivedAtIntake: true,
+});
+assert.equal(intakeAuthorized.ready, false);
+assert.equal(intakeAuthorized.authorizationAlreadyReceived, true);
+
+const stillNeeded = getKaiserReferralGeneratorGate({
+  calaimStatus: 'Pending',
+  kaiserStatus: 'T2038 Requested',
+});
+assert.equal(stillNeeded.ready, true);
+assert.equal(stillNeeded.authorizationAlreadyReceived, false);
+
 console.log('kaiser-referral-generator-ready tests passed');

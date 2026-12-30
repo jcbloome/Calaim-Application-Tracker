@@ -213,6 +213,8 @@ export function PrintableCsSummaryFormContent() {
                             <li>Is able to safely reside in RCFE with appropriate and cost-effective supports and services; and</li>
                             <li>Must be currently at medically necessary SNF level of care: e.g., require substantial help with activities of daily living (help with dressing, bathing, incontinence, etc.) or at risk of premature institutionalization; and meet the criteria to receive those services in RCFE or ARF.</li>
                         </ul>
+                        <p className="mt-3 text-gray-700">See Program Information Page 2 (https://connectcalaim.com/info/details) for the full SNF Diversion Eligibility Requirements, including the stricter state criteria.</p>
+                        <p className="mt-2 text-gray-700">Every SNF Diversion application must include the Documented Change in Circumstance or Medical Condition form, completed and signed by a care professional such as the primary physician or hospice nurse. Family members and RCFE administrators cannot complete this form.</p>
                     </div>
                     <CheckboxField label="All criteria for the selected pathway (SNF Diversion/Transition) have been met." />
                 </div>
@@ -264,6 +266,7 @@ export function PrintableCsSummaryFormContent() {
                     <Field label="Secondary ISP Contact Email" className="sm:col-span-2" description='If no email, enter "N/A".'/>
                     </div>
                     <Field label="Reason for SNF Diversion (notes)" className="sm:col-span-2 mt-2" />
+                    <p className="text-xs text-gray-600 mt-1">Complete when SNF Diversion is selected. Describe the care-team documented 90-day risk of SNF admission and the applicable IHSS, change-in-circumstance, or short-term stay facts.</p>
                     
                     <h3 className="text-sm font-medium text-gray-800 mt-4">ISP Assessment Location</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mt-1">

@@ -99,6 +99,15 @@ const getPathwayRequirements = (
   if (normalizedPathway === 'snf diversion') {
     return [
       ...filteredCommonRequirements,
+      {
+        id: 'change-in-condition',
+        title: 'Change in Condition Documentation',
+        description:
+          'Required for every SNF Diversion application. Download the form. A care professional, such as the primary physician or hospice nurse, must document the change in circumstance or medical condition and sign it. Family members and RCFE administrators cannot complete it.',
+        type: 'Upload',
+        icon: Printer,
+        href: '/forms/change-in-condition/printable',
+      },
       ...(isHealthNet
         ? [
             {
@@ -767,6 +776,7 @@ function PathwayPageContent() {
           'Waivers & Authorizations': 'Waivers',
           'Room and Board/Tier Level Agreement': 'Room and Board Tier Level Agreement',
           'Declaration of Eligibility': 'Declaration of Eligibility',
+          'Change in Condition Documentation': 'Change in Condition Documentation',
           consolidated_medical: 'Medical Documents',
         };
         return labels[formName] || formName;

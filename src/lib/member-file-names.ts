@@ -31,6 +31,7 @@ const DOCUMENT_LABELS: Record<string, string> = {
   'SNF Facesheet': 'SNF Facesheet',
   'Eligibility Screenshot': 'Eligibility Screenshot',
   'Declaration of Eligibility': 'Declaration of Eligibility',
+  'Change in Condition Documentation': 'Change in Condition Documentation',
   consolidated_medical: 'Medical Documents',
 };
 

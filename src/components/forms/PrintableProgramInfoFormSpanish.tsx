@@ -72,6 +72,32 @@ export function PrintableProgramInfoFormSpanish({
           </div>
         </div>
 
+        <div className="p-4 print:p-6 border print:border-black">
+          <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">
+            Requisitos de elegibilidad para la desviación de SNF
+          </h3>
+          <div className="space-y-3 text-sm print:text-xs text-gray-700 print:text-black">
+            <p>Transfiere a un miembro que, sin este apoyo, necesitaría residir en un SNF y, en su lugar, pasa a un RCFE o ARF en la comunidad (por ejemplo, desde el hogar o desde el hospital).</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Está interesado en permanecer en la comunidad; y</li>
+              <li>Puede residir de manera segura en un RCFE con apoyos y servicios apropiados y rentables; y</li>
+              <li>Debe estar actualmente en un nivel de atención de SNF médicamente necesario: por ejemplo, requiere ayuda sustancial con las actividades de la vida diaria o está en riesgo de institucionalización prematura, y cumple los criterios para recibir esos servicios en un RCFE o ARF.</li>
+            </ul>
+            <p>El estado ha impuesto requisitos de elegibilidad más estrictos para la desviación de SNF.</p>
+            <p className="font-semibold">Reglas más estrictas sobre los apoyos comunitarios y del hogar</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Agotamiento de IHSS: si el miembro vive en un hogar privado o vivienda subsidiada, la referencia debe documentar que los Servicios de Apoyo en el Hogar (IHSS) autorizados o disponibles no pueden cubrir de manera confiable las actividades de la vida diaria (ADL) o instrumentales (IADL), haciendo inseguro permanecer en casa.</li>
+              <li>Cambio de circunstancia para residentes actuales de vida asistida: un miembro que ya vive en un RCFE o ARF no puede calificar solo por cumplir el nivel general de atención de un centro de enfermería. El equipo de atención debe documentar un nuevo cambio de circunstancia o condición médica que lo ponga en riesgo inminente de ingreso a SNF en 90 días sin fondos de ALFT.</li>
+            </ul>
+            <p className="font-semibold">Documentación clínica más estricta por el equipo de atención</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Sin autoafirmación del riesgo: el riesgo inminente de ingreso a SNF en 90 días no puede basarse solo en la solicitud de la familia o del miembro. Debe estar fundamentado en los expedientes médicos por el equipo de atención del miembro.</li>
+              <li>Estancias cortas en un centro: un miembro en un hospital de agudos o en una rehabilitación corta posterior a la fase aguda en un SNF no se trata automáticamente como desviación. Debe cumplir cada criterio de riesgo de desviación comunitaria, como falla documentada de la atención en el hogar o deterioro funcional, para quedar fuera de la regla estándar de 60 días en SNF, según lo atestigüe el equipo de atención (por ejemplo, un médico).</li>
+            </ul>
+            <p>Toda solicitud de desviación de SNF debe incluir el formulario de cambio documentado de circunstancia o condición médica. Un profesional de la salud, como el médico de cabecera o una enfermera de hospicio, debe completarlo y firmarlo. Los familiares y los administradores del RCFE o ARF no pueden completarlo.</p>
+          </div>
+        </div>
+
         {/* Types of Assisted Living */}
         <div className="p-4 print:p-6 border print:border-black">
           <h3 className="text-lg font-semibold text-gray-900 print:text-black mb-4">

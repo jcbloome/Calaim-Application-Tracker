@@ -6,6 +6,7 @@ import { Printer, Download, Loader2 } from 'lucide-react';
 import { PrintableCsSummaryFormVietnamese } from './PrintableCsSummaryFormVietnamese';
 import { PrintableWaiversFormVietnamese } from './PrintableWaiversFormVietnamese';
 import { PrintableDeclarationFormVietnamese } from './PrintableDeclarationFormVietnamese';
+import { PrintableChangeInConditionForm } from './PrintableChangeInConditionForm';
 import { PrintableGlossaryFormVietnamese } from './PrintableGlossaryFormVietnamese';
 import { PrintableProgramInfoFormVietnamese } from './PrintableProgramInfoFormVietnamese';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
@@ -112,6 +113,20 @@ export function PrintableFullPackageVietnamese({
             memberMrn={applicationData.memberMrn || ''}
             applicationId={applicationId}
             showPrintButton={false}
+          />
+        </div>
+
+        <div className="printable-package-section">
+          <PrintableChangeInConditionForm
+            memberName={
+              applicationData.memberFirstName && applicationData.memberLastName
+                ? `${applicationData.memberFirstName} ${applicationData.memberLastName}`
+                : ''
+            }
+            memberMrn={applicationData.memberMrn || ''}
+            applicationId={applicationId}
+            showPrintButton={false}
+            language="vi"
           />
         </div>
 

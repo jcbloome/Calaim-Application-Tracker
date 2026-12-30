@@ -45,6 +45,7 @@ export function buildMemberFileEntries({
     'Room and Board/Tier Level Agreement',
     'Room and Board Commitment',
     'Declaration of Eligibility',
+    'Change in Condition Documentation',
     'CS Member Summary',
     'CS Summary',
     'Eligibility Screenshot',

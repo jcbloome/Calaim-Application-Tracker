@@ -14,6 +14,7 @@ const REQUIREMENT_TITLE_TO_ID: Record<string, string> = {
   "lic 602a - physician's report": 'lic-602a',
   'medicine list': 'medicine-list',
   'declaration of eligibility': 'declaration-of-eligibility',
+  'change in condition documentation': 'change-in-condition',
   'snf facesheet': 'snf-facesheet',
 };
 
@@ -202,7 +203,7 @@ function getDefaultRequiredFormNames(pathway?: string, healthPlan?: string): str
   ];
   
   if (String(pathway || '').toLowerCase().includes('diversion')) {
-    return [...baseRequirements, 'Declaration of Eligibility'];
+    return [...baseRequirements, 'Change in Condition Documentation', 'Declaration of Eligibility'];
   }
   
   return [...baseRequirements, 'SNF Facesheet'];
@@ -212,7 +213,12 @@ function getMissingRequiredDocuments(application: any): string[] {
   const forms = Array.isArray(application?.forms) ? application.forms : [];
   const formNames = forms.map((form: any) => form?.name).filter(Boolean);
   const fallbackRequired = getDefaultRequiredFormNames(application?.pathway, application?.healthPlan);
-  const requiredFormNames = formNames.length > 0 ? formNames : fallbackRequired;
+  const requiredFormNames = formNames.length > 0
+    ? Array.from(new Set([
+        ...formNames,
+        ...fallbackRequired.filter((name) => name === 'Change in Condition Documentation'),
+      ]))
+    : fallbackRequired;
   const internalExclusions = new Set([
     'eligibility screenshot',
     'eligibility check',

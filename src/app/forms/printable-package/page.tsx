@@ -31,6 +31,11 @@ const individualForms = [
     href: '/forms/declaration-of-eligibility/printable',
     icon: FileText,
   },
+  {
+    title: 'Change in Condition Documentation',
+    href: '/forms/change-in-condition/printable',
+    icon: FileText,
+  },
    {
     title: 'Acronym Glossary',
     href: '/forms/acronym-glossary/printable',
@@ -50,6 +55,7 @@ const uploadableDocumentTypes = [
   "LIC 602A - Physician's Report",
   "Medicine List",
   "Declaration of Eligibility",
+  "Change in Condition Documentation",
   "SNF Facesheet",
   "Other",
 ];

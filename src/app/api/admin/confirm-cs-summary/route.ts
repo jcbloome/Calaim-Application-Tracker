@@ -32,6 +32,9 @@ function getRequiredFormsForPathway(pathway: string, healthPlan?: unknown, curre
   ];
 
   // Add pathway-specific forms
+  if (pathway === 'SNF Diversion') {
+    baseRequiredForms.push({ name: 'Change in Condition Documentation', type: 'Upload', status: 'Not Started' });
+  }
   if (pathway === 'SNF Diversion' && isHealthNet) {
     baseRequiredForms.push({ name: 'Declaration of Eligibility', type: 'Upload', status: 'Not Started' });
   }

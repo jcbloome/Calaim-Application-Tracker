@@ -445,6 +445,8 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
               <li>Is able to safely reside in RCFE with appropriate and cost-effective supports and services; and</li>
               <li>Must be currently at medically necessary SNF level of care: e.g., require substantial help with activities of daily living (help with dressing, bathing, incontinence, etc.) or at risk of premature institutionalization; and meet the criteria to receive those services in RCFE or ARF.</li>
             </ul>
+            <p className="mt-3">See Program Information Page 2 (https://connectcalaim.com/info/details) for the full SNF Diversion Eligibility Requirements, including the stricter state criteria.</p>
+            <p className="mt-2">Every SNF Diversion application must include the Documented Change in Circumstance or Medical Condition form, completed and signed by a care professional such as the primary physician or hospice nurse. Family members and RCFE administrators cannot complete this form.</p>
           </div>
           <div className="flex items-start gap-2">
             <span className="w-4 h-4 border border-gray-400 print:border-black rounded-sm mt-0.5" />
@@ -560,9 +562,12 @@ export function PrintableCsSummaryForm(props: PrintableCsSummaryFormProps) {
           label="Reason for SNF Diversion (notes)"
           value={data.snfDiversionReason}
           type="textarea"
-          rows={4}
+          rows={6}
           width="full"
         />
+        <p className="col-span-full text-sm text-gray-700 print:text-black">
+          Complete when SNF Diversion is selected. Describe the care-team documented 90-day risk of SNF admission and the applicable IHSS, change-in-circumstance, or short-term stay facts.
+        </p>
         <div className="col-span-full text-sm font-semibold">ISP Assessment Location</div>
         <PrintableField
           label="ISP Assessment Location Type"

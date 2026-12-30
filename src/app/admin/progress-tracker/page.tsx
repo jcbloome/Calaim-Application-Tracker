@@ -27,6 +27,7 @@ const trackedComponents = [
   { key: 'Medicine List', abbreviation: 'Meds' },
   { key: 'Proof of Income', abbreviation: 'POI' },
   { key: 'Declaration of Eligibility', abbreviation: 'DE' },
+  { key: 'Change in Condition Documentation', abbreviation: 'CIC' },
   { key: 'SNF Facesheet', abbreviation: 'SNF' },
   { key: 'Eligibility Check', abbreviation: 'Elig' },
   { key: 'Sent to Caspio', abbreviation: 'Caspio' },
@@ -90,6 +91,9 @@ const getComponentStatus = (app: Application, componentKey: string): 'Completed'
     }
     const isKaiser = String((app as any)?.healthPlan || '').trim().toLowerCase().includes('kaiser');
     if (componentKey === 'Declaration of Eligibility' && (app.pathway !== 'SNF Diversion' || isKaiser)) {
+        return 'Not Applicable';
+    }
+    if (componentKey === 'Change in Condition Documentation' && app.pathway !== 'SNF Diversion') {
         return 'Not Applicable';
     }
     if (

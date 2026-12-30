@@ -45,6 +45,7 @@ const getPathwayRequirements = (
   if (pathway === 'SNF Diversion') {
     return [
       ...commonRequirements,
+      { title: 'Change in Condition Documentation' },
       ...(isHealthNet ? [{ title: 'Declaration of Eligibility' }] : []),
       ...(needsFacesheet ? [{ title: 'SNF Facesheet' }] : []),
     ];

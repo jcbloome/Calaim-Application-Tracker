@@ -6,6 +6,7 @@ import { Printer, Download, Loader2 } from 'lucide-react';
 import { PrintableCsSummaryFormSpanish } from './PrintableCsSummaryFormSpanish';
 import { PrintableWaiversFormSpanish } from './PrintableWaiversFormSpanish';
 import { PrintableDeclarationFormSpanish } from './PrintableDeclarationFormSpanish';
+import { PrintableChangeInConditionForm } from './PrintableChangeInConditionForm';
 import { PrintableGlossaryFormSpanish } from './PrintableGlossaryFormSpanish';
 import { PrintableProgramInfoFormSpanish } from './PrintableProgramInfoFormSpanish';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
@@ -115,6 +116,20 @@ export function PrintableFullPackageSpanish({
             memberMrn={applicationData.memberMrn || ''}
             applicationId={applicationId}
             showPrintButton={false}
+          />
+        </div>
+
+        <div className="printable-package-section">
+          <PrintableChangeInConditionForm
+            memberName={
+              applicationData.memberFirstName && applicationData.memberLastName
+                ? `${applicationData.memberFirstName} ${applicationData.memberLastName}`
+                : ''
+            }
+            memberMrn={applicationData.memberMrn || ''}
+            applicationId={applicationId}
+            showPrintButton={false}
+            language="es"
           />
         </div>
 

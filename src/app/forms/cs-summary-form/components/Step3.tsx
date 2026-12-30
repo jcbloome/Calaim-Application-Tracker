@@ -11,10 +11,12 @@ import type { FormValues } from '../schema';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertTriangle } from 'lucide-react';
 import { GlossaryDialog } from '@/components/GlossaryDialog';
+import { SnfDiversionEligibilityReference } from './SnfDiversionEligibilityReference';
 
 export default function Step3() {
   const { control, watch, setValue, getValues } = useFormContext<FormValues>();
   const pathway = watch('pathway');
+  const currentLocation = watch('currentLocation');
   watch('healthPlan');
   watch('switchingHealthPlan');
 
@@ -122,6 +124,9 @@ export default function Step3() {
                         <li>Is able to safely reside in RCFE with appropriate and cost-effective supports and services; and</li>
                         <li>Must be currently at medically necessary SNF level of care: e.g., require substantial help with activities of daily living (help with dressing, bathing, incontinence, etc.) or at risk of premature institutionalization; and meet the criteria to receive those services in RCFE or ARF.</li>
                     </ul>
+                    <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3">
+                      <SnfDiversionEligibilityReference currentLocation={currentLocation} />
+                    </div>
                 </div>
 
             </div>

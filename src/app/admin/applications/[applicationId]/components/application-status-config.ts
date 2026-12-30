@@ -63,6 +63,7 @@ export const notEligibleReasonOptions = [
 export const STRICT_UPLOAD_REQUIRED_FOR_COMPLETION = new Set([
   'Medicine List',
   'Declaration of Eligibility',
+  'Change in Condition Documentation',
 ]);
 /** Staff may mark these complete without an in-app upload (e.g. family emailed the signed form). */
 export const ALLOW_COMPLETE_WITHOUT_UPLOAD = new Set([
@@ -167,6 +168,15 @@ export const getPathwayRequirements = (
     const isHealthNet = normalizedHealthPlan === 'Health Net';
     return [
       ...filteredCommonRequirements,
+      {
+        id: 'change-in-condition',
+        title: 'Change in Condition Documentation',
+        description:
+          'Required for every SNF Diversion application. A care professional, such as the primary physician or hospice nurse, must document the change in circumstance or medical condition and sign the form. Family members and RCFE administrators cannot complete it.',
+        type: 'Upload',
+        icon: Printer,
+        href: '/forms/change-in-condition/printable',
+      },
       ...(isHealthNet
         ? [
             {
