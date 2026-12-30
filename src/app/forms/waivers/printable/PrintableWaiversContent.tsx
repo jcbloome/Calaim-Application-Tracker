@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { WAIVERS_COMPLETION_NOTICE } from '@/lib/waivers-completion-notice';
 
 const Field = ({ label, className = '', description }: { label: string; className?: string; description?: string }) => (
     <div className={`pt-2 ${className}`}>
@@ -29,6 +30,7 @@ export function PrintableWaiversContent() {
             <div className="text-center mb-6">
                 <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Waivers & Authorizations</h1>
                 <p className="mt-1 text-sm text-gray-500 max-w-2xl mx-auto">This document contains the HIPAA Authorization, Liability Waiver, Freedom of Choice, Room and Board Commitment, and Medi-Cal Share of Cost Determination acknowledgments.</p>
+                <p className="mt-3 text-sm text-gray-800 max-w-2xl mx-auto font-medium">{WAIVERS_COMPLETION_NOTICE}</p>
             </div>
             <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">

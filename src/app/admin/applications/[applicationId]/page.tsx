@@ -67,6 +67,12 @@ import {
   type MemberFileEntryNameInput,
 } from '@/lib/member-file-names';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
+import {
+  CHANGE_IN_CONDITION_DESCRIPTION,
+  CHANGE_IN_CONDITION_FORM_NAME,
+  SNF_DIVERSION_PAGE2_URL,
+} from '@/lib/change-in-condition-form';
+import { buildSnfDiversionExtraCriteriaDefinition } from '@/app/forms/cs-summary-form/snf-diversion-criteria';
 import { classifyProofIncomeDocumentDate } from '@/lib/proof-income-age';
 import {
   buildProofOfIncomeDisplayTitle,
@@ -5103,10 +5109,15 @@ function ApplicationDetailPageContent() {
   const buildDefaultRevisionRequestBody = (formName: string, scope: 'info' | 'form' = 'info') => {
     const contactName = getPrimaryContactDisplayName() || 'there';
     if (scope === 'info') {
+      const extraCriteria =
+        formName === CHANGE_IN_CONDITION_FORM_NAME
+          ? `\n\n${CHANGE_IN_CONDITION_DESCRIPTION}\n\n${buildSnfDiversionExtraCriteriaDefinition()}\n\nSee Program Information Page 2: ${SNF_DIVERSION_PAGE2_URL}`
+          : '';
       return (
         `Hi ${contactName},\n\n` +
-        `We need additional information for ${formName}. Please reply with or upload what we are requesting below:\n\n` +
-        `• \n`
+        `We need additional information for ${formName}. Please reply with or upload what we are requesting below:` +
+        extraCriteria +
+        `\n\n• \n`
       );
     }
     return (
@@ -6713,8 +6724,32 @@ function ApplicationDetailPageContent() {
 
     setRejectingByForm((prev) => ({ ...prev, [formName]: true }));
     try {
-      const targetForms = (application.forms || []).filter(
-        (form: any) => String(form?.name || '').trim() === formName
+      const requestedFormName = String(formName || '').trim();
+      const formNameMatches = (currentName: string, requestedName: string) => {
+        if (currentName === requestedName) return true;
+        return (
+          (currentName === 'Waivers' && requestedName === 'Waivers & Authorizations') ||
+          (currentName === 'Waivers & Authorizations' && requestedName === 'Waivers') ||
+          (isWaiverFormName(currentName) && isWaiverFormName(requestedName))
+        );
+      };
+      // Pathway cards can appear before a form row exists on older applications.
+      // Create the missing row so additional-info and redo requests can be saved.
+      const workingForms = Array.isArray(application.forms) ? [...application.forms] : [];
+      const formAlreadyOnApplication = workingForms.some((form: any) =>
+        formNameMatches(String(form?.name || '').trim(), requestedFormName)
+      );
+      if (!formAlreadyOnApplication && requestedFormName) {
+        const requirement = pathwayRequirements.find((req) => req.title === requestedFormName);
+        workingForms.push({
+          name: requestedFormName,
+          status: 'Pending',
+          type: (requirement?.type as FormStatusType['type']) || 'Upload',
+          href: requirement?.href || '#',
+        } as FormStatusType);
+      }
+      const targetForms = workingForms.filter((form: any) =>
+        formNameMatches(String(form?.name || '').trim(), requestedFormName)
       );
       const targetFileLabel = (() => {
         if (targetEligibilityUpload) return String(targetEligibilityUpload.fileName || 'Selected file').trim();
@@ -6767,60 +6802,11 @@ function ApplicationDetailPageContent() {
       const rejectedAtIso = new Date().toISOString();
       let sentAtIso: string | null = null;
 
-      if (sendEmail) {
-        const subject = `Action needed: Please redo ${formName}`;
-        const emailMessage = revisionNote;
-        const primaryContactName = getPrimaryContactDisplayName() || 'there';
-        const creatorContactName =
-          String((application as any)?.referrerName || (application as any)?.submittedByName || '').trim() ||
-          'there';
-        try {
-          const familyCc =
-            recipientType === 'primary'
-              ? collectPrimaryContactCcEmails(application as unknown as Record<string, unknown>, recipientEmail)
-              : [];
-          const response = await fetch('/api/email/send', {
-            method: 'POST',
-            headers: { ...(await firebaseAuthHeaders()), 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: recipientEmail,
-              ...(familyCc.length ? { cc: familyCc } : {}),
-              includeBcc: false,
-              subject,
-              memberName: recipientType === 'creator' ? creatorContactName : primaryContactName,
-              staffName: signatureMeta.managerName || reviewerName,
-              staffTitle: signatureMeta.managerTitle,
-              staffEmail: signatureMeta.managerEmail,
-              message: emailMessage,
-              status: 'Requires Revision',
-              portalUrl: applicantPortalLoginUrl,
-              healthPlan: String(application.healthPlan || ''),
-            }),
-          });
-          const result = await response.json().catch(() => null);
-          if (!response.ok || !result?.success) {
-            throw new Error(result?.message || 'Could not send redo email.');
-          }
-          sentAtIso = new Date().toISOString();
-        } catch (emailError: any) {
-          console.warn('Reject form redo: email failed, continuing with rejection save', emailError);
-          toast({
-            variant: 'destructive',
-            title: 'Rejection will be saved, but email failed',
-            description: String(emailError?.message || 'Could not send redo email to the selected recipient.'),
-          });
-        }
-      }
-
       let found = false;
-      const updatedForms = (application.forms || []).map((form: any) => {
+      const updatedForms = workingForms.map((form: any) => {
         const currentName = String(form?.name || '').trim();
         const requestedName = String(formName || '').trim();
-        const isWaiversAlias =
-          (currentName === 'Waivers' && requestedName === 'Waivers & Authorizations') ||
-          (currentName === 'Waivers & Authorizations' && requestedName === 'Waivers') ||
-          (isWaiverFormName(currentName) && isWaiverFormName(requestedName));
-        if (currentName !== requestedName && !isWaiversAlias) return form;
+        if (!formNameMatches(currentName, requestedName)) return form;
         found = true;
         const isWaiversForm = isWaiverFormName(requestedName);
         const existingHistory = Array.isArray((form as any)?.revisionHistory)
@@ -6973,6 +6959,87 @@ function ApplicationDetailPageContent() {
           forms: updatedForms,
         };
       });
+
+      if (sendEmail) {
+        const subject = `Action needed: Please redo ${formName}`;
+        const emailMessage = revisionNote;
+        const primaryContactName = getPrimaryContactDisplayName() || 'there';
+        const creatorContactName =
+          String((application as any)?.referrerName || (application as any)?.submittedByName || '').trim() ||
+          'there';
+        try {
+          const familyCc =
+            recipientType === 'primary'
+              ? collectPrimaryContactCcEmails(application as unknown as Record<string, unknown>, recipientEmail)
+              : [];
+          const response = await fetch('/api/email/send', {
+            method: 'POST',
+            headers: { ...(await firebaseAuthHeaders()), 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: recipientEmail,
+              ...(familyCc.length ? { cc: familyCc } : {}),
+              includeBcc: false,
+              subject,
+              memberName: recipientType === 'creator' ? creatorContactName : primaryContactName,
+              staffName: signatureMeta.managerName || reviewerName,
+              staffTitle: signatureMeta.managerTitle,
+              staffEmail: signatureMeta.managerEmail,
+              message: emailMessage,
+              status: 'Requires Revision',
+              portalUrl: applicantPortalLoginUrl,
+              healthPlan: String(application.healthPlan || ''),
+            }),
+          });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result?.success) {
+            throw new Error(result?.message || 'Could not send redo email.');
+          }
+          sentAtIso = new Date().toISOString();
+          const emailedForms = updatedForms.map((form: any) => {
+            const currentName = String(form?.name || '').trim();
+            if (!formNameMatches(currentName, requestedFormName)) return form;
+            const history = Array.isArray(form?.revisionHistory) ? [...form.revisionHistory] : [];
+            if (history[0]) {
+              history[0] = {
+                ...history[0],
+                emailed: true,
+                emailTo: recipientEmail,
+                emailSentAt: sentAtIso,
+                emailRecipientType: recipientType,
+              };
+            }
+            return {
+              ...form,
+              revisionEmailTo: recipientEmail,
+              revisionEmailRecipientType: recipientType,
+              revisionEmailSentAt: sentAtIso,
+              revisionHistory: history,
+            };
+          });
+          await setDoc(
+            docRef,
+            {
+              forms: emailedForms,
+              lastUpdated: serverTimestamp(),
+            },
+            { merge: true }
+          );
+          setApplication((prev: any) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              forms: emailedForms,
+            };
+          });
+        } catch (emailError: any) {
+          console.warn('Reject form redo: request saved, but email failed', emailError);
+          toast({
+            variant: 'destructive',
+            title: 'Request saved, but email failed',
+            description: String(emailError?.message || 'Could not send redo email to the selected recipient.'),
+          });
+        }
+      }
 
       setRejectEmailBodyByForm((prev) => {
         const next = { ...prev };

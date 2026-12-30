@@ -1,4 +1,5 @@
 import type { CsSummaryPdfSection } from '@/lib/cs-summary-download-pdf';
+import { WAIVERS_COMPLETION_NOTICE } from './waivers-completion-notice';
 
 export type WaiversSignedPdfInput = {
   memberName: string;
@@ -217,6 +218,7 @@ export async function buildWaiversFullTextPdf(input: WaiversSignedPdfInput): Pro
   drawParagraph(
     'This document contains the HIPAA Authorization, Liability Waiver, Freedom of Choice, Room and Board Commitment, and Medi-Cal Share of Cost Determination acknowledgments signed for this member.'
   );
+  drawParagraph(WAIVERS_COMPLETION_NOTICE, { bold: true });
   drawParagraph(`Member Name: ${memberName}`, { bold: true });
   drawParagraph(`Medical Record Number (MRN): ${memberMrn}`, { bold: true });
   y -= 4;

@@ -3,6 +3,7 @@
 import React from 'react';
 import { PrintableFormLayout } from './PrintableFormLayout';
 import { PrintableField, PrintableFormSection } from './PrintableFormFields';
+import { WaiversCompletionNotice } from './WaiversCompletionNotice';
 
 interface PrintableWaiversFormVietnameseProps {
   memberName?: string;
@@ -25,6 +26,7 @@ export function PrintableWaiversFormVietnamese({
       applicationData={{ id: applicationId }}
       showPrintButton={showPrintButton}
     >
+      <WaiversCompletionNotice language="vi" variant="printable" />
       <PrintableFormSection title="Thong tin thanh vien">
         <PrintableField
           label="Ho va ten thanh vien"

@@ -34,6 +34,15 @@ export const SNF_DIVERSION_CLINICAL_CRITERIA = [
   'Short-term facility stays: A member in an acute hospital or short-term post-acute SNF rehab stay is not automatically treated as diversion. The member must still meet every community-diversion risk trigger, such as documented home care failure or functional decline, to be considered outside the standard 60-day SNF residency rule, as attested by the care team (for example, a doctor).',
 ] as const;
 
+export function buildSnfDiversionExtraCriteriaDefinition(): string {
+  return [
+    SNF_DIVERSION_ELIGIBILITY_CRITERIA_INTRO,
+    'The extra SNF Diversion criteria we require are:',
+    ...SNF_DIVERSION_HOME_SUPPORT_CRITERIA.map((item) => `• ${item}`),
+    ...SNF_DIVERSION_CLINICAL_CRITERIA.map((item) => `• ${item}`),
+  ].join('\n');
+}
+
 export function snfDiversionLocationHint(currentLocation?: string | null): string | null {
   const location = String(currentLocation || '').trim().toLowerCase();
   if (location === 'home' || location === 'unhoused') {

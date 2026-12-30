@@ -598,7 +598,7 @@ export function PathwayRequirementsGrid({
                                                   setRejectEmailBodyByForm((prev) => ({ ...prev, [req.title]: e.target.value }))
                                                 }
                                                 placeholder={`Hi ${primaryContactName},\n\nWrite what additional information you need...`}
-                                                className="min-h-[120px] text-[11px] leading-relaxed"
+                                                className="min-h-[220px] text-[11px] leading-relaxed"
                                               />
                                               <p className="text-[11px] text-muted-foreground">
                                                 Prefills with the primary contact name. This note appears above the login instructions

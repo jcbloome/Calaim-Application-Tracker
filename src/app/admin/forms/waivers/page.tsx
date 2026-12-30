@@ -12,6 +12,7 @@ import { doc } from 'firebase/firestore';
 import type { Application } from '@/lib/definitions';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { WaiversCompletionNotice } from '@/components/forms/WaiversCompletionNotice';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -236,6 +237,7 @@ function WaiversFormComponent() {
                     <CardDescription>Viewing authorizations for {memberNameDisplay || 'member'}.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
+                    <WaiversCompletionNotice />
                     <div className="space-y-2 p-4 border rounded-lg bg-muted/30">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                              <div>

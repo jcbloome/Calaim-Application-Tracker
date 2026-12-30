@@ -3,6 +3,7 @@
 import React from 'react';
 import { PrintableFormLayout } from './PrintableFormLayout';
 import { PrintableField, PrintableFormSection } from './PrintableFormFields';
+import { WaiversCompletionNotice } from './WaiversCompletionNotice';
 
 interface PrintableWaiversFormSpanishProps {
   memberName?: string;
@@ -25,6 +26,7 @@ export function PrintableWaiversFormSpanish({
       applicationData={{ id: applicationId }}
       showPrintButton={showPrintButton}
     >
+      <WaiversCompletionNotice language="es" variant="printable" />
       {/* Información del Miembro */}
       <PrintableFormSection title="Información del Miembro">
         <PrintableField
