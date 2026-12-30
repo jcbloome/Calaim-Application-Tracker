@@ -32,7 +32,7 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-30
 
-- **Recorded the Kaiser KP tier dropdown handoff hash commit in the handoff.** The hash record for `68bb2648` is in `648338b6`. Files: `handoff.md`. Commit: pending.
+- **Recorded the Kaiser KP tier dropdown handoff hash commit in the handoff.** The hash record for `68bb2648` is in `648338b6`. Files: `handoff.md`. Commit: `f8e6971f`.
 
 - **Recorded the Kaiser KP Tier Level dropdown commit hash.** Generated Initial Authorization and Reauthorization cover sheets now keep `Dropdown15` and `Dropdown25` selectable for Kaiser in Acrobat. That work is in `68bb2648`. Files: `handoff.md`. Commit: `648338b6`.
 
