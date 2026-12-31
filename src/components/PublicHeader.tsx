@@ -13,6 +13,7 @@ const navLinks = [
   { href: '/eligibility-check', label: 'Eligibility Check' },
   { href: '/applications', label: 'My Applications' },
   { href: '/forms/printable-package', label: 'Printable Forms' },
+  { href: '/forms/printable-package?upload=1', label: 'Upload Documents' },
 ];
 
 export function PublicHeader() {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '@/hooks/use-admin';
 import { adminFetch } from '@/lib/admin-fetch';
 import { useFirestore } from '@/firebase';
@@ -13,16 +13,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   collection,
-  collectionGroup,
   doc,
   getDoc,
-  getDocs,
-  limit,
   onSnapshot,
   query,
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { standaloneApplicationKey, type StandaloneMatchedApplication } from '@/lib/standalone-upload';
 import { useToast } from '@/hooks/use-toast';
 import {
   Dialog,
@@ -51,6 +49,8 @@ type StandaloneUpload = {
   medicalRecordNumber?: string | null;
   mediCalNumber?: string | null;
   kaiserMrn?: string | null;
+  matchedApplicationCount?: number;
+  matchedApplications?: StandaloneMatchedApplication[];
 };
 
 const toLabel = (value: any) => String(value ?? '').trim();
@@ -72,6 +72,7 @@ type ApplicationCandidate = {
   status?: string;
   lastUpdatedMs?: number;
   source: 'admin' | 'user';
+  nameMismatch?: boolean;
 };
 
 export default function StandaloneUploadsPage() {
@@ -100,7 +101,6 @@ export default function StandaloneUploadsPage() {
   const [apps, setApps] = useState<ApplicationCandidate[]>([]);
   const [selectedAppKey, setSelectedAppKey] = useState<string>('');
   const [assignedOpenUrl, setAssignedOpenUrl] = useState<string>('');
-  const appsIndexWarningShownRef = useRef(false);
 
   useEffect(() => {
     if (!firestore || !isAdmin) return;
@@ -128,6 +128,8 @@ export default function StandaloneUploadsPage() {
             medicalRecordNumber: r.medicalRecordNumber ?? r.kaiserMrn ?? r.mediCalNumber ?? null,
             mediCalNumber: r.mediCalNumber ?? null,
             kaiserMrn: r.kaiserMrn ?? null,
+            matchedApplicationCount: Number(r.matchedApplicationCount || 0) || (Array.isArray(r.matchedApplications) ? r.matchedApplications.length : 0),
+            matchedApplications: Array.isArray(r.matchedApplications) ? r.matchedApplications : [],
           }))
         );
       },
@@ -202,6 +204,63 @@ export default function StandaloneUploadsPage() {
     }
   };
 
+  const loadApplicationsByMrn = useCallback(
+    async (mrn: string, memberName?: string) => {
+      const normalizedMrn = toLabel(mrn);
+      if (!normalizedMrn) {
+        setApps([]);
+        setSelectedAppKey('');
+        return;
+      }
+
+      setAppsLoading(true);
+      try {
+        const params = new URLSearchParams({ mrn: normalizedMrn });
+        if (toLabel(memberName)) params.set('name', toLabel(memberName));
+        const data = (await adminFetch(`/api/admin/standalone-uploads/match?${params.toString()}`)) as {
+          applications?: StandaloneMatchedApplication[];
+          nameMismatch?: boolean;
+        };
+        const list = (Array.isArray(data?.applications) ? data.applications : []).map((app) => ({
+          applicationId: toLabel(app.applicationId),
+          userId: app.userId ? toLabel(app.userId) : null,
+          memberName: toLabel(app.memberName) || 'Unknown Member',
+          memberMrn: toLabel(app.memberMrn) || normalizedMrn,
+          healthPlan: toLabel(app.healthPlan) || undefined,
+          status: toLabel(app.status) || undefined,
+          lastUpdatedMs: Number(app.lastUpdatedMs) || 0,
+          source: app.source === 'user' ? 'user' : 'admin',
+          nameMismatch: Boolean(app.nameMismatch),
+        })) as ApplicationCandidate[];
+        setApps(list);
+        setSelectedMemberMrn(normalizedMrn);
+        if (list.length === 1) {
+          setSelectedAppKey(standaloneApplicationKey(list[0]));
+        } else {
+          setSelectedAppKey('');
+        }
+        if (data?.nameMismatch) {
+          toast({
+            title: 'Name does not match this MRN',
+            description: 'An application exists for this MRN, but the uploaded member name looks different. Confirm before assigning.',
+            variant: 'destructive',
+          });
+        }
+      } catch (error: any) {
+        setApps([]);
+        setSelectedAppKey('');
+        toast({
+          title: 'Could not match applications',
+          description: error?.message || 'MRN lookup failed. Search the member and try again.',
+          variant: 'destructive',
+        });
+      } finally {
+        setAppsLoading(false);
+      }
+    },
+    [toast]
+  );
+
   const openAssign = useCallback((row: StandaloneUpload) => {
     setAssignRow(row);
     setAssignOpen(true);
@@ -210,10 +269,13 @@ export default function StandaloneUploadsPage() {
     setMemberSearch(row?.memberLastName || row?.memberName || '');
     setMemberResults([]);
     setSelectedMember(null);
-    setSelectedMemberMrn('');
+    setSelectedMemberMrn(toLabel(row?.medicalRecordNumber));
     setApps([]);
     setSelectedAppKey('');
-  }, []);
+    if (toLabel(row?.medicalRecordNumber)) {
+      void loadApplicationsByMrn(toLabel(row.medicalRecordNumber), row.memberName);
+    }
+  }, [loadApplicationsByMrn]);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,7 +333,7 @@ export default function StandaloneUploadsPage() {
       try {
         const memberSnap = await getDoc(doc(firestore, 'caspio_members_cache', member.clientId2));
         const cache = memberSnap.exists() ? (memberSnap.data() as any) : null;
-        const mrn = toLabel(cache?.MRN || cache?.memberMrn || cache?.Member_MRN || '');
+        const mrn = toLabel(cache?.MRN || cache?.memberMrn || cache?.Member_MRN || assignRow?.medicalRecordNumber || '');
         setSelectedMemberMrn(mrn);
 
         if (!mrn) {
@@ -279,70 +341,14 @@ export default function StandaloneUploadsPage() {
           return;
         }
 
-        const normalizedMrn = mrn.trim();
-        const adminAppsSnap = await getDocs(
-          query(collection(firestore, 'applications'), where('memberMrn', '==', normalizedMrn), limit(25))
-        );
-        let userAppsDocs: any[] = [];
-        try {
-          const userAppsSnap = await getDocs(
-            query(collectionGroup(firestore, 'applications'), where('memberMrn', '==', normalizedMrn), limit(25))
-          );
-          userAppsDocs = userAppsSnap.docs;
-        } catch (groupError: any) {
-          const code = String(groupError?.code || '').trim().toLowerCase();
-          const msg = String(groupError?.message || '').toLowerCase();
-          const missingIndex = code === 'failed-precondition' || msg.includes('requires a collection_group') || msg.includes('index');
-          if (!missingIndex) throw groupError;
-          if (!appsIndexWarningShownRef.current) {
-            appsIndexWarningShownRef.current = true;
-            toast({
-              title: 'Application lookup limited',
-              description: 'Cross-user MRN lookup is temporarily limited until the Firestore index is available.',
-            });
-          }
-        }
-
-        const toCandidate = (d: any, source: 'user' | 'admin'): ApplicationCandidate => {
-          const data = d.data() as any;
-          const userId = source === 'user' ? (d.ref?.parent?.parent?.id ? String(d.ref.parent.parent.id) : null) : null;
-          const memberName = `${toLabel(data?.memberFirstName)} ${toLabel(data?.memberLastName)}`.trim() || 'Unknown Member';
-          const lastUpdatedMs =
-            data?.lastUpdated?.toMillis?.() ||
-            data?.lastUpdated?.toDate?.()?.getTime?.() ||
-            data?.updatedAt?.toMillis?.() ||
-            0;
-          return {
-            applicationId: String(d.id),
-            userId,
-            memberName,
-            memberMrn: toLabel(data?.memberMrn),
-            healthPlan: toLabel(data?.healthPlan) || undefined,
-            status: toLabel(data?.status) || undefined,
-            lastUpdatedMs: Number(lastUpdatedMs) || 0,
-            source,
-          };
-        };
-
-        const combined: ApplicationCandidate[] = [
-          ...userAppsDocs.map((d) => toCandidate(d, 'user')),
-          ...adminAppsSnap.docs.map((d) => toCandidate(d, 'admin')),
-        ];
-
-        const dedup = new Map<string, ApplicationCandidate>();
-        combined.forEach((a) => {
-          const key = `${a.source}:${a.userId || 'admin'}:${a.applicationId}`;
-          dedup.set(key, a);
-        });
-        const list = Array.from(dedup.values()).sort((a, b) => (b.lastUpdatedMs || 0) - (a.lastUpdatedMs || 0));
-        setApps(list);
+        await loadApplicationsByMrn(mrn, assignRow?.memberName || `${member.firstName} ${member.lastName}`);
       } catch {
         setApps([]);
       } finally {
         setAppsLoading(false);
       }
     },
-    [firestore, toast]
+    [firestore, assignRow, loadApplicationsByMrn]
   );
 
   const assignToApplication = useCallback(
@@ -382,15 +388,17 @@ export default function StandaloneUploadsPage() {
                     userId: selectedApp?.userId,
                   }
                 : {},
-            member: selectedMember
-              ? {
-                  clientId2: selectedMember.clientId2,
-                  mrn: selectedMemberMrn || undefined,
-                  firstName: selectedMember.firstName,
-                  lastName: selectedMember.lastName,
-                  healthPlan: selectedMember.healthPlan,
-                }
-              : {},
+            member: {
+              ...(selectedMember
+                ? {
+                    clientId2: selectedMember.clientId2,
+                    firstName: selectedMember.firstName,
+                    lastName: selectedMember.lastName,
+                    healthPlan: selectedMember.healthPlan,
+                  }
+                : {}),
+              mrn: selectedMemberMrn || assignRow.medicalRecordNumber || undefined,
+            },
           }),
         });
         const data = (await res.json().catch(() => ({}))) as any;
@@ -522,6 +530,11 @@ export default function StandaloneUploadsPage() {
                           <TableCell>{r.healthPlan || 'Other/Unknown'}</TableCell>
                           <TableCell className="text-xs">
                             <div>{r.medicalRecordNumber || '—'}</div>
+                            {(r.matchedApplicationCount || 0) > 0 ? (
+                              <Badge variant="secondary" className="mt-1">Matched</Badge>
+                            ) : r.medicalRecordNumber ? (
+                              <div className="text-muted-foreground">No match yet</div>
+                            ) : null}
                           </TableCell>
                           <TableCell>{r.documentType}</TableCell>
                           <TableCell className="text-xs">
@@ -580,7 +593,17 @@ export default function StandaloneUploadsPage() {
                 <div className="text-sm font-medium">{assignRow.memberName}</div>
                 <div className="text-xs text-muted-foreground">
                   DOB: {assignRow.memberBirthdate || '—'} • Plan: {assignRow.healthPlan || 'Other/Unknown'} • Doc: {assignRow.documentType}
+                  {' '}• MRN: {assignRow.medicalRecordNumber || '—'}
                 </div>
+                {(assignRow.matchedApplicationCount || 0) > 0 ? (
+                  <div className="mt-2 text-xs text-green-800">
+                    Upload matched {assignRow.matchedApplicationCount} existing application{assignRow.matchedApplicationCount === 1 ? '' : 's'} for this MRN.
+                  </div>
+                ) : assignRow.medicalRecordNumber ? (
+                  <div className="mt-2 text-xs text-muted-foreground">
+                    No existing application was matched when this upload was submitted. Search by last name if needed.
+                  </div>
+                ) : null}
               </div>
 
               <div className="space-y-2">
@@ -646,7 +669,10 @@ export default function StandaloneUploadsPage() {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="text-sm font-medium truncate">{a.memberName}</div>
-                              <Badge variant="secondary">{a.source === 'admin' ? 'Admin' : 'User'}</Badge>
+                              <div className="flex items-center gap-1">
+                                {a.nameMismatch ? <Badge variant="destructive">Name mismatch</Badge> : null}
+                                <Badge variant="secondary">{a.source === 'admin' ? 'Admin' : 'User'}</Badge>
+                              </div>
                             </div>
                             <div className="text-xs text-muted-foreground">
                               App: {a.applicationId} • {a.healthPlan || '—'} • {a.status || '—'}
@@ -682,8 +708,12 @@ export default function StandaloneUploadsPage() {
             <Button
               variant="secondary"
               onClick={() => void assignToApplication('new')}
-              disabled={assigning}
-              title="Creates an admin CS Summary application (if needed) and links this upload into it."
+              disabled={assigning || apps.length > 0}
+              title={
+                apps.length > 0
+                  ? 'An application already exists for this MRN. Assign to the existing application instead.'
+                  : 'Creates an admin CS Summary application (if needed) and links this upload into it.'
+              }
             >
               {assigning ? 'Assigning…' : 'Create new CS Summary app & assign'}
             </Button>

@@ -151,6 +151,11 @@ service cloud.firestore {
       allow read, list: if isAdmin();
     }
 
+    // Per-application family portal visits. Written by the record-member-portal-activity API.
+    match /memberPortalActivity/{activityId} {
+      allow read, list: if isAdmin();
+    }
+
     // Active portal sessions (online indicators for admin views)
     match /activeSessions/{uid} {
       allow create, update: if isSignedIn() && request.auth.uid == uid;

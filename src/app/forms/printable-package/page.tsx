@@ -1,7 +1,7 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Header } from '@/components/Header';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,6 +15,8 @@ import { useUser, useStorage } from '@/firebase';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
+import { STANDALONE_UPLOAD_LOGIN_HREF } from '@/lib/standalone-upload';
+import { stripMrnSeparators } from '@/lib/kaiser-region';
 
 const individualForms = [
   {
@@ -83,6 +85,14 @@ export default function PrintablePackagePage() {
     const [healthPlan, setHealthPlan] = useState<'Kaiser' | 'Other/Unknown'>('Other/Unknown');
     const [medicalRecordNumber, setMedicalRecordNumber] = useState('');
 
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('upload') === '1' || window.location.hash === '#upload') {
+            document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }, []);
+
     const sanitizePathSegment = (value: string) => {
         // Keep Storage paths safe and predictable (avoid accidental folder traversal).
         return String(value || '')
@@ -118,6 +128,15 @@ export default function PrintablePackagePage() {
                 variant: 'destructive',
                 title: 'Member birthdate required',
                 description: "Please enter the member's birthdate.",
+            });
+            return;
+        }
+
+        if (!medicalRecordNumber.trim()) {
+            toast({
+                variant: 'destructive',
+                title: 'Member MRN required',
+                description: "Enter the member's medical record number so staff can match these documents to the existing application.",
             });
             return;
         }
@@ -180,45 +199,40 @@ export default function PrintablePackagePage() {
             const results = await Promise.all(uploadPromises);
             const fileNames = results.map(r => r.fileName).join(', ');
 
-            // Create a pending intake record for admins to process (and for action-item counts / Electron alerts).
-            try {
-                const idToken = await user.getIdToken();
-                const submissionRes = await fetch('/api/standalone-uploads/submit', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        idToken,
-                        uploader: {
-                            firstName: uploaderFirstName.trim(),
-                            lastName: uploaderLastName.trim(),
-                        },
-                        member: {
-                            name: memberName.trim(),
-                            birthdate: memberBirthdate,
-                            county: memberCounty.trim(),
-                            pathway: memberPathway.trim(),
-                            healthPlan,
-                            medicalRecordNumber: medicalRecordNumber.trim(),
-                        },
-                        documentType,
-                        files: results.map((r) => ({
-                            fileName: r.fileName,
-                            downloadURL: r.downloadURL,
-                            storagePath: r.storagePath,
-                        })),
-                    }),
-                });
-                const submissionData = await submissionRes.json().catch(() => ({} as any));
-                if (!submissionRes.ok || !submissionData?.success) {
-                    console.warn('Standalone upload submission failed:', submissionData);
-                }
-            } catch (err) {
-                console.warn('Standalone upload submission failed:', err);
+            const idToken = await user.getIdToken();
+            const submissionRes = await fetch('/api/standalone-uploads/submit', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    idToken,
+                    uploader: {
+                        firstName: uploaderFirstName.trim(),
+                        lastName: uploaderLastName.trim(),
+                    },
+                    member: {
+                        name: memberName.trim(),
+                        birthdate: memberBirthdate,
+                        county: memberCounty.trim(),
+                        pathway: memberPathway.trim(),
+                        healthPlan,
+                        medicalRecordNumber: medicalRecordNumber.trim(),
+                    },
+                    documentType,
+                    files: results.map((r) => ({
+                        fileName: r.fileName,
+                        downloadURL: r.downloadURL,
+                        storagePath: r.storagePath,
+                    })),
+                }),
+            });
+            const submissionData = await submissionRes.json().catch(() => ({} as any));
+            if (!submissionRes.ok || !submissionData?.success) {
+                throw new Error(submissionData?.error || 'Files uploaded, but staff intake could not be created. Please try again.');
             }
             
             toast({
-                title: 'Upload Successful',
-                description: `Successfully uploaded ${fileNames} as ${documentType}.`,
+                title: 'Documents received',
+                description: `Staff will match ${fileNames} to the member application. This upload page does not show documents already on file.`,
                 className: 'bg-green-100 text-green-900 border-green-200',
             });
 
@@ -261,6 +275,7 @@ export default function PrintablePackagePage() {
           <h1 className="text-3xl font-bold tracking-tight">Printable Forms & Resources</h1>
           <p className="mt-2 text-lg text-muted-foreground max-w-3xl mx-auto">
             Access printable versions of application forms, informational documents, or upload completed documents here.
+            If an application is already started and you only need to send files, use Document Upload with the member name and MRN.
           </p>
         </div>
         
@@ -332,17 +347,21 @@ export default function PrintablePackagePage() {
                     </Card>
                 </div>
 
-                <Card className="sticky top-28">
+                <Card id="upload" className="sticky top-28">
                     <CardHeader>
-                        <CardTitle>Document Upload & Processing</CardTitle>
-                        <CardDescription>Upload completed forms individually for processing and tracking.</CardDescription>
+                        <CardTitle>Document Upload</CardTitle>
+                        <CardDescription>
+                          Upload documents for a member using the member name and MRN. You do not need to be the primary contact,
+                          and this page does not open the application or show documents already on file.
+                        </CardDescription>
                     </CardHeader>
                     <CardContent>
                         {!user && (
                             <Alert className="mb-4">
                                 <AlertCircle className="h-4 w-4" />
                                 <AlertDescription>
-                                    You need to sign in to upload documents. <Link href="/login?redirect=%2Fapplications&forceLogin=1" className="underline text-blue-600">Sign in here</Link>.
+                                    You need to sign in to upload documents.{' '}
+                                    <Link href={STANDALONE_UPLOAD_LOGIN_HREF} className="underline text-blue-600">Sign in here</Link>.
                                 </AlertDescription>
                             </Alert>
                         )}
@@ -358,8 +377,8 @@ export default function PrintablePackagePage() {
                                             </p>
                                             <p>
                                               {user
-                                                ? 'Your uploaded documents will be associated with your account for easy tracking.'
-                                                : 'Sign in first to upload documents and attach them to your account.'}
+                                                ? 'Staff will match these files to the existing member application. You will not see documents or contacts already on that application.'
+                                                : 'Sign in first to upload documents. After sign-in you will return here.'}
                                             </p>
                                         </div>
                                     </div>
@@ -435,15 +454,16 @@ export default function PrintablePackagePage() {
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
-                                        <Label htmlFor="medical-record-number">Medical Record Number</Label>
+                                        <Label htmlFor="medical-record-number">Medical Record Number <span className="text-destructive">*</span></Label>
                                         <Input
                                             id="medical-record-number"
+                                            required
                                             placeholder="MRN / Medi-Cal #"
                                             value={medicalRecordNumber}
-                                            onChange={(e) => setMedicalRecordNumber(e.target.value)}
+                                            onChange={(e) => setMedicalRecordNumber(stripMrnSeparators(e.target.value))}
                                         />
                                         <p className="text-xs text-muted-foreground mt-1">
-                                            Kaiser: enter the Kaiser MRN.
+                                            Required so staff can match this upload to the existing member application. Kaiser: enter the Kaiser MRN.
                                         </p>
                                     </div>
                                     <div>

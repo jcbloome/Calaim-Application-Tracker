@@ -42,6 +42,7 @@ import {
 import type { Application, FormStatus as FormStatusType } from '@/lib/definitions';
 import { useUser, useFirestore, useMemoFirebase, useStorage } from '@/firebase';
 import { useAdmin } from '@/hooks/use-admin';
+import { useRecordMemberPortalVisit } from '@/hooks/use-record-member-portal-visit';
 import { doc, setDoc, serverTimestamp, Timestamp, onSnapshot } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
 import { countPendingDocumentReviews } from '@/lib/review-queue';
@@ -456,6 +457,10 @@ function PathwayPageContent() {
 
   const isAdminCreatedApp = applicationId?.startsWith('admin_app_');
   const canUseAdminCollection = Boolean(isAdminCreatedApp && (isAdmin || isSuperAdmin));
+  useRecordMemberPortalVisit(
+    applicationId,
+    Boolean(applicationId && user && !isUserLoading && !isAdminLoading && !isAdmin && !isSuperAdmin)
+  );
 
   const getSafeForms = (value: unknown): FormStatusType[] => {
     if (!Array.isArray(value)) return [];

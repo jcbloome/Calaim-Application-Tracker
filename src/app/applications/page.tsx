@@ -450,13 +450,33 @@ export default function MyApplicationsPage() {
               Welcome back, <strong>{effectiveUser.displayName || effectiveUser.email || 'Guest'}</strong>.
             </p>
           </div>
-          <Button asChild className="w-full sm:w-auto">
-            <Link href="/forms/cs-summary-form" className="w-full">
-              <Plus className="mr-2 h-4 w-4" />
-              Start New Application
-            </Link>
-          </Button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button asChild variant="outline" className="w-full sm:w-auto">
+              <Link href="/forms/printable-package?upload=1" className="w-full">
+                <FileText className="mr-2 h-4 w-4" />
+                Upload Documents
+              </Link>
+            </Button>
+            <Button asChild className="w-full sm:w-auto">
+              <Link href="/forms/cs-summary-form" className="w-full">
+                <Plus className="mr-2 h-4 w-4" />
+                Start New Application
+              </Link>
+            </Button>
+          </div>
         </div>
+
+        <Alert className="mb-4 border-blue-200 bg-blue-50">
+          <AlertTitle className="text-blue-900">Sending documents for a member?</AlertTitle>
+          <AlertDescription className="text-blue-800">
+            If the member application is already started and you are not the primary contact, you can still send files with the member
+            name and MRN.{' '}
+            <Link href="/forms/printable-package?upload=1" className="font-medium underline">
+              Upload Documents
+            </Link>
+            . That page does not open the application or show documents already on file.
+          </AlertDescription>
+        </Alert>
 
         {error && (
           <Alert variant="destructive" className="mb-4">
@@ -538,12 +558,20 @@ export default function MyApplicationsPage() {
               <p className="text-xs mb-6 max-w-md mx-auto">
                 Multiple agency applications tied to your email will all show on this page.
               </p>
-              <Button asChild>
-                <Link href="/forms/cs-summary-form">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Start New Application
-                </Link>
-              </Button>
+              <div className="flex flex-col items-center justify-center gap-2 sm:flex-row">
+                <Button asChild variant="outline">
+                  <Link href="/forms/printable-package?upload=1">
+                    <FileText className="mr-2 h-4 w-4" />
+                    Upload Documents
+                  </Link>
+                </Button>
+                <Button asChild>
+                  <Link href="/forms/cs-summary-form">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Start New Application
+                  </Link>
+                </Button>
+              </div>
             </div>
           )}
         </div>

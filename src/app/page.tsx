@@ -98,6 +98,13 @@ export default function HomePage() {
           </div>
 
           <p className="text-sm text-gray-500">Not sure where to begin? Start with &quot;Learn About the Program.&quot;</p>
+          <p className="mt-3 text-sm text-gray-600">
+            Need to send documents for a member whose application is already started?{' '}
+            <Link href="/forms/printable-package?upload=1" className="font-medium text-blue-700 underline">
+              Upload Documents
+            </Link>
+            {' '}with the member name and MRN.
+          </p>
         </div>
       </main>
     </>

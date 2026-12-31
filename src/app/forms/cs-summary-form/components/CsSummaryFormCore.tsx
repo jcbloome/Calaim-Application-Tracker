@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, errorEmitter, FirestorePermissionError, useMemoFirebase } from '@/firebase';
-import { doc, setDoc, getDoc, deleteDoc, serverTimestamp, collection, collectionGroup, query, where, getDocs, limit, type QueryDocumentSnapshot, type DocumentData, type Firestore } from 'firebase/firestore';
+import { useRecordMemberPortalVisit } from '@/hooks/use-record-member-portal-visit';
+import { checkApplicationDuplicateClient } from '@/lib/application-duplicate-client';
+import { doc, setDoc, getDoc, deleteDoc, serverTimestamp, collection, query, where, getDocs, limit, type Firestore } from 'firebase/firestore';
 import Link from 'next/link';
 
 import Step1 from './Step1';
@@ -481,7 +483,6 @@ function CsSummaryFormComponent() {
   const initialWatchCompleteRef = useRef(false);
   const lastSnapshotRef = useRef('');
   const savedSnapshotRef = useRef('');
-  const mrnIndexWarningShownRef = useRef(false);
   /** Avoid re-fetching Firestore and reset() right after we create/save a draft locally. */
   const hydratedApplicationIdRef = useRef<string | null>(null);
   const skipHydrateApplicationIdsRef = useRef<Set<string>>(new Set());
@@ -564,45 +565,13 @@ function CsSummaryFormComponent() {
       .sort((a, b) => a.step - b.step || a.label.localeCompare(b.label));
   }, [errors, fieldToStepMap]);
 
-  const normalizeForCompare = (value: unknown) => String(value || '').trim().toLowerCase();
-
-  const findLinkableAdminApplication = async (data: Partial<FormValues>) => {
-    if (!firestore) return null;
-    const normalizedMrn = String(data?.memberMrn || '').trim();
-    if (!normalizedMrn) return null;
-
-    const first = normalizeForCompare(data?.memberFirstName);
-    const last = normalizeForCompare(data?.memberLastName);
-    const currentPath = docRef?.path;
-
-    const adminAppsSnap = await getDocs(
-      query(collection(firestore, 'applications'), where('memberMrn', '==', normalizedMrn))
-    );
-
-    const matches = adminAppsSnap.docs
-      .map((docSnapshot) => ({ id: docSnapshot.id, path: docSnapshot.ref.path, data: docSnapshot.data() as any }))
-      .filter((entry) => {
-        if (currentPath && entry.path === currentPath) return false;
-        const isAdminSeed = entry.id.startsWith('admin_app_') || Boolean(entry.data?.createdByAdmin);
-        if (!isAdminSeed) return false;
-        const status = normalizeForCompare(entry.data?.status);
-        if (status === 'approved' || status === 'completed & submitted') return false;
-        if (first && normalizeForCompare(entry.data?.memberFirstName) !== first) return false;
-        if (last && normalizeForCompare(entry.data?.memberLastName) !== last) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        const aTs = Number((a.data?.lastUpdated as any)?.seconds || 0);
-        const bTs = Number((b.data?.lastUpdated as any)?.seconds || 0);
-        return bTs - aTs;
-      });
-
-    return matches.length > 0 ? matches[0] : null;
-  };
-
   const targetUserId = appUserId || user?.uid;
   const isAdminView = isAdminRoute || !!appUserId;
   const isAdminCreatedApp = internalApplicationId?.startsWith('admin_app_');
+  useRecordMemberPortalVisit(
+    internalApplicationId,
+    Boolean(internalApplicationId && user && !isUserLoading && !isAdminView)
+  );
   const backLink = isAdminView
     ? `/admin/applications/${internalApplicationId}${appUserId ? `?userId=${appUserId}` : ''}`
     : `/applications`;
@@ -1052,69 +1021,51 @@ function CsSummaryFormComponent() {
   }, [errors, currentStep]);
 
   const checkMrnUniqueness = async (mrn: string) => {
-    if (!firestore) return;
     const normalizedMrn = mrn.trim();
     if (!normalizedMrn) {
       clearErrors('memberMrn');
       return;
     }
+    if (!user) {
+      setError('memberMrn', {
+        type: 'manual',
+        message: 'Sign in to check whether this MRN already has an application.',
+      });
+      return;
+    }
 
     try {
-      const adminAppsSnap = await getDocs(
-        query(collection(firestore, 'applications'), where('memberMrn', '==', normalizedMrn))
-      );
-      let userAppsDocs: QueryDocumentSnapshot<DocumentData>[] = [];
-      try {
-        const userAppsSnap = await getDocs(
-          query(collectionGroup(firestore, 'applications'), where('memberMrn', '==', normalizedMrn))
-        );
-        userAppsDocs = userAppsSnap.docs;
-      } catch (groupError: any) {
-        const code = String(groupError?.code || '').trim().toLowerCase();
-        const msg = String(groupError?.message || '').toLowerCase();
-        const missingIndex = code === 'failed-precondition' || msg.includes('requires a collection_group') || msg.includes('index');
-        if (!missingIndex) throw groupError;
-        if (!mrnIndexWarningShownRef.current) {
-          mrnIndexWarningShownRef.current = true;
-          toast({
-            title: 'MRN duplicate check limited',
-            description: 'Cross-user MRN duplicate checking is temporarily limited until the Firestore index is available.',
-          });
-        }
-      }
-
-      const currentPath = docRef?.path;
-      const allDocs = [...userAppsDocs, ...adminAppsSnap.docs];
-      const seenPaths = new Set<string>();
-      const duplicates = allDocs.filter((docSnapshot) => {
-        const path = docSnapshot.ref.path;
-        if (seenPaths.has(path)) return false;
-        seenPaths.add(path);
-        if (currentPath && path === currentPath) return false;
-        if (internalApplicationId && docSnapshot.id === internalApplicationId) return false;
-        const status = String((docSnapshot.data() as any)?.status || '').trim().toLowerCase();
-        if (status === 'deleted') return false;
-        return true;
+      const currentData = getValues();
+      const result = await checkApplicationDuplicateClient(user, {
+        memberMrn: normalizedMrn,
+        memberFirstName: currentData.memberFirstName,
+        memberLastName: currentData.memberLastName,
+        healthPlan: currentData.healthPlan,
+        excludeApplicationId: internalApplicationId || '',
+        allowLinkAdminSeed: !isAdminView,
       });
-
-      if (duplicates.length > 0) {
-        const currentData = getValues();
-        const linkableAdmin = await findLinkableAdminApplication({
-          memberMrn: normalizedMrn,
-          memberFirstName: currentData.memberFirstName,
-          memberLastName: currentData.memberLastName,
+      const alreadyExists =
+        !internalApplicationId &&
+        (result.blocked || Boolean(result.continueApplicationId) || result.existingApplicationIds.length > 0);
+      if (alreadyExists) {
+        const message =
+          result.message ||
+          'An application already exists for this MRN. A second application is not allowed. Open the existing application instead. If you only need to send documents and cannot open that application, use Upload Documents.';
+        setError('memberMrn', { type: 'manual', message });
+        toast({
+          variant: 'destructive',
+          title: 'Application already exists',
+          description: message,
         });
-        const otherDuplicates = duplicates.filter((dup) => dup.id !== linkableAdmin?.id);
-        if (linkableAdmin && otherDuplicates.length === 0 && !internalApplicationId && !isAdminView) {
-          clearErrors('memberMrn');
-          return;
-        }
-        setError('memberMrn', { type: 'manual', message: 'MRN already used in another application.' });
-      } else {
-        clearErrors('memberMrn');
+        return;
       }
+      clearErrors('memberMrn');
     } catch (error: any) {
-      console.warn('MRN uniqueness check skipped:', String(error?.message || 'unknown error'));
+      setError('memberMrn', {
+        type: 'manual',
+        message: 'Could not verify whether this MRN already has an application. Try again before continuing.',
+      });
+      console.warn('MRN uniqueness check failed:', String(error?.message || 'unknown error'));
     }
   };
 
@@ -1152,17 +1103,48 @@ function CsSummaryFormComponent() {
 
         // Top-level applications/* writes are admin-only. Portal users (including claimed
         // admin_app_* invites) must persist under users/{uid}/applications/{id}.
-        let targetIsAdminCreatedDoc =
+        const targetIsAdminCreatedDoc =
           Boolean(isAdminView && docId?.startsWith('admin_app_'));
 
         const continueAdminSeedIfAny = async () => {
-          if (docId || isAdminView) return null;
-          const linkable = await findLinkableAdminApplication({
-            memberMrn: currentData.memberMrn,
-            memberFirstName: currentData.memberFirstName,
-            memberLastName: currentData.memberLastName,
-          });
-          return linkable;
+          if (docId) return null;
+          const mrn = String(currentData.memberMrn || '').trim();
+          if (!mrn) return null;
+          try {
+            const duplicate = await checkApplicationDuplicateClient(user, {
+              memberMrn: mrn,
+              memberFirstName: currentData.memberFirstName,
+              memberLastName: currentData.memberLastName,
+              healthPlan: currentData.healthPlan,
+              allowLinkAdminSeed: !isAdminView,
+            });
+            const alreadyExists =
+              duplicate.blocked ||
+              Boolean(duplicate.continueApplicationId) ||
+              duplicate.existingApplicationIds.length > 0;
+            if (alreadyExists) {
+              const message =
+                duplicate.message ||
+                'An application already exists for this member. A second application is not allowed. If you only need to send documents and cannot open that application, use Upload Documents.';
+              setError('memberMrn', { type: 'manual', message });
+              toast({
+                variant: 'destructive',
+                title: 'Application already exists',
+                description: message,
+              });
+              return { blocked: true as const };
+            }
+            return null;
+          } catch (error: any) {
+            const message = String(error?.message || 'Could not verify whether this MRN already has an application.');
+            setError('memberMrn', { type: 'manual', message });
+            toast({
+              variant: 'destructive',
+              title: 'Could not check for an existing application',
+              description: message,
+            });
+            return { blocked: true as const };
+          }
         };
 
         const persistWithDoc = async () => {
@@ -1254,18 +1236,9 @@ function CsSummaryFormComponent() {
 
         continueAdminSeedIfAny()
           .then((linked) => {
-            if (linked) {
-              docId = linked.id;
-              // Portal users cannot write top-level applications/* — claim copies live under users/{uid}.
-              targetIsAdminCreatedDoc = Boolean(isAdminView && String(docId || '').startsWith('admin_app_'));
-              isNewDoc = false;
-              setInternalApplicationId(linked.id);
-              if (!isNavigating) {
-                toast({
-                  title: 'Linked existing application',
-                  description: 'Continuing the backend application started by staff.',
-                });
-              }
+            if (linked && 'blocked' in linked && linked.blocked) {
+              resolve(null);
+              return;
             }
             return persistWithDoc();
           })
@@ -1319,6 +1292,15 @@ function CsSummaryFormComponent() {
           setTimeout(() => setFocus(firstErrorField), 0);
         }
         return;
+      }
+
+      if (currentStep === 1 && !internalApplicationId) {
+        const hasDuplicate = await checkForDuplicates(getValues());
+        if (hasDuplicate) {
+          setValidationError('An application already exists for this MRN. A second application is not allowed. If you only need to send documents and cannot open that application, use Upload Documents.');
+          setTimeout(() => setFocus('memberMrn'), 0);
+          return;
+        }
       }
     }
 
@@ -1405,73 +1387,38 @@ function CsSummaryFormComponent() {
   };
 
   const checkForDuplicates = async (data: FormValues): Promise<boolean> => {
-    if (!firestore) return false;
-
     const normalizedMrn = data.memberMrn?.trim();
     if (!normalizedMrn) return false;
 
-    let userAppsDocs: QueryDocumentSnapshot<DocumentData>[] = [];
-    let adminAppsSnap;
     try {
-      adminAppsSnap = await getDocs(
-        query(collection(firestore, 'applications'), where('memberMrn', '==', normalizedMrn))
-      );
-      try {
-        const userAppsSnap = await getDocs(
-          query(collectionGroup(firestore, 'applications'), where('memberMrn', '==', normalizedMrn))
-        );
-        userAppsDocs = userAppsSnap.docs;
-      } catch (groupError: any) {
-        const code = String(groupError?.code || '').trim().toLowerCase();
-        const msg = String(groupError?.message || '').toLowerCase();
-        const missingIndex = code === 'failed-precondition' || msg.includes('requires a collection_group') || msg.includes('index');
-        if (!missingIndex) throw groupError;
-        if (!mrnIndexWarningShownRef.current) {
-          mrnIndexWarningShownRef.current = true;
-          toast({
-            title: 'MRN duplicate check limited',
-            description: 'Cross-user MRN duplicate checking is temporarily limited until the Firestore index is available.',
-          });
-        }
-      }
-    } catch (error: any) {
-      console.warn('Duplicate check skipped:', error);
-      return false;
-    }
-
-    const currentPath = docRef?.path;
-    const allDocs = [...userAppsDocs, ...adminAppsSnap.docs];
-    const seenPaths = new Set<string>();
-    const duplicates = allDocs.filter((docSnapshot) => {
-      const path = docSnapshot.ref.path;
-      if (seenPaths.has(path)) return false;
-      seenPaths.add(path);
-      if (currentPath && path === currentPath) return false;
-      if (internalApplicationId && docSnapshot.id === internalApplicationId) return false;
-      const status = String((docSnapshot.data() as any)?.status || '').trim().toLowerCase();
-      if (status === 'deleted') return false;
-      return true;
-    });
-
-    if (duplicates.length > 0) {
-      const linkableAdmin = await findLinkableAdminApplication({
-        memberMrn: data.memberMrn,
+      const result = await checkApplicationDuplicateClient(user, {
+        memberMrn: normalizedMrn,
         memberFirstName: data.memberFirstName,
         memberLastName: data.memberLastName,
+        healthPlan: data.healthPlan,
+        excludeApplicationId: internalApplicationId || '',
+        allowLinkAdminSeed: !isAdminView,
       });
-      const otherDuplicates = duplicates.filter((dup) => dup.id !== linkableAdmin?.id);
-      if (linkableAdmin && otherDuplicates.length === 0 && !internalApplicationId && !isAdminView) {
-        return false;
+      if (
+        !internalApplicationId &&
+        (result.blocked || Boolean(result.continueApplicationId) || result.existingApplicationIds.length > 0)
+      ) {
+        toast({
+          variant: 'destructive',
+          title: 'Application already exists',
+          description: result.message || `An application with MRN ${data.memberMrn} already exists. A second application is not allowed.`,
+        });
+        return true;
       }
+      return false;
+    } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: 'Duplicate Application Found',
-        description: `An application with MRN ${data.memberMrn} already exists.`,
+        title: 'Could not check for an existing application',
+        description: String(error?.message || 'Try again before creating a new application.'),
       });
       return true;
     }
-    
-    return false;
   };
 
   const onSubmit = async (data: FormValues) => {
@@ -1858,8 +1805,16 @@ function CsSummaryFormComponent() {
                 <Alert variant="destructive" className="mb-4">
                   <AlertCircle className="h-4 w-4" />
                   <AlertTitle>Validation Error</AlertTitle>
-                  <AlertDescription>
-                    {validationError}
+                  <AlertDescription className="space-y-2">
+                    <div>{validationError}</div>
+                    {/already exists|second application/i.test(validationError) ? (
+                      <div>
+                        <Link href="/forms/printable-package?upload=1" className="font-medium underline">
+                          Upload Documents
+                        </Link>
+                        {' '}with the member name and MRN. This does not open the existing application.
+                      </div>
+                    ) : null}
                   </AlertDescription>
                 </Alert>
               )}

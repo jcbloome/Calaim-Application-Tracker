@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Header } from '@/components/Header';
 import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { useAdmin } from '@/hooks/use-admin';
+import { useRecordMemberPortalVisit } from '@/hooks/use-record-member-portal-visit';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import type { Application, FormStatus } from '@/lib/definitions';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
@@ -92,6 +93,10 @@ function WaiversFormComponent() {
 
     const isAdminCreatedApp = String(applicationId || '').startsWith('admin_app_');
     const canUseAdminCollection = Boolean(isAdminCreatedApp && (isAdmin || isSuperAdmin));
+    useRecordMemberPortalVisit(
+      applicationId,
+      Boolean(applicationId && user && !isUserLoading && !isAdminLoading && !isAdmin && !isSuperAdmin)
+    );
 
     const applicationDocRef = useMemoFirebase(() => {
         if (!firestore || !applicationId) {

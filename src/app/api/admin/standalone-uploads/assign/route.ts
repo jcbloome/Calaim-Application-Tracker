@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminApiAuth } from '@/lib/admin-api-auth';
+import { lookupApplicationDuplicateHits } from '@/lib/application-duplicate-lookup';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -92,6 +93,19 @@ export async function POST(req: NextRequest) {
     let applicationUserId: string | null = targetUserId;
 
     if (mode === 'new') {
+      const memberMrn = clean(body?.member?.mrn, 80) || clean(upload?.medicalRecordNumber, 80);
+      if (memberMrn) {
+        const existingHits = await lookupApplicationDuplicateHits(memberMrn);
+        if (existingHits.length > 0) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'An application already exists for this MRN. Assign this upload to the existing application instead.',
+            },
+            { status: 409 }
+          );
+        }
+      }
       const newId = `admin_app_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
       applicationId = newId;
       applicationUserId = null;

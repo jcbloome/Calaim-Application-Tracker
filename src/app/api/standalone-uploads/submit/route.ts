@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { splitStandaloneMemberName } from '@/lib/standalone-upload';
+import { matchStandaloneUploadApplications } from '@/lib/standalone-upload-match';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,6 +79,21 @@ export async function POST(request: NextRequest) {
     const mediCalNumberRaw = clean(body?.member?.mediCalNumber, 80);
     const kaiserMrnRaw = clean(body?.member?.kaiserMrn, 80);
     const medicalRecordNumber = medicalRecordNumberRaw || kaiserMrnRaw || mediCalNumberRaw;
+    if (!medicalRecordNumber) {
+      return NextResponse.json({ success: false, error: 'Missing member medical record number' }, { status: 400 });
+    }
+
+    const { firstName: memberFirstName, lastName: memberLastName } = splitStandaloneMemberName(memberName);
+
+    let matchedApplications: Awaited<ReturnType<typeof matchStandaloneUploadApplications>> = [];
+    try {
+      matchedApplications = await matchStandaloneUploadApplications({
+        memberMrn: medicalRecordNumber,
+        memberName,
+      });
+    } catch (matchError) {
+      console.warn('[standalone-uploads/submit] Existing application match failed:', matchError);
+    }
 
     const planLower = healthPlan.toLowerCase();
     const mediCalNumber =
@@ -95,6 +112,9 @@ export async function POST(request: NextRequest) {
       uploaderEmail: uploaderEmail || null,
       uploaderName,
       memberName,
+      memberFirstName: memberFirstName || null,
+      memberLastName: memberLastName || null,
+      memberNameSearch: memberName.toLowerCase(),
       memberBirthdate: birthdate,
       memberCounty: memberCounty || null,
       pathway: pathway || null,
@@ -103,6 +123,18 @@ export async function POST(request: NextRequest) {
       medicalRecordNumber: medicalRecordNumber || null,
       mediCalNumber: mediCalNumber || null,
       kaiserMrn: kaiserMrn || null,
+      matchedApplicationCount: matchedApplications.length,
+      matchedApplications: matchedApplications.map((app) => ({
+        applicationId: app.applicationId,
+        path: app.path,
+        userId: app.userId,
+        memberName: app.memberName,
+        memberMrn: app.memberMrn,
+        healthPlan: app.healthPlan,
+        status: app.status,
+        source: app.source,
+        nameMismatch: app.nameMismatch,
+      })),
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
@@ -143,13 +175,20 @@ export async function POST(request: NextRequest) {
           const countyLabel = memberCounty || 'County —';
           const mcpLabel = healthPlan || '—';
           const pathwayLabel = pathway || '—';
+          const matchLabel =
+            matchedApplications.length > 0
+              ? `Matched existing application${matchedApplications.length > 1 ? 's' : ''}: ${matchedApplications
+                  .map((app) => app.applicationId)
+                  .join(', ')}`
+              : 'No existing application matched this MRN';
           const basePayload: Record<string, any> = {
             title: isAlft ? 'ALFT Upload' : 'Standalone Upload',
             message:
               `${memberName || 'Member'} — ${healthPlan} • ${mrnLabel}\n` +
               `DOB ${dobLabel} • ${countyLabel}\n` +
               `MCP: ${mcpLabel} • Pathway: ${pathwayLabel}\n` +
-              `${documentType}\nUploader: ${uploaderEmail || uploaderName}`,
+              `${documentType}\nUploader: ${uploaderEmail || uploaderName}\n` +
+              matchLabel,
             type: isAlft ? 'alft_upload' : 'standalone_upload',
             priority: 'Priority',
             status: 'Open',

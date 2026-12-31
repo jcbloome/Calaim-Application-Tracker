@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -728,6 +729,27 @@ export async function findExistingApplicationsForMember(
     const cinValues = firestoreIdentityQueryValues(mediCal);
     await queryField('memberMediCalNum', cinValues, 'medi_cal');
     await queryField('confirmMemberMediCalNum', cinValues, 'medi_cal');
+  }
+
+  try {
+    const groupSnap = await getDocs(collectionGroup(firestore, 'applications'));
+    const mrnKeys = new Set(mrn ? firestoreIdentityQueryValues(mrn) : []);
+    const cinKeys = new Set(mediCal ? firestoreIdentityQueryValues(mediCal) : []);
+    groupSnap.docs.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      const mrnHit = [...mrnKeys].some((value) =>
+        firestoreIdentityQueryValues(data.memberMrn).includes(value) ||
+        firestoreIdentityQueryValues(data.confirmMemberMrn).includes(value)
+      );
+      const cinHit = [...cinKeys].some((value) =>
+        firestoreIdentityQueryValues(data.memberMediCalNum).includes(value) ||
+        firestoreIdentityQueryValues(data.confirmMemberMediCalNum).includes(value)
+      );
+      if (mrnHit) ingest(docSnap, 'mrn');
+      else if (cinHit) ingest(docSnap, 'medi_cal');
+    });
+  } catch (groupError) {
+    console.warn('User-application duplicate scan skipped:', groupError);
   }
 
   return Array.from(byId.values());

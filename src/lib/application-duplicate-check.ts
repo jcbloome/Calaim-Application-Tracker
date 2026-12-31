@@ -112,15 +112,16 @@ export function evaluateApplicationDuplicates(params: {
     }
   }
 
-  const blocked = samePersonMatches.length > 0 && !linkableAdminSeedId;
+  const mrnMatches = [...samePersonMatches, ...differentNameMatches];
+  const blocked = mrnMatches.length > 0 && !linkableAdminSeedId;
   const nameLabel = [clean(params.incoming.memberFirstName), clean(params.incoming.memberLastName)]
     .filter(Boolean)
     .join(' ');
-  const first = samePersonMatches[0];
+  const first = samePersonMatches[0] || differentNameMatches[0];
   const message = blocked
-    ? `Application already exists for ${nameLabel || 'this member'}${
-        first?.memberMrn ? ` (MRN ${first.memberMrn})` : ''
-      }. Open the existing application instead of starting a new one.`
+    ? `An application already exists for this member${
+        first?.memberMrn ? ` (MRN ${first.memberMrn})` : nameLabel ? ` (${nameLabel})` : ''
+      }. A second application is not allowed. Open the existing application instead. If you only need to send documents and cannot open that application, use Upload Documents.`
     : '';
 
   return {

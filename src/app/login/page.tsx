@@ -498,6 +498,13 @@ function LoginPageContent() {
                   new application yourself.
                 </div>
                 <div>
+                  If the member application is already started and you only need to send documents, sign in and use{' '}
+                  <Link href="/forms/printable-package?upload=1" className="font-medium underline">
+                    Upload Documents
+                  </Link>
+                  . Enter the member name and MRN. You will not see documents already on file.
+                </div>
+                <div>
                   Already have an account? Sign in below, or{' '}
                   <Link
                     href={`/reset-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''}`}

@@ -42,6 +42,7 @@ export type MemberPortalLoginEntry = {
   userAgent?: string;
   timestamp?: any;
   createdAt?: any;
+  applicationId?: string;
 };
 
 export function getStaffAssignmentSentAtMs(application: Record<string, any> | null | undefined): number {

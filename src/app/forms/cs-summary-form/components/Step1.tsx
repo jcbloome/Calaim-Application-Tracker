@@ -76,7 +76,24 @@ export default function Step1({
   applicationIdForDraftUploads?: string;
   appUserIdForDraftUploads?: string;
 }) {
-  const { control, watch, setValue, getValues, clearErrors, trigger } = useFormContext<FormValues>();
+  const { control, watch, setValue, getValues, clearErrors, trigger, formState } = useFormContext<FormValues>();
+  const mrnAlreadyExists = /already exists|second application/i.test(String(formState.errors.memberMrn?.message || ''));
+  const mrnUniqueTimerRef = useRef<number | null>(null);
+
+  const scheduleMrnUniqueCheck = (mrn: string) => {
+    if (mrnUniqueTimerRef.current) window.clearTimeout(mrnUniqueTimerRef.current);
+    const normalized = String(mrn || '').trim();
+    if (!normalized) return;
+    mrnUniqueTimerRef.current = window.setTimeout(() => {
+      onCheckMrnUnique?.(normalized);
+    }, 450);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (mrnUniqueTimerRef.current) window.clearTimeout(mrnUniqueTimerRef.current);
+    };
+  }, []);
   
   const memberDob = watch('memberDob');
   const healthPlan = watch('healthPlan');
@@ -749,7 +766,9 @@ export default function Step1({
                       value={field.value ?? ''}
                       onChange={(event) => {
                         clearErrors('memberMrn');
-                        field.onChange(stripMrnSeparators(event.target.value));
+                        const nextMrn = stripMrnSeparators(event.target.value);
+                        field.onChange(nextMrn);
+                        scheduleMrnUniqueCheck(nextMrn);
                       }}
                       onBlur={() => {
                         trigger('memberMrn');
@@ -782,6 +801,7 @@ export default function Step1({
                       onBlur={() => {
                         trigger('confirmMemberMrn');
                         trigger('memberMrn');
+                        onCheckMrnUnique?.(getValues('memberMrn') ?? '');
                       }}
                     />
                   </FormControl>
@@ -790,6 +810,14 @@ export default function Step1({
               )}
             />
           </div>
+          <p className="text-sm text-muted-foreground">
+            If an application already exists for this member and you only need to send documents, do not start a second application.{' '}
+            <Link href="/forms/printable-package?upload=1" className="font-medium text-primary underline">
+              Upload Documents
+            </Link>
+            {' '}with the member name and MRN.
+            {mrnAlreadyExists ? ' This MRN already has an application, so use that upload page unless you can open the existing record.' : ''}
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <FormField
                 control={control}

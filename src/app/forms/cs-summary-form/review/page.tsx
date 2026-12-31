@@ -18,6 +18,7 @@ import type { FormStatus as FormStatusType, Application } from '@/lib/definition
 import { LIC_602A_FORM_URL } from '@/lib/form-links';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
 import { isDeclarationOfEligibilityRequired } from '@/lib/declaration-of-eligibility';
+import { useRecordMemberPortalVisit } from '@/hooks/use-record-member-portal-visit';
 
 
 const Field = ({ label, value, fullWidth = false }: { label: string; value?: string | number | null; fullWidth?: boolean }) => (
@@ -110,6 +111,10 @@ function ReviewPageComponent({ isAdminView = false }: { isAdminView?: boolean })
     const appUserId = searchParams.get('userId'); // For admins viewing a user's app
     const isAdminCreatedApp = applicationId?.startsWith('admin_app_');
     const targetUserId = isAdminCreatedApp ? null : (isAdminView ? appUserId : user?.uid);
+    useRecordMemberPortalVisit(
+      applicationId,
+      Boolean(applicationId && user && !isUserLoading && !isAdminView)
+    );
 
     const applicationDocRef = useMemoFirebase(() => {
         if (isUserLoading || !firestore || !applicationId) {

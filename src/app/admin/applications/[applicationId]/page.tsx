@@ -190,6 +190,11 @@ import {
 } from '@/lib/inactive-calaim-status';
 import { collectPortalAuthorizedEmails, collectPrimaryContactCcEmails } from '@/lib/portal-access';
 import {
+  isApplicationScopedPortalActivity,
+  isMemberPortalVisitAction,
+} from '@/lib/member-portal-activity';
+import { checkApplicationDuplicateClient } from '@/lib/application-duplicate-client';
+import {
   buildFormerlyHealthNetPersistPatch,
   getFormerlyHealthNetLabel,
   getHealthNetTransitionBadgeText,
@@ -382,6 +387,7 @@ function ApplicationDetailPageContent() {
   const [isLoadingMemberPortalLoginLog, setIsLoadingMemberPortalLoginLog] = useState(false);
   const [familyPortalLoginExpanded, setFamilyPortalLoginExpanded] = useState(false);
   const [memberPortalLoginRefreshKey, setMemberPortalLoginRefreshKey] = useState(0);
+  const [duplicateApplicationLinks, setDuplicateApplicationLinks] = useState<Array<{ id: string; href: string }>>([]);
 
   const mergeCurrentUserIntoStaff = (
     staff: Array<{ uid: string; name: string; email: string; role?: string }>
@@ -1522,7 +1528,7 @@ function ApplicationDetailPageContent() {
       toMillisSafe(entry.timestamp) || toMillisSafe(entry.createdAt);
 
     const successfulLogins = memberPortalLoginLog
-      .filter((entry) => entry.success !== false)
+      .filter((entry) => entry.success !== false && isMemberPortalVisitAction(entry.action))
       .slice()
       .sort((a, b) => entryMs(a) - entryMs(b));
     const firstSuccessfulLogin = successfulLogins[0] || null;
@@ -1530,10 +1536,18 @@ function ApplicationDetailPageContent() {
       successfulLogins.length > 0 ? successfulLogins[successfulLogins.length - 1] : null;
     const latestAnyLogin = memberPortalLoginLog[0] || null;
 
-    const firstLoginMs = firstSuccessfulLogin ? entryMs(firstSuccessfulLogin) : 0;
-    const lastSuccessMs = latestSuccessfulLogin ? entryMs(latestSuccessfulLogin) : 0;
+    const firstAccessFieldMs = toMillisSafe((application as any)?.memberPortalFirstAccessedAt);
+    const lastAccessFieldMs = toMillisSafe((application as any)?.memberPortalLastAccessedAt);
+    const firstLoginMs = Math.max(
+      firstSuccessfulLogin ? entryMs(firstSuccessfulLogin) : 0,
+      firstAccessFieldMs
+    );
+    const lastSuccessMs = Math.max(
+      latestSuccessfulLogin ? entryMs(latestSuccessfulLogin) : 0,
+      lastAccessFieldMs
+    );
     const lastAnyMs = latestAnyLogin ? entryMs(latestAnyLogin) : 0;
-    const hasPortalLogin = lastSuccessMs > 0 || lastAnyMs > 0 || firstLoginMs > 0;
+    const hasPortalLogin = lastSuccessMs > 0 || firstLoginMs > 0;
 
     const status = String((application as any)?.status || '').trim();
     const statusLooksSubmitted = /completed\s*&\s*submitted|^approved$/i.test(status);
@@ -1566,11 +1580,15 @@ function ApplicationDetailPageContent() {
       activityItems.push({
         id: `first-login-${firstSuccessfulLogin?.id || firstLoginMs}`,
         kind: 'first_login',
-        label: 'First portal login',
+        label: 'First opened this application',
         atMs: firstLoginMs,
         detail:
-          String(firstSuccessfulLogin?.userEmail || firstSuccessfulLogin?.userName || '').trim() ||
-          undefined,
+          String(
+            firstSuccessfulLogin?.userEmail ||
+              firstSuccessfulLogin?.userName ||
+              (application as any)?.memberPortalLastAccessedByEmail ||
+              ''
+          ).trim() || undefined,
       });
     }
     if (submittedMs > 0) {
@@ -1600,7 +1618,7 @@ function ApplicationDetailPageContent() {
       activityItems.push({
         id: `login-${entry.id}`,
         kind: 'login',
-        label: 'Subsequent login',
+        label: 'Opened this application',
         atMs: ms,
         detail: String(entry.userEmail || entry.userName || '').trim() || undefined,
       });
@@ -1688,9 +1706,10 @@ function ApplicationDetailPageContent() {
       memberPortalEmailCandidates[0] ||
       String((application as any)?.bestContactEmail || '').trim() ||
       '';
-    const successCount = memberPortalLoginLog.filter((entry) => entry.success !== false).length;
+    const storedVisitCount = Number((application as any)?.memberPortalVisitCount || 0);
+    const successCount = Math.max(successfulLogins.length, storedVisitCount > 0 ? storedVisitCount : 0);
     const failedCount = memberPortalLoginLog.filter((entry) => entry.success === false).length;
-    const subsequentLoginCount = Math.max(0, successfulLogins.length - (firstLoginMs > 0 ? 1 : 0));
+    const subsequentLoginCount = Math.max(0, successCount - (firstLoginMs > 0 ? 1 : 0));
 
     return {
       accessed,
@@ -1707,11 +1726,9 @@ function ApplicationDetailPageContent() {
       successCount,
       failedCount,
       subsequentLoginCount,
-      totalAttempts: memberPortalLoginLog.length,
+      totalAttempts: successCount + failedCount,
       activityItems,
-      isLoadingLog:
-        (memberPortalUidCandidates.length > 0 || memberPortalEmailCandidates.length > 0) &&
-        isLoadingMemberPortalLoginLog,
+      isLoadingLog: Boolean(applicationId) && isLoadingMemberPortalLoginLog,
     };
   }, [
     application,
@@ -1720,6 +1737,7 @@ function ApplicationDetailPageContent() {
     memberPortalEmailCandidates,
     memberPortalLoginLog,
     isLoadingMemberPortalLoginLog,
+    applicationId,
   ]);
 
   useEffect(() => {
@@ -2003,11 +2021,52 @@ function ApplicationDetailPageContent() {
   ]);
 
   useEffect(() => {
-    if (!isAdmin || !firestore) {
-      setMemberPortalLoginLog([]);
+    if (!isAdmin || !application) {
+      setDuplicateApplicationLinks([]);
       return;
     }
-    if (memberPortalUidCandidates.length === 0 && memberPortalEmailCandidates.length === 0) {
+    const mrn = String((application as any)?.memberMrn || (application as any)?.confirmMemberMrn || '').trim();
+    if (!mrn) {
+      setDuplicateApplicationLinks([]);
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      try {
+        const tokenUser = adminUser || user;
+        const result = await checkApplicationDuplicateClient(tokenUser, {
+          memberMrn: mrn,
+          memberFirstName: String((application as any)?.memberFirstName || ''),
+          memberLastName: String((application as any)?.memberLastName || ''),
+          healthPlan: String((application as any)?.healthPlan || ''),
+          excludeApplicationId: applicationId,
+          allowLinkAdminSeed: false,
+        });
+        if (cancelled) return;
+        const links = result.existingApplications
+          .filter((hit) => hit.applicationId && hit.applicationId !== applicationId)
+          .map((hit) => {
+            const userMatch = hit.path.match(/^users\/([^/]+)\/applications\//);
+            const href = userMatch
+              ? `/admin/applications/${encodeURIComponent(hit.applicationId)}?userId=${encodeURIComponent(userMatch[1])}`
+              : `/admin/applications/${encodeURIComponent(hit.applicationId)}`;
+            return { id: hit.applicationId, href };
+          });
+        const unique = Array.from(new Map(links.map((item) => [item.id, item])).values());
+        setDuplicateApplicationLinks(unique);
+      } catch (error) {
+        console.warn('Failed to check for another application with this MRN:', error);
+        if (!cancelled) setDuplicateApplicationLinks([]);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, application, applicationId, adminUser, user]);
+
+  useEffect(() => {
+    if (!isAdmin || !firestore || !applicationId) {
       setMemberPortalLoginLog([]);
       return;
     }
@@ -2030,6 +2089,7 @@ function ApplicationDetailPageContent() {
         userAgent: String(data.userAgent || ''),
         timestamp: data.timestamp,
         createdAt: data.createdAt,
+        applicationId: String(data.applicationId || ''),
       };
     };
 
@@ -2038,16 +2098,48 @@ function ApplicationDetailPageContent() {
         const byId = new Map<string, MemberPortalLoginEntry>();
         const lookups: Array<Promise<void>> = [];
 
+        lookups.push(
+          (async () => {
+            const tokenUser = adminUser || user;
+            if (!tokenUser?.getIdToken) return;
+            const idToken = await tokenUser.getIdToken();
+            const response = await fetch(
+              `/api/applications/record-member-portal-activity?applicationId=${encodeURIComponent(applicationId)}`,
+              { headers: { Authorization: `Bearer ${idToken}` } }
+            );
+            if (!response.ok) return;
+            const payload = await response.json().catch(() => ({}));
+            const visits = Array.isArray(payload?.visits) ? payload.visits : [];
+            visits.forEach((visit: any) => {
+              const id = String(visit?.id || '').trim();
+              if (!id) return;
+              byId.set(`visit:${id}`, {
+                id,
+                userId: String(visit.userId || ''),
+                userName: String(visit.userName || visit.userEmail || 'Unknown user'),
+                userEmail: String(visit.userEmail || ''),
+                role: 'User',
+                action: String(visit.action || 'application_open'),
+                success: visit.success !== false,
+                failureReason: '',
+                portal: String(visit.portal || 'user'),
+                timestamp: visit.timestamp,
+                createdAt: visit.createdAt,
+                applicationId: String(visit.applicationId || applicationId),
+              });
+            });
+          })()
+        );
+
+        // Failed sign-in attempts stay on the contact email because they never reached an application.
         memberPortalUidCandidates.forEach((uid) => {
           lookups.push(
             getDocs(
               query(collection(firestore, 'loginLogs'), where('userId', '==', uid), limit(80))
             ).then((snap) => {
-              snap.docs.forEach((d) => byId.set(d.id, mapDoc(d)));
+              snap.docs.forEach((d) => byId.set(`login:${d.id}`, mapDoc(d)));
             })
           );
-          // Failed attempts logged before auth use userId = email:{address}
-          // and are picked up via email queries below.
         });
 
         memberPortalEmailCandidates.forEach((email) => {
@@ -2055,7 +2147,7 @@ function ApplicationDetailPageContent() {
             getDocs(
               query(collection(firestore, 'loginLogs'), where('userEmail', '==', email), limit(80))
             ).then((snap) => {
-              snap.docs.forEach((d) => byId.set(d.id, mapDoc(d)));
+              snap.docs.forEach((d) => byId.set(`login:${d.id}`, mapDoc(d)));
             })
           );
           lookups.push(
@@ -2066,7 +2158,7 @@ function ApplicationDetailPageContent() {
                 limit(40)
               )
             ).then((snap) => {
-              snap.docs.forEach((d) => byId.set(d.id, mapDoc(d)));
+              snap.docs.forEach((d) => byId.set(`login:${d.id}`, mapDoc(d)));
             })
           );
         });
@@ -2078,6 +2170,10 @@ function ApplicationDetailPageContent() {
         const familyUids = new Set(memberPortalUidCandidates);
         const rows = Array.from(byId.values())
           .filter((entry) => {
+            if (isMemberPortalVisitAction(entry.action)) {
+              return isApplicationScopedPortalActivity(entry, applicationId);
+            }
+            if (entry.success !== false) return false;
             const portal = String(entry.portal || '').trim().toLowerCase();
             const action = String(entry.action || '').trim().toLowerCase();
             if (action && action !== 'login') return false;
@@ -2112,9 +2208,12 @@ function ApplicationDetailPageContent() {
   }, [
     isAdmin,
     firestore,
+    applicationId,
     memberPortalUidCandidates,
     memberPortalEmailCandidates,
     memberPortalLoginRefreshKey,
+    adminUser,
+    user,
   ]);
 
   useEffect(() => {
@@ -10435,6 +10534,20 @@ function ApplicationDetailPageContent() {
                     </Button>
                   </div>
                 ) : null}
+              </div>
+            ) : null}
+            {duplicateApplicationLinks.length > 0 ? (
+              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                Another application already exists for this MRN:{' '}
+                {duplicateApplicationLinks.map((item, index) => (
+                  <span key={item.id}>
+                    {index > 0 ? ', ' : ''}
+                    <Link className="font-medium underline" href={item.href}>
+                      {item.id}
+                    </Link>
+                  </span>
+                ))}
+                . Files were not deleted; open the other application to see the documents uploaded there.
               </div>
             ) : null}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">

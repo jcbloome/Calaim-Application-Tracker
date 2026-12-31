@@ -38,7 +38,7 @@ export function MemberPortalLoginLog({
           <div className="flex items-start gap-2 font-medium leading-snug">
             <Eye className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
             <div className="min-w-0">
-              <div>Member portal login log</div>
+              <div>Member portal activity</div>
               {familyPortalAccessSummary.contactLabel ? (
                 <div className="mt-0.5 break-all text-xs font-normal text-sky-800/90">
                   {familyPortalAccessSummary.contactLabel}
@@ -53,14 +53,17 @@ export function MemberPortalLoginLog({
               <>
                 {familyPortalAccessSummary.firstLoginLabel ? (
                   <div>
-                    First login:{' '}
+                    First opened:{' '}
                     <span className="font-medium">{familyPortalAccessSummary.firstLoginLabel}</span>
                   </div>
                 ) : familyPortalAccessSummary.linkedAtLabel ? (
-                  <div>Linked: {familyPortalAccessSummary.linkedAtLabel} (no login yet)</div>
+                  <div>Linked: {familyPortalAccessSummary.linkedAtLabel} (no visit recorded for this application yet)</div>
+                ) : familyPortalAccessSummary.activityItems.length > 0 ? (
+                  <div>No portal visit recorded for this application yet</div>
                 ) : (
-                  <div>No portal login logged yet</div>
+                  <div>This application has not been opened in the portal yet</div>
                 )}
+                <div>Visits are counted when this application is opened, not for general portal sign-ins.</div>
                 {familyPortalAccessSummary.submittedLabel ? (
                   <div>
                     Application submitted:{' '}
@@ -74,7 +77,7 @@ export function MemberPortalLoginLog({
                     {familyPortalAccessSummary.lastLoginLabel &&
                     familyPortalAccessSummary.lastLoginLabel !==
                       familyPortalAccessSummary.firstLoginLabel
-                      ? ` · last login ${familyPortalAccessSummary.lastLoginLabel}`
+                      ? ` · last opened ${familyPortalAccessSummary.lastLoginLabel}`
                       : ''}
                   </div>
                 ) : familyPortalAccessSummary.lastAttemptLabel &&
@@ -87,10 +90,12 @@ export function MemberPortalLoginLog({
                 ) : null}
                 {familyPortalAccessSummary.totalAttempts > 0 ? (
                   <div>
-                    {familyPortalAccessSummary.successCount} successful ·{' '}
-                    {familyPortalAccessSummary.failedCount} failed
+                    {familyPortalAccessSummary.successCount} visit
+                    {familyPortalAccessSummary.successCount === 1 ? '' : 's'} ·{' '}
+                    {familyPortalAccessSummary.failedCount} failed sign-in
+                    {familyPortalAccessSummary.failedCount === 1 ? '' : 's'}
                     {familyPortalAccessSummary.subsequentLoginCount > 0
-                      ? ` · ${familyPortalAccessSummary.subsequentLoginCount} later login${
+                      ? ` · ${familyPortalAccessSummary.subsequentLoginCount} later visit${
                           familyPortalAccessSummary.subsequentLoginCount === 1 ? '' : 's'
                         }`
                       : ''}
@@ -131,7 +136,7 @@ export function MemberPortalLoginLog({
               </div>
             ) : familyPortalAccessSummary.activityItems.length === 0 ? (
               <div className="rounded-md border border-sky-200 bg-white/70 p-2 text-xs text-sky-950">
-                No portal login or submission activity logged yet.
+                No portal visits or submission activity logged for this application yet.
               </div>
             ) : (
               <div className="max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
@@ -151,11 +156,11 @@ export function MemberPortalLoginLog({
                             : 'border-sky-300 bg-sky-50 text-sky-800';
                   const badgeLabel =
                     item.kind === 'first_login'
-                      ? 'First login'
+                      ? 'First open'
                       : item.kind === 'submitted'
                         ? 'Submitted'
                         : item.kind === 'login'
-                          ? 'Login'
+                          ? 'Visit'
                           : item.kind === 'login_failed'
                             ? 'Failed'
                             : item.kind === 'upload'
@@ -188,7 +193,7 @@ export function MemberPortalLoginLog({
         </Collapsible>
       ) : (
         <div className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs text-sky-900">
-          Family has not accessed the portal for this application yet.
+          Family has not opened this application in the portal yet.
         </div>
       )}
     </div>

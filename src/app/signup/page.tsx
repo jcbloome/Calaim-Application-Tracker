@@ -198,6 +198,13 @@ function SignUpPageContent() {
                 <div>
                   If nothing has been started yet, you can still create an account and begin a new application here.
                 </div>
+                <div>
+                  If the application is already started and you only need to send documents, create an account or sign in, then use{' '}
+                  <Link href="/forms/printable-package?upload=1" className="font-medium underline">
+                    Upload Documents
+                  </Link>
+                  {' '}with the member name and MRN.
+                </div>
               </AlertDescription>
             </Alert>
             <form onSubmit={handleSignUp} className="space-y-4">

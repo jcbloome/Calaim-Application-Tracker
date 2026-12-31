@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { adminAuth, adminDb } from '@/firebase-admin';
+import { adminAuth } from '@/firebase-admin';
 import {
   evaluateApplicationDuplicates,
-  hitsFromAdminDocs,
   isKaiserHealthPlan,
-  mrnQueryValues,
-  type ApplicationDuplicateHit,
 } from '@/lib/application-duplicate-check';
+import {
+  loadApplicationRecord,
+  lookupApplicationDuplicateHits,
+} from '@/lib/application-duplicate-lookup';
+import { hasPortalAuthorizedEmail } from '@/lib/portal-access';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,27 +19,36 @@ function parseBearer(request: NextRequest): string {
   return match?.[1] ? String(match[1]).trim() : '';
 }
 
-async function queryMrnField(
-  collectionRef: FirebaseFirestore.Query | FirebaseFirestore.CollectionReference,
-  field: string,
-  values: string[]
-): Promise<Array<{ id: string; ref: { path: string }; data: () => Record<string, unknown> }>> {
-  const out: Array<{ id: string; ref: { path: string }; data: () => Record<string, unknown> }> = [];
-  for (const value of values.slice(0, 8)) {
-    const snap = await collectionRef.where(field, '==', value).limit(25).get();
-    for (const doc of snap.docs) {
-      out.push({
-        id: doc.id,
-        ref: { path: doc.ref.path },
-        data: () => doc.data() as Record<string, unknown>,
-      });
-    }
-  }
-  return out;
+function asUidList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => String(entry || '').trim()).filter(Boolean);
 }
 
-// Avoid importing firebase-admin types into the route signature.
-type FirebaseFirestore = typeof adminDb;
+async function callerCanContinueApplication(
+  uid: string,
+  email: string,
+  hitPath: string,
+  applicationId: string
+): Promise<boolean> {
+  const data =
+    (await loadApplicationRecord({
+      applicationId,
+      path: hitPath,
+      memberFirstName: '',
+      memberLastName: '',
+      memberMrn: '',
+      status: '',
+      healthPlan: '',
+      isAdminSeed: false,
+      matchedBy: 'mrn',
+    })) || {};
+  const ownerUid = String(data.userId || '').trim();
+  if (ownerUid && ownerUid === uid) return true;
+  if (asUidList(data.portalLinkedUids).includes(uid)) return true;
+  if (email && hasPortalAuthorizedEmail(data, email)) return true;
+  if (hitPath.startsWith(`users/${uid}/`)) return true;
+  return false;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -45,7 +56,9 @@ export async function POST(request: NextRequest) {
     if (!token) {
       return NextResponse.json({ success: false, error: 'Sign in required.' }, { status: 401 });
     }
-    await adminAuth.verifyIdToken(token);
+    const decoded = await adminAuth.verifyIdToken(token);
+    const uid = String(decoded.uid || '').trim();
+    const email = String(decoded.email || '').trim().toLowerCase();
 
     const body = (await request.json().catch(() => ({}))) as {
       memberMrn?: string;
@@ -68,31 +81,16 @@ export async function POST(request: NextRequest) {
         success: true,
         blocked: false,
         message: '',
-        samePersonMatches: [] as ApplicationDuplicateHit[],
-        differentNameMatches: [] as ApplicationDuplicateHit[],
+        samePersonMatches: [],
+        differentNameMatches: [],
         linkableAdminSeedId: null,
+        continueApplicationId: null,
         skipped: true,
         reason: 'missing_mrn',
       });
     }
 
-    // Hard block is for Kaiser members identified by MRN + name.
-    // If plan is set and is not Kaiser, still report matches but only block when plan is Kaiser
-    // or plan is unknown (user may select Kaiser on a later step).
-    const planKnownNonKaiser = Boolean(healthPlan) && !isKaiserHealthPlan(healthPlan);
-
-    const values = mrnQueryValues(memberMrn);
-    const root = adminDb.collection('applications');
-    const group = adminDb.collectionGroup('applications');
-
-    const [rootMrn, rootConfirm, groupMrn, groupConfirm] = await Promise.all([
-      queryMrnField(root as any, 'memberMrn', values),
-      queryMrnField(root as any, 'confirmMemberMrn', values),
-      queryMrnField(group as any, 'memberMrn', values).catch(() => []),
-      queryMrnField(group as any, 'confirmMemberMrn', values).catch(() => []),
-    ]);
-
-    const hits = hitsFromAdminDocs([...rootMrn, ...rootConfirm, ...groupMrn, ...groupConfirm]);
+    const hits = await lookupApplicationDuplicateHits(memberMrn);
     const evaluated = evaluateApplicationDuplicates({
       hits,
       incoming: { memberFirstName, memberLastName },
@@ -100,10 +98,23 @@ export async function POST(request: NextRequest) {
       allowLinkAdminSeed,
     });
 
-    const blocked = planKnownNonKaiser ? false : evaluated.blocked;
+    const matches = [...evaluated.samePersonMatches, ...evaluated.differentNameMatches];
+    let continueApplicationId: string | null = null;
+    for (const hit of matches) {
+      if (await callerCanContinueApplication(uid, email, hit.path, hit.applicationId)) {
+        continueApplicationId = hit.applicationId;
+        break;
+      }
+    }
+
+    const planKnownNonKaiser = Boolean(healthPlan) && !isKaiserHealthPlan(healthPlan);
+    const blocked = matches.length > 0 && !continueApplicationId;
     const message = blocked
-      ? evaluated.message || 'Application already exists for this Kaiser member.'
-      : evaluated.message;
+      ? evaluated.message ||
+        `An application already exists for this member (MRN ${memberMrn}). A second application is not allowed. Open the existing application instead. If you only need to send documents and cannot open that application, use Upload Documents.`
+      : continueApplicationId
+        ? 'An application already exists for this member. Continue the existing application instead of starting a new one.'
+        : evaluated.message;
 
     return NextResponse.json({
       success: true,
@@ -112,6 +123,7 @@ export async function POST(request: NextRequest) {
       samePersonMatches: evaluated.samePersonMatches,
       differentNameMatches: evaluated.differentNameMatches,
       linkableAdminSeedId: evaluated.linkableAdminSeedId,
+      continueApplicationId,
       planKnownNonKaiser,
     });
   } catch (error: any) {
