@@ -32,7 +32,9 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-31
 
-- **ISP Tracker now labels the social worker’s expected visit date as Schedule visit date.** The row badge, Details line, expanded Details panel, invite-phase status text, and activity log previously said Visit scheduled or Visit, which could look like a completed visit even when the ISP was still waiting on the SW. The date is still the expected visit date entered in the SW Portal, including before submit. Files: `src/app/admin/tools/isp-tracker/isp-tracker-helpers.tsx`, `src/app/admin/tools/isp-tracker/page.tsx`, `src/lib/isp-workflow-activity.ts`, `handoff.md`. Verified on ISP Tracker: Alvin Presley now shows Schedule visit date 12-27-2026 on the badge, Details line, status text, and expanded panel while SW Sign is still pending.
+- **Recorded the ISP Tracker Schedule visit date label commit hash in the handoff.** Files: `handoff.md`. Commit: `314d46d9`.
+
+- **ISP Tracker now labels the social worker’s expected visit date as Schedule visit date.** The row badge, Details line, expanded Details panel, invite-phase status text, and activity log previously said Visit scheduled or Visit, which could look like a completed visit even when the ISP was still waiting on the SW. The date is still the expected visit date entered in the SW Portal, including before submit. Files: `src/app/admin/tools/isp-tracker/isp-tracker-helpers.tsx`, `src/app/admin/tools/isp-tracker/page.tsx`, `src/lib/isp-workflow-activity.ts`, `handoff.md`. Verified on ISP Tracker: Alvin Presley now shows Schedule visit date 12-27-2026 on the badge, Details line, status text, and expanded panel while SW Sign is still pending. Commit: `314d46d9`.
 
 - **Recorded the member-portal activity, MRN duplicate block, and standalone upload commit hash in the handoff.** Files: `handoff.md`. Commit: `9bc6c4e9`.
 
