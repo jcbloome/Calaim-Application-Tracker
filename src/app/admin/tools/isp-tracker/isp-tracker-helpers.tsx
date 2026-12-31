@@ -483,7 +483,7 @@ export const statusBadge = (row: IspRow): { label: string; className: string } =
   }
   if (invitePhase && clean(row.expectedVisitDate)) {
     return {
-      label: `Visit scheduled ${formatExpectedVisitDateDisplay(row.expectedVisitDate)}`,
+      label: `Schedule visit date ${formatExpectedVisitDateDisplay(row.expectedVisitDate)}`,
       className: 'border-emerald-300 bg-emerald-50 text-emerald-950',
     };
   }
@@ -826,7 +826,7 @@ export const workflowLabel = (row: IspRow) => {
     ws.toLowerCase().includes('sw_invited');
 
   if (invitePhase && clean(row.expectedVisitDate)) {
-    return `Visit scheduled ${formatExpectedVisitDateDisplay(row.expectedVisitDate)} — awaiting SW submit`;
+    return `Schedule visit date ${formatExpectedVisitDateDisplay(row.expectedVisitDate)} — awaiting SW submit`;
   }
   if (invitePhase && row.swViewedAtMs) {
     return 'SW logged in and viewed member — awaiting submit';

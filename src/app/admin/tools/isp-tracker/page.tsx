@@ -916,9 +916,9 @@ export default function IspTrackerPage() {
                           {row.expectedVisitDate ? (
                             <span
                               className="shrink-0 text-sm font-medium tabular-nums text-emerald-800"
-                              title={`SW scheduled visit date: ${row.expectedVisitDate}`}
+                              title={`Schedule visit date: ${row.expectedVisitDate}`}
                             >
-                              Visit {formatExpectedVisitDateDisplay(row.expectedVisitDate)}
+                              Schedule visit date {formatExpectedVisitDateDisplay(row.expectedVisitDate)}
                             </span>
                           ) : null}
                           {getStepStatus(row, 'final_download') === 'Completed' ? (
@@ -1128,7 +1128,7 @@ export default function IspTrackerPage() {
                         ) : null}
                         {row.expectedVisitDate ? (
                           <div className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-emerald-950">
-                            <span className="font-medium">Visit scheduled: </span>
+                            <span className="font-medium">Schedule visit date: </span>
                             {formatExpectedVisitDateDisplay(row.expectedVisitDate)}
                             <span className="text-emerald-800">
                               {' '}

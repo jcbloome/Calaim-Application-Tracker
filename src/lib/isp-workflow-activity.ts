@@ -71,7 +71,7 @@ export function formatIspWorkflowActivityLabel(entry: IspWorkflowActivityEntry):
   if (event === 'sw_viewed') return 'SW logged in and viewed member';
   if (event === 'expected_visit_date_set') {
     const details = String(entry.details || '').trim();
-    return details ? `Visit scheduled — ${details}` : 'Visit scheduled';
+    return details ? `Schedule visit date — ${details}` : 'Schedule visit date';
   }
   if (event === 'sw_submitted_signed') return 'SW submitted & signed';
   if (event === 'returned_to_sw') {
