@@ -32,7 +32,9 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-30
 
-- **Recorded the reviewed-card lock and Declaration of Eligibility mothball handoff hash commit in the handoff.** The hash record for `d6916898` is in `4d349ca5`. Files: `handoff.md`.
+- **Recorded the reviewed-card lock and Declaration of Eligibility mothball hash-record commit in the handoff.** The hash record for `4d349ca5` is in `7663238d`. Files: `handoff.md`.
+
+- **Recorded the reviewed-card lock and Declaration of Eligibility mothball handoff hash commit in the handoff.** The hash record for `d6916898` is in `4d349ca5`. Files: `handoff.md`. Commit: `7663238d`.
 
 - **Recorded the reviewed-card lock and Declaration of Eligibility mothball commit hash.** That work is in `d6916898`. Files: `handoff.md`. Commit: `4d349ca5`.
 
