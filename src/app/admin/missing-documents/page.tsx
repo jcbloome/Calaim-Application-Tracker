@@ -18,6 +18,7 @@ import type { Application } from '@/lib/definitions';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
 import type { WithId } from '@/firebase';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
+import { isDeclarationOfEligibilityRequired, isDeclarationOfEligibilityName } from '@/lib/declaration-of-eligibility';
 import { requiresSnfFacesheet } from '@/lib/snf-residency';
 
 type AppRecord = WithId<Application & FormValues> & {
@@ -46,7 +47,7 @@ const getPathwayRequirements = (
     return [
       ...commonRequirements,
       { title: 'Change in Condition Documentation' },
-      ...(isHealthNet ? [{ title: 'Declaration of Eligibility' }] : []),
+      ...(isHealthNet && isDeclarationOfEligibilityRequired() ? [{ title: 'Declaration of Eligibility' }] : []),
       ...(needsFacesheet ? [{ title: 'SNF Facesheet' }] : []),
     ];
   }
@@ -66,6 +67,7 @@ const getMissingItems = (application: AppRecord) => {
   return requirements
     .map((req) => req.title)
     .filter((title) => title !== 'CS Member Summary' && title !== 'CS Summary')
+    .filter((title) => !isDeclarationOfEligibilityName(title) || isDeclarationOfEligibilityRequired())
     .filter((title) => {
       const form = formStatusMap.get(title);
       if (!form) return true;

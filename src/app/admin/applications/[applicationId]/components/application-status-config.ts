@@ -2,6 +2,7 @@ import { UploadCloud, Printer, FileText, Link as LinkIcon } from 'lucide-react';
 import { LIC_602A_FORM_URL } from '@/lib/form-links';
 import { getKaiserStatusesInOrder } from '@/lib/kaiser-status-progression';
 import { requiresSnfFacesheet } from '@/lib/snf-residency';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 // Get Kaiser statuses in proper sort order
 export const kaiserSteps = getKaiserStatusesInOrder().map(status => status.status);
@@ -285,10 +286,12 @@ export const getPathwayRequirements = (
             {
               id: 'declaration-of-eligibility',
               title: 'Declaration of Eligibility',
-              description: 'Download the form, have it signed by a PCP, and upload it here.',
+              description: DECLARATION_OF_ELIGIBILITY_MOTHBALLED
+                ? 'Not required yet. This form is mothballed until plan instructions are confirmed. Staff can still keep a copy here if a member already has one.'
+                : 'Download the form, have it signed by a PCP, and upload it here.',
               type: 'Upload',
               icon: Printer,
-              href: '/forms/declaration-of-eligibility/printable',
+              href: DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? '#' : '/forms/declaration-of-eligibility/printable',
             },
           ]
         : []),

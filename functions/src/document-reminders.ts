@@ -6,6 +6,9 @@ import { defineSecret } from "firebase-functions/params";
 
 // Define the secret for Resend API key
 const resendApiKey = defineSecret("RESEND_API_KEY");
+/** Keep in sync with src/lib/declaration-of-eligibility.ts while the form is mothballed. */
+const DECLARATION_OF_ELIGIBILITY_MOTHBALLED = true;
+
 const REQUIREMENT_TITLE_TO_ID: Record<string, string> = {
   'cs member summary': 'cs-summary',
   'cs summary': 'cs-summary',
@@ -203,7 +206,9 @@ function getDefaultRequiredFormNames(pathway?: string, healthPlan?: string): str
   ];
   
   if (String(pathway || '').toLowerCase().includes('diversion')) {
-    return [...baseRequirements, 'Change in Condition Documentation', 'Declaration of Eligibility'];
+    return DECLARATION_OF_ELIGIBILITY_MOTHBALLED
+      ? [...baseRequirements, 'Change in Condition Documentation']
+      : [...baseRequirements, 'Change in Condition Documentation', 'Declaration of Eligibility'];
   }
   
   return [...baseRequirements, 'SNF Facesheet'];
@@ -236,6 +241,7 @@ function getMissingRequiredDocuments(application: any): string[] {
     if (!normalizedName) return false;
     if (normalizedName === 'CS Member Summary' || normalizedName === 'CS Summary') return false;
     if (internalExclusions.has(normalizedName.toLowerCase())) return false;
+    if (DECLARATION_OF_ELIGIBILITY_MOTHBALLED && normalizedName.toLowerCase() === 'declaration of eligibility') return false;
     
     const form = formStatusMap.get(normalizedName);
     if (!form) return true;

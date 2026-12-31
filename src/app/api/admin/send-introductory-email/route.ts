@@ -14,6 +14,7 @@ import {
 import { addAndMirror } from '@/lib/global-change-log-server';
 import { mapEmailLog } from '@/lib/global-change-log-mappers';
 import { requiresSnfFacesheet } from '@/lib/snf-residency';
+import { isDeclarationOfEligibilityRequired, isDeclarationOfEligibilityName } from '@/lib/declaration-of-eligibility';
 
 const APP_BASE_URL = 'https://connectcalaim.com';
 const EMAIL_TEMPLATE = 'introductory_application_invite';
@@ -312,7 +313,7 @@ function getMissingRequestedDocuments(appData: Record<string, unknown>): string[
     ...(healthPlan.includes('health net') ? [] : ['Proof of Income']),
     ...(needsSnfFacesheet ? ['SNF Facesheet'] : []),
     ...(pathway === 'snf diversion' ? ['Change in Condition Documentation'] : []),
-    ...(pathway === 'snf diversion' && healthPlan.includes('health net')
+    ...(pathway === 'snf diversion' && healthPlan.includes('health net') && isDeclarationOfEligibilityRequired()
       ? ['Declaration of Eligibility']
       : []),
   ];
@@ -330,7 +331,7 @@ function getMissingRequestedDocuments(appData: Record<string, unknown>): string[
       if (internalExclusions.has(normalizedName)) return false;
       // Keep pathway-specific requirements out of "missing docs" when they are not applicable.
       if (normalizedName === 'snf facesheet' && !needsSnfFacesheet) return false;
-      if (normalizedName === 'declaration of eligibility' && (!isSnfDiversion || !isHealthNet)) return false;
+      if (isDeclarationOfEligibilityName(normalizedName) && (!isDeclarationOfEligibilityRequired() || !isSnfDiversion || !isHealthNet)) return false;
       if (normalizedName === 'change in condition documentation' && !isSnfDiversion) return false;
       if (String(form?.type || '').trim().toLowerCase() === 'info') return false;
       const status = String(form?.status || '').trim().toLowerCase();

@@ -306,13 +306,14 @@ export function PathwayRequirementsGrid({
                                   className="max-w-[140px] bg-white"
                                   value={snfResidencyDaysInput}
                                   onChange={(e) => setSnfResidencyDaysInput(e.target.value)}
+                                  disabled={isReviewed}
                                 />
                                 <span className="text-sm text-muted-foreground">days</span>
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  disabled={isSavingSnfResidency}
+                                  disabled={isSavingSnfResidency || isReviewed}
                                   onClick={() => {
                                     const days = parseSnfResidencyDays(snfResidencyDaysInput);
                                     if (days == null) {
@@ -798,7 +799,7 @@ export function PathwayRequirementsGrid({
                                 )}
                             </div>
                         )}
-                        {status === 'Pending' && (
+                        {status === 'Pending' && !isReviewed && (
                             <Button
                                 variant="outline"
                                 size="sm"
@@ -892,7 +893,7 @@ export function PathwayRequirementsGrid({
                                   onCheckedChange={(checked) => {
                                       setConsolidatedUploadChecks(prev => ({ ...prev, [doc.name]: !!checked }))
                                   }}
-                                  disabled={formStatusMap.get(doc.name)?.status === 'Completed'}
+                                  disabled={formStatusMap.get(doc.name)?.status === 'Completed' || isConsolidatedUploadReviewed}
                               />
                               <label htmlFor={doc.id} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                                   {doc.name}
@@ -932,11 +933,11 @@ export function PathwayRequirementsGrid({
                       );
                     })}
                   </div>
-                  <Label htmlFor="consolidated-upload" className={cn("flex h-10 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border border-input bg-primary text-primary-foreground text-sm font-medium ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", (isConsolidatedUploading || !isAnyConsolidatedChecked) && "opacity-50 pointer-events-none")}>
+                  <Label htmlFor="consolidated-upload" className={cn("flex h-10 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border border-input bg-primary text-primary-foreground text-sm font-medium ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", (isConsolidatedUploading || !isAnyConsolidatedChecked || isConsolidatedUploadReviewed) && "opacity-50 pointer-events-none")}>
                       {isConsolidatedUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                       <span>{isConsolidatedUploading ? `Uploading... ${consolidatedProgress?.toFixed(0)}%` : 'Upload Consolidated Documents'}</span>
                   </Label>
-                  <Input id="consolidated-upload" type="file" className="sr-only" onChange={handleConsolidatedUpload} disabled={isConsolidatedUploading || !isAnyConsolidatedChecked} multiple />
+                  <Input id="consolidated-upload" type="file" className="sr-only" onChange={handleConsolidatedUpload} disabled={isConsolidatedUploading || !isAnyConsolidatedChecked || isConsolidatedUploadReviewed} multiple />
               </CardContent>
           </Card>
         )}

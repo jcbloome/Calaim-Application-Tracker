@@ -467,6 +467,7 @@ function CsSummaryFormComponent() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showSkipOption, setShowSkipOption] = useState(false);
+  const [csSummaryReviewedLocked, setCsSummaryReviewedLocked] = useState(false);
   const [isAutoSaving, setIsAutoSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [autoSaveError, setAutoSaveError] = useState<string | null>(null);
@@ -910,6 +911,7 @@ function CsSummaryFormComponent() {
           if (csSummaryForm?.status === 'Completed' && !isAdminView) {
             setShowSkipOption(true);
           }
+          setCsSummaryReviewedLocked(Boolean((data as any)?.applicationChecked));
         } else {
             if (skipHydrateApplicationIdsRef.current.has(internalApplicationId)) {
               skipHydrateApplicationIdsRef.current.delete(internalApplicationId);
@@ -992,6 +994,7 @@ function CsSummaryFormComponent() {
   }, [watchedValues, methods.formState.isDirty]);
 
   useEffect(() => {
+    if (csSummaryReviewedLocked) return;
     if (!hasInteracted) return;
     if (isProcessing) return;
     if (!lastEditedAt) return;
@@ -1023,6 +1026,7 @@ function CsSummaryFormComponent() {
     firestore,
     isAdminCreatedApp,
     targetUserId,
+    csSummaryReviewedLocked,
   ]);
 
   useEffect(() => {
@@ -1638,6 +1642,30 @@ function CsSummaryFormComponent() {
 
 
   const progress = (currentStep / steps.length) * 100;
+  const reviewedViewHref = isAdminView
+    ? `/admin/forms/review?applicationId=${encodeURIComponent(String(internalApplicationId || ''))}${appUserId ? `&userId=${encodeURIComponent(appUserId)}` : ''}`
+    : `/forms/cs-summary-form/review?applicationId=${encodeURIComponent(String(internalApplicationId || ''))}`;
+
+  if (csSummaryReviewedLocked) {
+    return (
+      <div className="container mx-auto max-w-2xl px-4 py-10">
+        <Alert>
+          <AlertTitle>CS Member Summary is reviewed and locked</AlertTitle>
+          <AlertDescription>
+            This card is read-only. Staff can uncheck Reviewed or request a revision if it needs to be edited.
+          </AlertDescription>
+        </Alert>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href={reviewedViewHref}>View CS Summary</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={backLink}>Back</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <FormProvider {...methods}>

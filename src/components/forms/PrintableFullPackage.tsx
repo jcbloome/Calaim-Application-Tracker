@@ -11,6 +11,7 @@ import { PrintableGlossaryForm } from './PrintableGlossaryForm';
 import { PrintableProgramInfoForm } from './PrintableProgramInfoForm';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
 import { generatePdfFromHtmlSections } from '@/lib/pdf/generatePdfFromHtmlSections';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 interface PrintableFullPackageProps {
   applicationData?: Partial<FormValues>;
@@ -132,7 +133,7 @@ export function PrintableFullPackage({
           />
         </div>
 
-        {(pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
+        {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED && (pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
           <div className="printable-package-section">
             <PrintableDeclarationForm
               memberName={

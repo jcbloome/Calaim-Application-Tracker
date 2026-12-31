@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { PrintableFormLayout } from './PrintableFormLayout';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 interface PrintableProgramInfoFormVietnameseProps {
   applicationId?: string;
@@ -302,7 +303,7 @@ export function PrintableProgramInfoFormVietnamese({
               </p>
               <ul className="list-disc list-inside space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
                 <li>Don tom tat thanh vien CS</li>
-                <li>Tuyen bo dieu kien duyet ho so (PCP ky)</li>
+                {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? <li>Tuyen bo dieu kien duyet ho so (PCP ky)</li> : null}
                 <li>Danh sach thuoc hien tai</li>
                 <li>Mien tru POA va giai tru trach nhiem</li>
                 <li>Bieu mau quyen lua chon</li>
@@ -320,7 +321,7 @@ export function PrintableProgramInfoFormVietnamese({
               </p>
               <ul className="list-disc list-inside space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
                 <li>Don tom tat thanh vien CS</li>
-                <li>Tuyen bo dieu kien duyet ho so (PCP ky)</li>
+                {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? <li>Tuyen bo dieu kien duyet ho so (PCP ky)</li> : null}
                 <li>Ho so nhap SNF</li>
                 <li>Danh sach thuoc hien tai</li>
                 <li>Mien tru POA va giai tru trach nhiem</li>

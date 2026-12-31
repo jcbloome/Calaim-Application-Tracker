@@ -59,6 +59,12 @@ import {
   requiresSnfFacesheet,
 } from '@/lib/snf-residency';
 import { applicationInactiveCalaimStatus } from '@/lib/inactive-calaim-status';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
+import {
+  isCsSummaryRequirementName,
+  isRequirementCardReviewed,
+  REVIEWED_CARD_LOCKED_MESSAGE,
+} from '@/lib/reviewed-card-lock';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { ApplicationQuickViewDialog } from '@/components/admin/ApplicationQuickView';
 import { logger, maskEmail, maskName } from '@/lib/logger';
@@ -108,7 +114,7 @@ const getPathwayRequirements = (
         icon: Printer,
         href: '/forms/change-in-condition/printable',
       },
-      ...(isHealthNet
+      ...(isHealthNet && !DECLARATION_OF_ELIGIBILITY_MOTHBALLED
         ? [
             {
               id: 'declaration-of-eligibility',
@@ -303,9 +309,16 @@ function hasOpenRevisionRequest(formInfo?: FormStatusType): boolean {
   return Boolean((formInfo as any).revisionRequestedAt) || Boolean((formInfo as any).revisionRequestedReason);
 }
 
-function getRequirementReviewState(formInfo?: FormStatusType): RequirementReviewState {
-  if (!formInfo) return 'pending';
+function getRequirementReviewState(
+  formInfo?: FormStatusType,
+  extras?: { title?: string; applicationChecked?: boolean }
+): RequirementReviewState {
   if (hasOpenRevisionRequest(formInfo)) return 'needs_revision';
+  const title = String(extras?.title || formInfo?.name || '').trim();
+  if (isCsSummaryRequirementName(title) && extras?.applicationChecked) {
+    return 'reviewed';
+  }
+  if (!formInfo) return 'pending';
   if (formInfo.status === 'Completed') {
     if (Boolean((formInfo as any).acknowledged)) return 'reviewed';
     return 'under_review';
@@ -681,6 +694,14 @@ function PathwayPageContent() {
   };
 
   const handleSaveSnfResidencyDays = async () => {
+    if (isRequirementCardReviewed(application as any, 'SNF Facesheet')) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      return;
+    }
     const days = parseSnfResidencyDays(snfResidencyDaysInput);
     if (days == null) {
       toast({
@@ -1125,6 +1146,16 @@ function PathwayPageContent() {
       return;
     }
 
+    if (isRequirementCardReviewed(application as any, requirementTitle)) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      event.target.value = '';
+      return;
+    }
+
     if (!storage) {
       toast({
         variant: 'destructive',
@@ -1188,6 +1219,16 @@ function PathwayPageContent() {
       .map(([formName]) => formName);
 
     if (formsToUpdate.length === 0) return;
+    const reviewedConsolidated = formsToUpdate.find((formName) => isRequirementCardReviewed(application as any, formName));
+    if (reviewedConsolidated) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      event.target.value = '';
+      return;
+    }
 
     if (formsToUpdate.includes('SNF Facesheet')) {
       const days = parseSnfResidencyDays(snfResidencyDaysInput);
@@ -1278,6 +1319,14 @@ function PathwayPageContent() {
   };
 
   const handleFileRemove = async (form: FormStatusType) => {
+    if (isRequirementCardReviewed(application as any, form.name)) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      return;
+    }
     const uploadPaths = [
       String(form.filePath || '').trim(),
       ...((Array.isArray((form as any)?.uploadedFiles)
@@ -1666,8 +1715,15 @@ function PathwayPageContent() {
   const canStaffManageUploads = Boolean(isAdmin || isSuperAdmin);
   const isUploadLockedByReadOnly = isReadOnly && !canStaffManageUploads;
   /** Submitted apps are read-only for families, except documents staff sent back for revision. */
-  const isRequirementUploadLocked = (formInfo?: FormStatusType) =>
-    isUploadLockedByReadOnly && getRequirementReviewState(formInfo) !== 'needs_revision';
+  const reviewExtras = (title?: string) => ({
+    title,
+    applicationChecked: Boolean((application as any)?.applicationChecked),
+  });
+  const isRequirementUploadLocked = (formInfo?: FormStatusType, title?: string) => {
+    const reviewState = getRequirementReviewState(formInfo, reviewExtras(title || formInfo?.name));
+    if (reviewState === 'reviewed') return true;
+    return isUploadLockedByReadOnly && reviewState !== 'needs_revision';
+  };
   const memberCounty = String(
     application.currentCounty ||
     application.customaryCounty ||
@@ -1742,7 +1798,7 @@ function PathwayPageContent() {
   })();
   const formStatusMap = new Map(getSafeForms(application.forms).map(f => [f.name, f]));
   const reviewStateByRequirementId = new Map(
-    orderedPathwayRequirements.map((req) => [req.id, getRequirementReviewState(formStatusMap.get(req.title))] as const)
+    orderedPathwayRequirements.map((req) => [req.id, getRequirementReviewState(formStatusMap.get(req.title), reviewExtras(req.title))] as const)
   );
   const waiverFormStatus = formStatusMap.get('Waivers & Authorizations') as FormStatusType | undefined;
   const proofIncomeActualAmountRaw = String((application as any)?.proofIncomeActualAmount || '').trim();
@@ -1764,7 +1820,7 @@ function PathwayPageContent() {
   const rejectedRequirements = orderedPathwayRequirements
     .map((req) => {
       const formInfo = formStatusMap.get(req.title);
-      const state = getRequirementReviewState(formInfo);
+      const state = getRequirementReviewState(formInfo, reviewExtras(req.title));
       if (state !== 'needs_revision') return null;
       return {
         title: req.title,
@@ -1798,6 +1854,14 @@ function PathwayPageContent() {
 
   const updateProofIncomeDetails = async (patch: { proofIncomeActualAmount?: string; proofIncomeSocFlag?: boolean }) => {
     if (!docRef) return;
+    if (isRequirementCardReviewed(application as any, 'Proof of Income')) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      return;
+    }
     try {
       await setDoc(
         docRef,
@@ -1895,9 +1959,9 @@ function PathwayPageContent() {
   const getFormAction = (req: (typeof pathwayRequirements)[0]) => {
     const formInfo = formStatusMap.get(req.title);
     const isCompleted = formInfo?.status === 'Completed' && !hasOpenRevisionRequest(formInfo);
-    const reviewState = getRequirementReviewState(formInfo);
-    const canEditUploadedDocument = canStaffManageUploads || (!isReadOnly && reviewState !== 'reviewed');
-    const isUploadLocked = isRequirementUploadLocked(formInfo);
+    const reviewState = getRequirementReviewState(formInfo, reviewExtras(req.title));
+    const canEditUploadedDocument = (!isReadOnly || canStaffManageUploads) && reviewState !== 'reviewed';
+    const isUploadLocked = isRequirementUploadLocked(formInfo, req.title);
     const renderUploadLockedNote = () =>
       isUploadLocked ? (
         <p className="text-xs text-muted-foreground">
@@ -2025,7 +2089,11 @@ function PathwayPageContent() {
                         </p>
                         <Button asChild className="w-full bg-blue-600 text-white hover:bg-blue-700">
                             <Link href={href}>
-                                {isCompleted ? 'View/Edit electronic waivers' : 'Fill out waivers electronically'} &rarr;
+                                {reviewState === 'reviewed'
+                                  ? 'View electronic waivers'
+                                  : isCompleted
+                                    ? 'View/Edit electronic waivers'
+                                    : 'Fill out waivers electronically'} &rarr;
                             </Link>
                         </Button>
                         <Button asChild variant="outline" className="w-full">
@@ -2046,6 +2114,8 @@ function PathwayPageContent() {
                         ) : null}
                         {isUploading && <Progress value={currentProgress} className="h-1 w-full" />}
                         {renderUploadLockedNote()}
+                        {reviewState !== 'reviewed' ? (
+                          <>
                         <Label
                           htmlFor="waivers-portal-upload"
                           className={cn(
@@ -2064,6 +2134,12 @@ function PathwayPageContent() {
                           onChange={(event) => void handleFileUpload(event, 'Waivers & Authorizations', formInfo)}
                           disabled={isUploading || isUploadLocked}
                         />
+                          </>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            This card is reviewed and locked. Staff can unlock it if a revision is needed.
+                          </p>
+                        )}
                         <div className="space-y-2 rounded-md border p-3">
                             {waiverSubTasks.map(task => (
                                 <div key={task.id} className="flex items-center space-x-2">
@@ -2083,7 +2159,9 @@ function PathwayPageContent() {
                       {renderMissingGuidance()}
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           <Button asChild variant="outline" className="bg-slate-50 hover:bg-slate-100">
-                              <Link href={href}>{isCompleted ? 'View/Edit' : 'Start'} &rarr;</Link>
+                              <Link href={href}>
+                                {reviewState === 'reviewed' ? 'View' : isCompleted ? 'View/Edit' : 'Start'} &rarr;
+                              </Link>
                           </Button>
                           <ApplicationQuickViewDialog
                             application={application}
@@ -2105,7 +2183,9 @@ function PathwayPageContent() {
                 <div className="space-y-2">
                   {renderMissingGuidance()}
                   <Button asChild variant="outline" className="w-full bg-slate-50 hover:bg-slate-100">
-                      <Link href={href}>{isCompleted ? 'View/Edit' : 'Start'} &rarr;</Link>
+                      <Link href={href}>
+                        {reviewState === 'reviewed' ? 'View' : isCompleted ? 'View/Edit' : 'Start'} &rarr;
+                      </Link>
                   </Button>
                 </div>
             );
@@ -2118,7 +2198,7 @@ function PathwayPageContent() {
                       <Input
                         id="proof-income-actual-amount"
                         value={proofIncomeActualAmountRaw}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || reviewState === 'reviewed'}
                         placeholder="Enter amount from proof of income"
                         onChange={(event) =>
                           setApplication((prev) =>
@@ -2143,7 +2223,7 @@ function PathwayPageContent() {
                         id="proof-income-document-date"
                         type="date"
                         value={proofIncomeDocumentDate}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || reviewState === 'reviewed'}
                         onChange={(event) => setProofIncomeDocumentDate(event.target.value)}
                       />
                       <p className="text-xs text-muted-foreground">
@@ -2198,6 +2278,7 @@ function PathwayPageContent() {
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <StaffDocumentLinks formInfo={formInfo} fallbackUrl={staffDownloadUrl} user={user} />
+                              {reviewState !== 'reviewed' ? (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -2207,7 +2288,10 @@ function PathwayPageContent() {
                                 <X className="h-4 w-4" />
                                 <span className="sr-only">Remove file</span>
                               </Button>
+                              ) : null}
                             </div>
+                            {reviewState !== 'reviewed' ? (
+                            <>
                             <Label
                               htmlFor={`${req.id}-admin-replace`}
                               className={cn(
@@ -2227,6 +2311,12 @@ function PathwayPageContent() {
                               disabled={isUploading}
                               multiple={isMultiple}
                             />
+                            </>
+                            ) : (
+                              <span className="block text-xs text-gray-500">
+                                This upload is verified by staff and is now frozen.
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <div className="space-y-2">
@@ -2306,6 +2396,7 @@ function PathwayPageContent() {
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <StaffDocumentLinks formInfo={formInfo} fallbackUrl={staffDownloadUrl} user={user} />
+                              {reviewState !== 'reviewed' ? (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -2315,7 +2406,10 @@ function PathwayPageContent() {
                                 <X className="h-4 w-4" />
                                 <span className="sr-only">Remove file</span>
                               </Button>
+                              ) : null}
                             </div>
+                            {reviewState !== 'reviewed' ? (
+                            <>
                             <Label
                               htmlFor={`${req.id}-admin-replace`}
                               className={cn(
@@ -2335,6 +2429,12 @@ function PathwayPageContent() {
                               disabled={isUploading}
                               multiple={isMultiple}
                             />
+                            </>
+                            ) : (
+                              <span className="block text-xs text-gray-500">
+                                This upload is verified by staff and is now frozen.
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <div className="space-y-2">
@@ -2623,7 +2723,7 @@ function PathwayPageContent() {
                     <div className="space-y-2 rounded-md border p-3">
                         {orderedPathwayRequirements.map((req) => {
                             const formInfo = formStatusMap.get(req.title);
-                            const reviewState = getRequirementReviewState(formInfo);
+                            const reviewState = getRequirementReviewState(formInfo, reviewExtras(req.title));
                             const isCompleted = reviewState === 'under_review' || reviewState === 'reviewed';
                             return (
                                 <div key={req.id} className="flex items-center gap-2 text-sm">
@@ -2697,7 +2797,7 @@ function PathwayPageContent() {
                 ) : null}
                 {visiblePathwayRequirements.map((req) => {
                     const formInfo = formStatusMap.get(req.title);
-                    const reviewState = getRequirementReviewState(formInfo);
+                    const reviewState = getRequirementReviewState(formInfo, reviewExtras(req.title));
 
                     // Visual hierarchy: color-coded left border per state
                     const cardBorderClass = reviewState === 'needs_revision'
@@ -2754,7 +2854,7 @@ function PathwayPageContent() {
                                     <strong>Staff note:</strong> {String((formInfo as any)?.revisionRequestedReason || '').trim()}
                                   </div>
                                 )}
-                                {req.id === 'snf-facesheet' && showSnfFacesheet && !isRequirementUploadLocked(formInfo) ? (
+                                {req.id === 'snf-facesheet' && showSnfFacesheet && !isRequirementUploadLocked(formInfo, req.title) ? (
                                   <div className="space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
                                     <Alert className="border-blue-200 bg-blue-50 text-blue-950">
                                       <Info className="h-4 w-4" />
@@ -2778,7 +2878,7 @@ function PathwayPageContent() {
                                           className="max-w-[140px] bg-white"
                                           value={snfResidencyDaysInput}
                                           onChange={(e) => setSnfResidencyDaysInput(e.target.value)}
-                                          disabled={isRequirementUploadLocked(formInfo)}
+                                          disabled={isRequirementUploadLocked(formInfo, req.title)}
                                         />
                                         <span className="text-sm text-muted-foreground">days</span>
                                         {formInfo?.status === 'Completed' ? (
@@ -2786,7 +2886,7 @@ function PathwayPageContent() {
                                             type="button"
                                             size="sm"
                                             variant="outline"
-                                            disabled={isSavingSnfResidency || isRequirementUploadLocked(formInfo)}
+                                            disabled={isSavingSnfResidency || isRequirementUploadLocked(formInfo, req.title)}
                                             onClick={() => void handleSaveSnfResidencyDays()}
                                           >
                                             {isSavingSnfResidency ? (
@@ -2846,7 +2946,11 @@ function PathwayPageContent() {
                                             onCheckedChange={(checked) => {
                                                 setConsolidatedUploadChecks(prev => ({ ...prev, [doc.name]: !!checked }))
                                             }}
-                                            disabled={isUploadLockedByReadOnly || formStatusMap.get(doc.name)?.status === 'Completed'}
+                                            disabled={
+                                              isUploadLockedByReadOnly ||
+                                              formStatusMap.get(doc.name)?.status === 'Completed' ||
+                                              isRequirementCardReviewed(application as any, doc.name)
+                                            }
                                         />
                                         <label htmlFor={doc.id} className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                                             {doc.name}

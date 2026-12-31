@@ -94,7 +94,10 @@ function ReviewPageComponent() {
         return <p>Application not found.</p>;
     }
 
-    const isReadOnly = application.status === 'Completed & Submitted' || application.status === 'Approved';
+    const isReadOnly =
+        application.status === 'Completed & Submitted' ||
+        application.status === 'Approved' ||
+        Boolean((application as any)?.applicationChecked);
     const getEditLink = (step: number) =>
         `/admin/forms/edit?applicationId=${applicationId}&step=${step}${appUserId ? `&userId=${appUserId}` : ''}`;
     const dobFormatted = formatDate(application.memberDob);

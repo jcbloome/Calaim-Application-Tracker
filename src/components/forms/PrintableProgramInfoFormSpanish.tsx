@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { PrintableFormLayout } from './PrintableFormLayout';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 interface PrintableProgramInfoFormSpanishProps {
   applicationId?: string;
@@ -326,7 +327,7 @@ export function PrintableProgramInfoFormSpanish({
               </p>
               <ul className="list-disc list-inside space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
                 <li>Formulario de Resumen del Miembro CS</li>
-                <li>Declaración de Elegibilidad (firmada por PCP)</li>
+                {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? <li>Declaración de Elegibilidad (firmada por PCP)</li> : null}
                 <li>Lista de Medicamentos Actual</li>
                 <li>Exención de POA y Liberación de Responsabilidad</li>
                 <li>Formulario de Libertad de Elección</li>
@@ -345,7 +346,7 @@ export function PrintableProgramInfoFormSpanish({
               </p>
               <ul className="list-disc list-inside space-y-1 text-sm print:text-xs text-gray-700 print:text-black">
                 <li>Formulario de Resumen del Miembro CS</li>
-                <li>Declaración de Elegibilidad (firmada por PCP)</li>
+                {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? <li>Declaración de Elegibilidad (firmada por PCP)</li> : null}
                 <li>Documentación de Admisión a SNF</li>
                 <li>Lista de Medicamentos Actual</li>
                 <li>Exención de POA y Liberación de Responsabilidad</li>

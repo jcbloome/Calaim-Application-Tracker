@@ -17,6 +17,7 @@ import type { FormValues } from '../schema';
 import type { FormStatus as FormStatusType, Application } from '@/lib/definitions';
 import { LIC_602A_FORM_URL } from '@/lib/form-links';
 import { resolveMcpMemberAddress } from '@/lib/mcp-member-address';
+import { isDeclarationOfEligibilityRequired } from '@/lib/declaration-of-eligibility';
 
 
 const Field = ({ label, value, fullWidth = false }: { label: string; value?: string | number | null; fullWidth?: boolean }) => (
@@ -57,7 +58,7 @@ const getRequiredFormsForPathway = (pathway?: FormValues['pathway'], healthPlan?
     return [
       ...commonForms,
       { name: 'Change in Condition Documentation', status: 'Pending', type: 'Upload', href: '/forms/change-in-condition/printable' },
-      ...(isHealthNet
+      ...(isHealthNet && isDeclarationOfEligibilityRequired()
         ? [{ name: 'Declaration of Eligibility', status: 'Pending', type: 'Upload', href: '/forms/declaration-of-eligibility/printable' } as FormStatusType]
         : []),
     ];
@@ -132,6 +133,7 @@ function ReviewPageComponent({ isAdminView = false }: { isAdminView?: boolean })
 
     const handleConfirm = async () => {
         if (!applicationDocRef || !application) return;
+        if (Boolean((application as any)?.applicationChecked)) return;
 
         const requiredForms = getRequiredFormsForPathway(
           application.pathway as FormValues['pathway'],
@@ -222,7 +224,10 @@ function ReviewPageComponent({ isAdminView = false }: { isAdminView?: boolean })
         );
     }
     
-    const isReadOnly = application.status === 'Completed & Submitted' || application.status === 'Approved';
+    const isReadOnly =
+      application.status === 'Completed & Submitted' ||
+      application.status === 'Approved' ||
+      Boolean((application as any)?.applicationChecked);
     const getEditLink = (step: number) => {
       const baseUrl = isAdminView ? '/admin/forms/edit' : '/forms/cs-summary-form';
       const userIdParam = isAdminView && appUserId ? `&userId=${appUserId}` : '';

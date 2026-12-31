@@ -10,6 +10,7 @@ import { PrintableChangeInConditionForm } from './PrintableChangeInConditionForm
 import { PrintableGlossaryFormSpanish } from './PrintableGlossaryFormSpanish';
 import { PrintableProgramInfoFormSpanish } from './PrintableProgramInfoFormSpanish';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 import { generatePdfFromHtmlSections } from '@/lib/pdf/generatePdfFromHtmlSections';
 
 interface PrintableFullPackageSpanishProps {
@@ -133,7 +134,7 @@ export function PrintableFullPackageSpanish({
           />
         </div>
 
-        {(pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
+        {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED && (pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
           <div className="printable-package-section">
             <PrintableDeclarationFormSpanish
               memberName={

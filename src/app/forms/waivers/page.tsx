@@ -13,6 +13,7 @@ import { useAdmin } from '@/hooks/use-admin';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import type { Application, FormStatus } from '@/lib/definitions';
 import { mergeApplicationForms } from '@/lib/merge-application-forms';
+import { isRequirementCardReviewed } from '@/lib/reviewed-card-lock';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { WaiversCompletionNotice } from '@/components/forms/WaiversCompletionNotice';
@@ -125,7 +126,11 @@ function WaiversFormComponent() {
       const forms = mergeApplicationForms((primaryApplication as any)?.forms, (siblingApplication as any)?.forms);
       return { ...(base as any), forms } as Application;
     }, [primaryApplication, siblingApplication]);
-    const isReadOnly = application?.status === 'Completed & Submitted' || application?.status === 'Approved';
+    const waiversReviewed = isRequirementCardReviewed(application, 'Waivers & Authorizations');
+    const isReadOnly =
+      application?.status === 'Completed & Submitted' ||
+      application?.status === 'Approved' ||
+      waiversReviewed;
     const memberNameDisplay = [
       String(
         (application as any)?.memberFirstName ||
@@ -233,6 +238,7 @@ function WaiversFormComponent() {
     };
 
     const handleSubmit = async () => {
+        if (isReadOnly) return;
         if (!isFormComplete()) {
             toast({
                 variant: 'destructive',
@@ -377,7 +383,9 @@ function WaiversFormComponent() {
                             <Lock className="h-4 w-4 !text-blue-800" />
                             <AlertTitle>Form Locked</AlertTitle>
                             <AlertDescription>
-                                This form is part of a submitted application and is now read-only.
+                                {waiversReviewed
+                                  ? 'This card is reviewed and locked. Staff can uncheck Reviewed or request a revision if it needs to be edited.'
+                                  : 'This form is part of a submitted application and is now read-only.'}
                             </AlertDescription>
                         </Alert>
                     )}

@@ -74,6 +74,11 @@ import {
 } from '@/lib/change-in-condition-form';
 import { buildSnfDiversionExtraCriteriaDefinition } from '@/app/forms/cs-summary-form/snf-diversion-criteria';
 import { classifyProofIncomeDocumentDate } from '@/lib/proof-income-age';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED, isDeclarationOfEligibilityName } from '@/lib/declaration-of-eligibility';
+import {
+  isRequirementCardReviewed,
+  REVIEWED_CARD_LOCKED_MESSAGE,
+} from '@/lib/reviewed-card-lock';
 import {
   buildProofOfIncomeDisplayTitle,
 } from '@/lib/proof-of-income-file-names';
@@ -4235,12 +4240,26 @@ function ApplicationDetailPageContent() {
       });
   };
 
+  const refuseIfReviewedCard = (requirementTitle: string) => {
+    if (!isRequirementCardReviewed(application as any, requirementTitle)) return false;
+    toast({
+      variant: 'destructive',
+      title: 'Card locked',
+      description: REVIEWED_CARD_LOCKED_MESSAGE,
+    });
+    return true;
+  };
+
   const handleFileUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
     requirementTitle: string,
     replaceExistingForm?: FormStatusType
   ) => {
     if (!event.target.files?.length) return;
+    if (refuseIfReviewedCard(requirementTitle)) {
+      event.target.value = '';
+      return;
+    }
 
     if (requirementTitle === 'SNF Facesheet') {
       const days = parseSnfResidencyDays(snfResidencyDaysInput);
@@ -4898,6 +4917,16 @@ function ApplicationDetailPageContent() {
       .map(([formName]) => formName);
       
     if (formsToUpdate.length === 0) return;
+    const reviewedConsolidated = formsToUpdate.find((formName) => isRequirementCardReviewed(application as any, formName));
+    if (reviewedConsolidated || isRequirementCardReviewed(application as any, 'Consolidated Medical Documents')) {
+      toast({
+        variant: 'destructive',
+        title: 'Card locked',
+        description: REVIEWED_CARD_LOCKED_MESSAGE,
+      });
+      event.target.value = '';
+      return;
+    }
 
     if (formsToUpdate.includes('SNF Facesheet')) {
       const days = parseSnfResidencyDays(snfResidencyDaysInput);
@@ -4962,6 +4991,7 @@ function ApplicationDetailPageContent() {
   };
 
   const handleFileRemove = async (form: FormStatusType) => {
+      if (refuseIfReviewedCard(form.name)) return;
       const uploadPaths = [
         String(form.filePath || '').trim(),
         ...((Array.isArray((form as any)?.uploadedFiles) ? (form as any).uploadedFiles : [])
@@ -5000,6 +5030,7 @@ function ApplicationDetailPageContent() {
     form: FormStatusType,
     target: { fileName?: string; filePath?: string; downloadURL?: string; index?: number }
   ) => {
+    if (refuseIfReviewedCard(form.name)) return;
     const targetPath = String(target.filePath || '').trim();
     const targetUrl = String(target.downloadURL || '').trim();
     const targetName = String(target.fileName || '').trim();
@@ -5200,6 +5231,7 @@ function ApplicationDetailPageContent() {
 
   const markFormAsComplete = async (formName: string) => {
     if (!application || !applicationId) return;
+    if (refuseIfReviewedCard(formName)) return;
     if (STRICT_UPLOAD_REQUIRED_FOR_COMPLETION.has(formName)) {
       toast({
         variant: 'destructive',
@@ -5449,13 +5481,16 @@ function ApplicationDetailPageContent() {
     return name;
   };
   
-  const completedCount = pathwayRequirements.reduce((acc, req) => {
+  const progressRequirements = pathwayRequirements.filter(
+    (req) => !(DECLARATION_OF_ELIGIBILITY_MOTHBALLED && isDeclarationOfEligibilityName(req.title))
+  );
+  const completedCount = progressRequirements.reduce((acc, req) => {
     const form = formStatusMap.get(req.title);
     if (form?.status === 'Completed') return acc + 1;
     return acc;
   }, 0);
   
-  const totalCount = pathwayRequirements.length;
+  const totalCount = progressRequirements.length;
   const progress = totalCount > 0 ? (completedCount / totalCount) * 100 : 0;
   const processTrackerStatuses = quickStatusItems.map((item) => ({
     item,
@@ -7108,6 +7143,7 @@ function ApplicationDetailPageContent() {
     checked: boolean
   ) => {
     if (!docRef || !application) return;
+    if (refuseIfReviewedCard('Waivers & Authorizations')) return;
     try {
       const existingForms = Array.isArray((application as any)?.forms) ? ([...(application as any).forms] as any[]) : [];
       const waiverIndex = existingForms.findIndex((form: any) => {
@@ -8973,6 +9009,7 @@ function ApplicationDetailPageContent() {
 
   const saveProofIncomeDocumentDate = async (documentDate: string) => {
     if (!docRef) return;
+    if (refuseIfReviewedCard('Proof of Income')) return;
     try {
       await setDoc(
         docRef,
@@ -8991,6 +9028,7 @@ function ApplicationDetailPageContent() {
 
   const setProofIncomeAutoReminders = async (enabled: boolean) => {
     if (!docRef) return;
+    if (refuseIfReviewedCard('Proof of Income')) return;
     try {
       await setDoc(
         docRef,
@@ -9010,6 +9048,7 @@ function ApplicationDetailPageContent() {
   };
 
   const updateProofIncomeDetails = async (patch: { proofIncomeActualAmount?: string; proofIncomeSocFlag?: boolean; monthlyIncome?: string }) => {
+    if (refuseIfReviewedCard('Proof of Income')) return;
     if (!docRef || !application) return;
     try {
       await setDoc(
@@ -9226,6 +9265,9 @@ function ApplicationDetailPageContent() {
     const formInfo = formStatusMap.get(req.title);
     const isCompleted = getComponentStatus(req.title) === 'Completed';
     const isCsSummaryReq = req.id === 'cs-summary';
+    const isCardReviewed = isCsSummaryReq
+      ? Boolean((application as any)?.applicationChecked)
+      : isRequirementCardReviewed(application as any, req.title);
 
     const baseQueryParams = `?applicationId=${applicationId}&userId=${appUserId}`;
     let viewHref = req.href ? `${req.href}${baseQueryParams}` : '#';
@@ -9247,6 +9289,7 @@ function ApplicationDetailPageContent() {
               id="proof-income-actual-amount-admin"
               value={proofIncomeActualAmountRaw}
               placeholder="Enter amount from proof of income document"
+              disabled={isCardReviewed}
               onChange={(event) =>
                 setApplication((prev) =>
                   prev
@@ -9286,6 +9329,7 @@ function ApplicationDetailPageContent() {
               <Input
                 id="proof-income-document-date-admin"
                 type="date"
+                disabled={isCardReviewed}
                 defaultValue={String((application as any)?.proofIncomeDocumentDate || '')}
                 onBlur={(event) => {
                   const next = String(event.target.value || '').trim();
@@ -9325,6 +9369,7 @@ function ApplicationDetailPageContent() {
                       <Switch
                         id="proof-income-auto-reminders"
                         checked={remindersOn}
+                        disabled={isCardReviewed}
                         onCheckedChange={(checked) => void setProofIncomeAutoReminders(checked)}
                       />
                     </div>
@@ -9395,6 +9440,7 @@ function ApplicationDetailPageContent() {
             variant="outline"
             className="w-full"
             onClick={() => openProofIncomeAdditionalDocEmail()}
+            disabled={isCardReviewed}
           >
             <Send className="mr-2 h-4 w-4" />
             Email family for another document
@@ -9530,7 +9576,7 @@ function ApplicationDetailPageContent() {
                                     <Checkbox
                                       id={`waiver-${task.id}`}
                                       checked={task.completed}
-                                      disabled={!canStaffMarkWaiverChecklist}
+                                      disabled={!canStaffMarkWaiverChecklist || isCardReviewed}
                                       onCheckedChange={(next) =>
                                         void updateWaiverChecklistTask(
                                           task.id as 'hipaa' | 'liability' | 'foc' | 'rb',
@@ -9549,7 +9595,7 @@ function ApplicationDetailPageContent() {
                         </p>
                         <div className="grid gap-2 sm:grid-cols-2">
                           <Button asChild variant="secondary" className="w-full">
-                            <Link href={viewHref}>View/Edit Waivers</Link>
+                            <Link href={viewHref}>{isCardReviewed ? 'View Waivers' : 'View/Edit Waivers'}</Link>
                           </Button>
                           <Button asChild variant="outline" className="w-full">
                             <Link href={waiversPrintableHref} target="_blank" rel="noopener noreferrer">
@@ -9607,6 +9653,7 @@ function ApplicationDetailPageContent() {
                                       {entry.fileName}
                                     </span>
                                   )}
+                                  {!isCardReviewed ? (
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -9627,11 +9674,13 @@ function ApplicationDetailPageContent() {
                                     <X className="h-4 w-4" />
                                     <span className="sr-only">Remove file</span>
                                   </Button>
+                                  ) : null}
                                 </div>
                               ))}
                             </div>
                           </div>
                         ) : null}
+                        {!isCardReviewed ? (
                         <Label
                           htmlFor="waivers-upload"
                           className={cn(
@@ -9642,6 +9691,9 @@ function ApplicationDetailPageContent() {
                           {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                           <span>{isUploading ? `Uploading... ${currentProgress?.toFixed(0)}%` : 'Upload signed waiver'}</span>
                         </Label>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">Reviewed and locked. Uncheck Reviewed or request a revision to edit.</p>
+                        )}
                         {waiverChecklistComplete ? (
                           <p className="text-center text-xs font-medium text-green-700">
                             Waivers already completed
@@ -9652,9 +9704,10 @@ function ApplicationDetailPageContent() {
                           type="file"
                           className="sr-only"
                           onChange={(event) => void handleFileUpload(event, 'Waivers & Authorizations')}
-                          disabled={isUploading}
+                          disabled={isUploading || isCardReviewed}
                           multiple
                         />
+                        {!isCardReviewed ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -9670,6 +9723,7 @@ function ApplicationDetailPageContent() {
                         >
                           Import from Standalone Uploads
                         </Button>
+                        ) : null}
                     </div>
                 );
             }
@@ -9678,7 +9732,7 @@ function ApplicationDetailPageContent() {
                     <Button asChild variant="outline" className="w-full bg-slate-50 hover:bg-slate-100 flex-1">
                         <Link href={viewHref}>View</Link>
                     </Button>
-                    {req.editHref && (
+                    {req.editHref && !isCardReviewed && (
                       <Button asChild variant="secondary" className="flex-1">
                           <Link href={editHref}>Edit</Link>
                       </Button>
@@ -9939,6 +9993,7 @@ function ApplicationDetailPageContent() {
                                   {entry.fileName}
                                 </span>
                               )}
+                              {!isCardReviewed ? (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -9959,6 +10014,7 @@ function ApplicationDetailPageContent() {
                                 <X className="h-4 w-4" />
                                 <span className="sr-only">Remove file</span>
                               </Button>
+                              ) : null}
                             </div>
                           ))}
                           {!hasViewableFile ? (
@@ -9982,6 +10038,7 @@ function ApplicationDetailPageContent() {
                             variant="secondary"
                             className="w-full"
                             onClick={() => setRoomBoardWorkspaceOpen(true)}
+                            disabled={isCardReviewed}
                           >
                             Open Agreement Workspace
                           </Button>
@@ -10007,11 +10064,17 @@ function ApplicationDetailPageContent() {
                       {isUploading && (
                         <Progress value={currentProgress} className="h-1 w-full" />
                       )}
+                      {!isCardReviewed ? (
+                      <>
                       <Label htmlFor={req.id} className={cn("flex h-10 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border border-input bg-primary text-primary-foreground text-sm font-medium ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", isUploading && "opacity-50 pointer-events-none")}>
                           {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                           <span>{isUploading ? `Uploading... ${currentProgress?.toFixed(0)}%` : 'Add File(s)'}</span>
                       </Label>
                       <Input id={req.id} type="file" className="sr-only" onChange={(e) => handleFileUpload(e, req.title, formInfo)} disabled={isUploading} multiple={isMultiple} />
+                      </>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Reviewed and locked. Uncheck Reviewed or request a revision to edit.</p>
+                      )}
                     </div>
                  )
              }
@@ -10063,6 +10126,7 @@ function ApplicationDetailPageContent() {
                           variant="secondary"
                           className="w-full"
                           onClick={() => setRoomBoardWorkspaceOpen(true)}
+                          disabled={isCardReviewed}
                         >
                           Open Agreement Workspace
                         </Button>
@@ -10085,6 +10149,8 @@ function ApplicationDetailPageContent() {
                         </div>
                       </div>
                     ) : null}
+                    {!isCardReviewed ? (
+                    <>
                     <Label htmlFor={req.id} className={cn("flex h-10 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border border-input bg-primary text-primary-foreground text-sm font-medium ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", isUploading && "opacity-50 pointer-events-none")}>
                         {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                         <span>{isUploading ? `Uploading... ${currentProgress?.toFixed(0)}%` : 'Add File(s)'}</span>
@@ -10107,6 +10173,10 @@ function ApplicationDetailPageContent() {
                         Import from Standalone Uploads
                       </Button>
                     ) : null}
+                    </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Reviewed and locked. Uncheck Reviewed or request a revision to edit.</p>
+                    )}
                 </div>
             );
         default:

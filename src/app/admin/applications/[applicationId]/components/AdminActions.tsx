@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { format } from 'date-fns';
 import { DEFAULT_COORDINATOR_EMAIL, HEALTH_NET_MANAGER_EMAIL, HEALTH_NET_MANAGER_SIGNATURE } from './application-status-config';
+import { isDeclarationOfEligibilityName, isDeclarationOfEligibilityRequired } from '@/lib/declaration-of-eligibility';
 
 export function getReminderMissingItems(application: Application | null): string[] {
   const forms = Array.isArray((application as any)?.forms) ? ((application as any).forms as any[]) : [];
@@ -56,6 +57,7 @@ export function getReminderMissingItems(application: Application | null): string
       if (!name) return false;
       if (name === 'CS Member Summary' || name === 'CS Summary') return false;
       if (internalExclusions.has(name.toLowerCase())) return false;
+      if (isDeclarationOfEligibilityName(name) && !isDeclarationOfEligibilityRequired()) return false;
       if (String(form?.type || '').trim().toLowerCase() === 'info') return false;
       return String(form?.status || '').trim() !== 'Completed';
     })

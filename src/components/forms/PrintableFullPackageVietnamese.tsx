@@ -10,6 +10,7 @@ import { PrintableChangeInConditionForm } from './PrintableChangeInConditionForm
 import { PrintableGlossaryFormVietnamese } from './PrintableGlossaryFormVietnamese';
 import { PrintableProgramInfoFormVietnamese } from './PrintableProgramInfoFormVietnamese';
 import type { FormValues } from '@/app/forms/cs-summary-form/schema';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 import { generatePdfFromHtmlSections } from '@/lib/pdf/generatePdfFromHtmlSections';
 
 interface PrintableFullPackageVietnameseProps {
@@ -130,7 +131,7 @@ export function PrintableFullPackageVietnamese({
           />
         </div>
 
-        {(pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
+        {!DECLARATION_OF_ELIGIBILITY_MOTHBALLED && (pathway === 'SNF Diversion' || applicationData.pathway === 'SNF Diversion') ? (
           <div className="printable-package-section">
             <PrintableDeclarationFormVietnamese
               memberName={

@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useUser, useStorage } from '@/firebase';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 const individualForms = [
   {
@@ -26,11 +27,15 @@ const individualForms = [
     href: '/forms/waivers/printable',
     icon: FileText,
   },
-  {
-    title: 'Declaration of Eligibility',
-    href: '/forms/declaration-of-eligibility/printable',
-    icon: FileText,
-  },
+  ...(!DECLARATION_OF_ELIGIBILITY_MOTHBALLED
+    ? [
+        {
+          title: 'Declaration of Eligibility',
+          href: '/forms/declaration-of-eligibility/printable',
+          icon: FileText,
+        },
+      ]
+    : []),
   {
     title: 'Change in Condition Documentation',
     href: '/forms/change-in-condition/printable',
@@ -54,7 +59,7 @@ const uploadableDocumentTypes = [
   "Proof of Income",
   "LIC 602A - Physician's Report",
   "Medicine List",
-  "Declaration of Eligibility",
+  ...(!DECLARATION_OF_ELIGIBILITY_MOTHBALLED ? ["Declaration of Eligibility"] : []),
   "Change in Condition Documentation",
   "SNF Facesheet",
   "Other",

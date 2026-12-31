@@ -19,6 +19,7 @@ import { useAdmin } from '@/hooks/use-admin';
 import { format } from 'date-fns';
 import { requiresSnfFacesheet } from '@/lib/snf-residency';
 import { isInactiveCalaimApplication } from '@/lib/inactive-calaim-status';
+import { DECLARATION_OF_ELIGIBILITY_MOTHBALLED } from '@/lib/declaration-of-eligibility';
 
 const trackedComponents = [
   { key: 'CS Member Summary', abbreviation: 'CS' },
@@ -90,7 +91,10 @@ const getComponentStatus = (app: Application, componentKey: string): 'Completed'
         return (app as any)?.caspioSent ? 'Completed' : 'Pending';
     }
     const isKaiser = String((app as any)?.healthPlan || '').trim().toLowerCase().includes('kaiser');
-    if (componentKey === 'Declaration of Eligibility' && (app.pathway !== 'SNF Diversion' || isKaiser)) {
+    if (
+      componentKey === 'Declaration of Eligibility' &&
+      (DECLARATION_OF_ELIGIBILITY_MOTHBALLED || app.pathway !== 'SNF Diversion' || isKaiser)
+    ) {
         return 'Not Applicable';
     }
     if (componentKey === 'Change in Condition Documentation' && app.pathway !== 'SNF Diversion') {

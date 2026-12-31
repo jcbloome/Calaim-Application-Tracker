@@ -3,6 +3,7 @@ import { requireAdminApiAuth } from '@/lib/admin-api-auth';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { requiresSnfFacesheet } from '@/lib/snf-residency';
+import { isDeclarationOfEligibilityRequired } from '@/lib/declaration-of-eligibility';
 
 // Initialize Firebase Admin
 let adminDb: any;
@@ -35,7 +36,7 @@ function getRequiredFormsForPathway(pathway: string, healthPlan?: unknown, curre
   if (pathway === 'SNF Diversion') {
     baseRequiredForms.push({ name: 'Change in Condition Documentation', type: 'Upload', status: 'Not Started' });
   }
-  if (pathway === 'SNF Diversion' && isHealthNet) {
+  if (pathway === 'SNF Diversion' && isHealthNet && isDeclarationOfEligibilityRequired()) {
     baseRequiredForms.push({ name: 'Declaration of Eligibility', type: 'Upload', status: 'Not Started' });
   }
   if (requiresSnfFacesheet({ pathway, currentLocation: String(currentLocation || '') })) {
