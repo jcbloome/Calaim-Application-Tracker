@@ -183,7 +183,7 @@ import {
   isPushableCalAimStatus,
   normalizePushableCalAimStatus,
 } from '@/lib/inactive-calaim-status';
-import { collectPrimaryContactCcEmails } from '@/lib/portal-access';
+import { collectPortalAuthorizedEmails, collectPrimaryContactCcEmails } from '@/lib/portal-access';
 import {
   buildFormerlyHealthNetPersistPatch,
   getFormerlyHealthNetLabel,
@@ -1461,11 +1461,26 @@ function ApplicationDetailPageContent() {
     if (fromQuery) return fromQuery;
     return String((application as any)?.userId || '').trim();
   }, [appUserId, (application as any)?.userId]);
-  const memberPortalUidCandidates = useMemo(() => {
+  const memberPortalStaffUids = useMemo(() => {
     const uids = new Set<string>();
     const add = (value: unknown) => {
       const uid = String(value || '').trim();
       if (uid) uids.add(uid);
+    };
+    add((application as any)?.assignedStaffId);
+    add((application as any)?.assignedCaseManagerId);
+    add((application as any)?.createdByUid);
+    add((application as any)?.createdByAdminUid);
+    add((application as any)?.draftSubmittedByStaffUid);
+    return uids;
+  }, [application]);
+  const memberPortalUidCandidates = useMemo(() => {
+    const uids = new Set<string>();
+    const add = (value: unknown) => {
+      const uid = String(value || '').trim();
+      // Staff-created applications keep the creating staff uid on userId until the family claims them.
+      if (!uid || memberPortalStaffUids.has(uid) || uid.includes('@')) return;
+      uids.add(uid);
     };
     add(memberPortalUserId);
     add(appUserId);
@@ -1473,22 +1488,17 @@ function ApplicationDetailPageContent() {
     const linked = (application as any)?.portalLinkedUids;
     if (Array.isArray(linked)) linked.forEach(add);
     return Array.from(uids).slice(0, 10);
-  }, [memberPortalUserId, appUserId, application]);
+  }, [memberPortalUserId, appUserId, application, memberPortalStaffUids]);
   const memberPortalEmailCandidates = useMemo(() => {
     const emails = new Set<string>();
     const add = (value: unknown) => {
       const email = String(value || '').trim().toLowerCase();
       if (email && email.includes('@')) emails.add(email);
     };
-    add((application as any)?.linkedToFamilyEmail);
-    add((application as any)?.bestContactEmail);
-    add((application as any)?.referrerEmail);
-    const authorized = (application as any)?.portalAuthorizedEmails;
-    if (Array.isArray(authorized)) authorized.forEach(add);
-    const people = (application as any)?.portalAccessPeople;
-    if (Array.isArray(people)) {
-      people.forEach((person: any) => add(person?.email));
-    }
+    // Family portal emails only. referrerEmail is often the staff creator, and including it
+    // pulled staff "Email reserved for Admin portal" attempts onto the family login log.
+    collectPortalAuthorizedEmails((application as any) || null).forEach(add);
+    add((application as any)?.memberEmail);
     const linkedEmails = (application as any)?.portalLinkedEmails;
     if (Array.isArray(linkedEmails)) linkedEmails.forEach(add);
     return Array.from(emails).slice(0, 10);
@@ -1601,7 +1611,7 @@ function ApplicationDetailPageContent() {
           kind: 'login_failed',
           label: 'Failed sign-in attempt',
           atMs: ms,
-          detail: String(entry.failureReason || entry.userEmail || '').trim() || undefined,
+          detail: [entry.failureReason, entry.userEmail].map((value) => String(value || '').trim()).filter(Boolean).join(' · ') || undefined,
         });
       });
 
@@ -2059,13 +2069,20 @@ function ApplicationDetailPageContent() {
         await Promise.all(lookups);
         if (cancelled) return;
 
+        const familyEmails = new Set(memberPortalEmailCandidates);
+        const familyUids = new Set(memberPortalUidCandidates);
         const rows = Array.from(byId.values())
           .filter((entry) => {
             const portal = String(entry.portal || '').trim().toLowerCase();
             const action = String(entry.action || '').trim().toLowerCase();
             if (action && action !== 'login') return false;
             if (portal && portal !== 'user') return false;
-            return true;
+            const entryEmail = String(entry.userEmail || '').trim().toLowerCase();
+            const entryUid = String(entry.userId || '').trim();
+            if (entryEmail && familyEmails.has(entryEmail)) return true;
+            if (entryUid.startsWith('email:') && familyEmails.has(entryUid.slice('email:'.length))) return true;
+            if (entryUid && familyUids.has(entryUid)) return true;
+            return false;
           })
           .sort((a, b) => {
             const bMs = toMillisSafe(b.timestamp) || toMillisSafe(b.createdAt);

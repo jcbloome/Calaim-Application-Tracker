@@ -143,7 +143,7 @@ export const sendPasswordResetEmail = async (request: NextRequest, email: string
           body: {
             error: requestedSw
               ? 'No Social Worker portal login found for this email. Ask an admin to turn on Portal access in SW User Management first.'
-              : 'No account found for this email. Ask an admin to turn on Portal access first.',
+              : 'No account found for this email. Create an account with this email, then sign in.',
             code: 'auth_user_not_found',
           },
         };

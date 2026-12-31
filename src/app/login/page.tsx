@@ -65,6 +65,13 @@ function LoginPageContent() {
   const redirectPath = redirectPathRaw.startsWith('/') && !redirectPathRaw.startsWith('//')
     ? redirectPathRaw
     : '/applications';
+  const signupHref = (() => {
+    const params = new URLSearchParams();
+    if (redirectPathRaw) params.set('redirect', redirectPathRaw);
+    if (email.trim()) params.set('email', email.trim());
+    const query = params.toString();
+    return query ? `/signup?${query}` : '/signup';
+  })();
 
   const markUserPortalSession = () => {
     try {
@@ -247,6 +254,13 @@ function LoginPageContent() {
           logFailedAttempt('Email reserved for another portal role');
           setError('This email is reserved for another portal role. Please use a dedicated user email or contact Connections.');
         }
+        return;
+      }
+      // Staff-started applications have no family Auth account until the contact creates one.
+      // Firebase reports that as an invalid password, which sends families back to Sign in.
+      if (preLaneData?.success && Boolean(preLaneData.isUserLaneAllowed) && !String(preLaneData.uid || '').trim()) {
+        logFailedAttempt('No account found for this email');
+        setError('No account found for this email. Create an account with this same email to open the application.');
         return;
       }
 
@@ -522,7 +536,7 @@ function LoginPageContent() {
                 <AlertDescription className="text-sm text-blue-800">
                   Sign in to continue, or{' '}
                   <Link
-                    href={`/signup${redirectPathRaw ? `?redirect=${encodeURIComponent(redirectPathRaw)}${email.trim() ? `&email=${encodeURIComponent(email.trim())}` : ''}` : ''}`}
+                    href={signupHref}
                     className="font-medium underline"
                   >
                     create an account
@@ -575,7 +589,20 @@ function LoginPageContent() {
               {error && 
                 <Alert variant="destructive">
                     <AlertTitle>Login Failed</AlertTitle>
-                    <AlertDescription>{error}</AlertDescription>
+                    <AlertDescription className="space-y-2">
+                      <div>{error}</div>
+                      {error.startsWith('No account found') ? (
+                        <div>
+                          <Link
+                            href={signupHref}
+                            className="font-medium underline"
+                          >
+                            Create an account
+                          </Link>
+                          {' '}with this email, then return here after the account exists.
+                        </div>
+                      ) : null}
+                    </AlertDescription>
                 </Alert>
               }
               <AccessibleButton 
@@ -601,7 +628,7 @@ function LoginPageContent() {
              <div className="mt-4 p-3 rounded-lg bg-slate-50 border text-center text-sm">
               New to Connect CalAIM?{' '}
               <Link
-                href={`/signup${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''}`}
+                href={signupHref}
                 className="font-semibold text-primary hover:underline"
               >
                 Create an account
