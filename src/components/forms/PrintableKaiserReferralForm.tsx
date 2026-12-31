@@ -631,7 +631,12 @@ export function PrintableKaiserReferralForm({
   const [isSendingToKaiser, setIsSendingToKaiser] = React.useState(false);
   const [isStep3Confirmed, setIsStep3Confirmed] = React.useState(false);
   const [emailPreviewOpen, setEmailPreviewOpen] = React.useState(false);
-  const [duplicateSubmissionMessage, setDuplicateSubmissionMessage] = React.useState('');
+  const alreadySubmittedAtIso = String(initialStep5AcknowledgedAtIso || '').trim();
+  const [duplicateSubmissionMessage, setDuplicateSubmissionMessage] = React.useState(() =>
+    alreadySubmittedAtIso
+      ? `This referral was already submitted${alreadySubmittedAtIso ? ` on ${alreadySubmittedAtIso}` : ''}. Enable override to send again.`
+      : ''
+  );
   const [overrideResubmit, setOverrideResubmit] = React.useState(false);
   const [overrideReason, setOverrideReason] = React.useState('');
   const [isPdfConfirmedForSend, setIsPdfConfirmedForSend] = React.useState(false);
@@ -1303,6 +1308,19 @@ export function PrintableKaiserReferralForm({
       await appAlert('A valid logged-in staff email is required so you are copied on the Kaiser send.');
       return;
     }
+    if ((alreadySubmittedAtIso || duplicateSubmissionMessage) && !overrideResubmit) {
+      setDuplicateSubmissionMessage(
+        alreadySubmittedAtIso
+          ? `This referral was already submitted on ${alreadySubmittedAtIso}. Enable override to send again.`
+          : duplicateSubmissionMessage || 'This referral has already been submitted. Enable override to resend.'
+      );
+      await appAlert('This Kaiser referral has already been submitted. Enable override to resend.');
+      return;
+    }
+    if (overrideResubmit && !overrideReason.trim()) {
+      await appAlert('Override reason is required when resubmitting.');
+      return;
+    }
     const canProceed = await ensureDraftSavedBeforeAction('sending to Kaiser Intake');
     if (!canProceed) return;
     setIsSendingToKaiser(true);
@@ -1584,6 +1602,7 @@ export function PrintableKaiserReferralForm({
                 !submitterEmail ||
                 !submitterEmail.includes('@') ||
                 (overrideResubmit && !overrideReason.trim()) ||
+                (Boolean(alreadySubmittedAtIso || duplicateSubmissionMessage) && !overrideResubmit) ||
                 Boolean(regionAddressValidationError) ||
                 (Boolean(applicationId) && noticeContactsStatus === 'loading')
               }
@@ -1801,6 +1820,35 @@ export function PrintableKaiserReferralForm({
             <div className="font-medium">Step 4: Go to Send to Kaiser Pre-Email Template</div>
             {requiresKaiserReferralSendFlow ? (
               <>
+                {alreadySubmittedAtIso || duplicateSubmissionMessage ? (
+                  <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                    This referral was already submitted
+                    {alreadySubmittedAtIso ? ` on ${alreadySubmittedAtIso}` : ''}. Another send needs override and a reason.
+                    <div className="mt-2">
+                      <Button
+                        type="button"
+                        variant={overrideResubmit ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setOverrideResubmit((prev) => !prev)}
+                        disabled={isSendingToKaiser}
+                      >
+                        {overrideResubmit ? 'Override enabled' : 'Enable override resend'}
+                      </Button>
+                    </div>
+                    {overrideResubmit ? (
+                      <div className="mt-2">
+                        <div className="text-xs text-muted-foreground">Override reason (required)</div>
+                        <Textarea
+                          value={overrideReason}
+                          onChange={(e) => setOverrideReason(e.target.value)}
+                          rows={2}
+                          disabled={isSendingToKaiser}
+                          placeholder="Reason for resubmitting this referral"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="mt-1 text-xs">This activates only after all prior steps are complete.</div>
                 <div className="mt-2">
                   <Button
@@ -1917,6 +1965,7 @@ export function PrintableKaiserReferralForm({
                           !submitterEmail ||
                           !submitterEmail.includes('@') ||
                           (overrideResubmit && !overrideReason.trim()) ||
+                          (Boolean(alreadySubmittedAtIso || duplicateSubmissionMessage) && !overrideResubmit) ||
                           (Boolean(applicationId) && noticeContactsStatus === 'loading')
                         }
                       >

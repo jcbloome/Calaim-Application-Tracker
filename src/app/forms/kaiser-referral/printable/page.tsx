@@ -719,6 +719,11 @@ function KaiserReferralPrintableContent() {
             After the initial referral form is generated and sent, you will return to this member application to Push to Caspio.
           </div>
         ) : null}
+        {formPrefill.kaiserReferralSubmittedAtIso ? (
+          <div className="mt-1 text-xs text-amber-800">
+            This referral was already submitted. Another send needs override and a reason.
+          </div>
+        ) : null}
         <div className="mt-1 text-xs text-emerald-700">
           Staff reminder: Section 2.2 <span className="font-semibold">Where member is currently living</span> is required before sending.
           {hasRequiredLocation ? ' (Completed)' : ' (Please complete)'}

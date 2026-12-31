@@ -72,6 +72,33 @@ export function getKaiserReferralGeneratorGate(
   };
 }
 
+const present = (value: unknown) => {
+  if (value == null || value === false) return false;
+  if (typeof value === 'string') return Boolean(value.trim());
+  return Boolean(value);
+};
+
+/** True when this application already sent the initial Kaiser referral. */
+export function kaiserReferralAlreadySubmitted(input: {
+  submitted?: unknown;
+  submittedAt?: unknown;
+  submittedAtIso?: unknown;
+  providerMessageId?: unknown;
+  step5Acknowledged?: unknown;
+  step5AcknowledgedAt?: unknown;
+  step5AcknowledgedAtIso?: unknown;
+}): boolean {
+  return Boolean(
+    input.submitted ||
+      present(input.submittedAt) ||
+      present(input.submittedAtIso) ||
+      present(input.providerMessageId) ||
+      input.step5Acknowledged ||
+      present(input.step5AcknowledgedAt) ||
+      present(input.step5AcknowledgedAtIso)
+  );
+}
+
 export function kaiserReferralGeneratorBlockedReason(
   missing: string[],
   authorizationAlreadyReceived = false

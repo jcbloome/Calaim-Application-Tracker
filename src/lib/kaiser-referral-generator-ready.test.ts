@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import {
   getKaiserReferralGeneratorGate,
+  kaiserReferralAlreadySubmitted,
   kaiserReferralGeneratorBlockedReason,
 } from './kaiser-referral-generator-ready';
 
@@ -68,5 +69,12 @@ const stillNeeded = getKaiserReferralGeneratorGate({
 });
 assert.equal(stillNeeded.ready, true);
 assert.equal(stillNeeded.authorizationAlreadyReceived, false);
+
+assert.equal(kaiserReferralAlreadySubmitted({}), false);
+assert.equal(
+  kaiserReferralAlreadySubmitted({ submittedAtIso: '2026-12-31T19:56:03.833Z' }),
+  true
+);
+assert.equal(kaiserReferralAlreadySubmitted({ step5Acknowledged: true }), true);
 
 console.log('kaiser-referral-generator-ready tests passed');

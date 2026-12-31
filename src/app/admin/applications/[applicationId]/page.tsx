@@ -286,6 +286,7 @@ function ApplicationDetailPageContent() {
 
   
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [kaiserReferralResendOverride, setKaiserReferralResendOverride] = useState(false);
   const [uploading, setUploading] = useState<Record<string, boolean>>({});
   const [snfResidencyDaysInput, setSnfResidencyDaysInput] = useState('');
   const [isSavingSnfResidency, setIsSavingSnfResidency] = useState(false);
@@ -9608,16 +9609,45 @@ function ApplicationDetailPageContent() {
         kaiserReferralSubmittedAtIso: String(kaiserReferralSubmission?.submittedAtIso || '').trim(),
       });
 
+      const referralAlreadySent = Boolean(kaiserReferralSubmitted || kaiserStep5Acknowledged);
+      const generateLockedUntilOverride = referralAlreadySent && !kaiserReferralResendOverride;
+
       return (
         <div className="space-y-2">
-          <Button asChild className="w-full">
-            <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`}>
+          {generateLockedUntilOverride ? (
+            <Button className="w-full" disabled>
               Generate + View PDF
-            </Link>
-          </Button>
-          <div className="text-xs text-muted-foreground">
-            Uses current application data to pre-populate member and referral fields. Send this before Push to Caspio so the Kaiser T2038 requested date can be included.
-          </div>
+            </Button>
+          ) : (
+            <Button asChild className="w-full">
+              <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`}>
+                Generate + View PDF
+              </Link>
+            </Button>
+          )}
+          {referralAlreadySent ? (
+            <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 space-y-2">
+              <div>Referral form already generated and sent. Another send needs override.</div>
+              <Button
+                type="button"
+                size="sm"
+                variant={kaiserReferralResendOverride ? 'default' : 'outline'}
+                onClick={() => setKaiserReferralResendOverride((prev) => !prev)}
+              >
+                {kaiserReferralResendOverride ? 'Override enabled' : 'Enable override'}
+              </Button>
+            </div>
+          ) : (
+            <div className="text-xs text-muted-foreground">
+              Uses current application data to pre-populate member and referral fields. Send this before Push to Caspio so the Kaiser T2038 requested date can be included.
+            </div>
+          )}
+          <Link
+            href="/admin/email-logs/kaiser-referrals"
+            className="inline-flex text-xs font-medium text-sky-700 underline underline-offset-2"
+          >
+            Kaiser Referral Logs
+          </Link>
         </div>
       );
     }
@@ -11004,6 +11034,8 @@ function ApplicationDetailPageContent() {
               kaiserStep5Required={kaiserStep5Required}
               kaiserStep5Acknowledged={kaiserStep5Acknowledged}
               kaiserStep5AcknowledgedAtLabel={kaiserStep5AcknowledgedAtLabel}
+              resendOverrideEnabled={kaiserReferralResendOverride}
+              onResendOverrideEnabledChange={setKaiserReferralResendOverride}
             />
             <div className="order-[9]">
             <Button

@@ -18,6 +18,7 @@ import { type Application } from '@/lib/definitions';
 import { type User } from 'firebase/auth';
 import {
   getKaiserReferralGeneratorGate,
+  kaiserReferralAlreadySubmitted,
   kaiserReferralGeneratorBlockedReason,
 } from '@/lib/kaiser-referral-generator-ready';
 
@@ -39,6 +40,8 @@ export interface KaiserReferralQuickActionProps {
   kaiserStep5Required: boolean;
   kaiserStep5Acknowledged: boolean;
   kaiserStep5AcknowledgedAtLabel: string;
+  resendOverrideEnabled: boolean;
+  onResendOverrideEnabledChange: (enabled: boolean) => void;
 }
 
 export function KaiserReferralQuickAction({
@@ -59,6 +62,8 @@ export function KaiserReferralQuickAction({
   kaiserStep5Required,
   kaiserStep5Acknowledged,
   kaiserStep5AcknowledgedAtLabel,
+  resendOverrideEnabled,
+  onResendOverrideEnabledChange,
 }: KaiserReferralQuickActionProps) {
   const referralGate = getKaiserReferralGeneratorGate({
     assignedStaffName,
@@ -71,6 +76,14 @@ export function KaiserReferralQuickAction({
     referralGate.authorizationAlreadyReceived
   );
   const referralGenerated = Boolean(String(kaiserReferralFormGeneratedAtLabel || '').trim()) || kaiserStep5Acknowledged;
+  const referralAlreadySent = kaiserReferralAlreadySubmitted({
+    submitted: kaiserReferralSubmission?.submitted,
+    submittedAt: kaiserReferralSubmission?.submittedAt,
+    submittedAtIso: kaiserReferralSubmission?.submittedAtIso,
+    providerMessageId: kaiserReferralSubmission?.providerMessageId,
+    step5Acknowledged: kaiserStep5Acknowledged,
+  });
+  const generateLockedUntilOverride = referralAlreadySent && !resendOverrideEnabled;
   if (!isKaiserPlan) return null;
   // Step 5 sits before Push to Caspio so the T2038 requested date can be pushed after the send.
   // Staff may stay Unassigned. Once authorization is already received, the button stays greyed.
@@ -128,13 +141,17 @@ export function KaiserReferralQuickAction({
         });
         return (
           <div className="order-[4] space-y-2">
-            {!referralGate.ready ? (
+            {!referralGate.ready || generateLockedUntilOverride ? (
               <Button
                 type="button"
                 variant="outline"
                 className="qa-trigger border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-100"
                 disabled
-                title={referralBlockedReason}
+                title={
+                  generateLockedUntilOverride
+                    ? 'Referral form already generated and sent. Enable override to send again.'
+                    : referralBlockedReason
+                }
               >
                 <QaFrontCheck done={referralGenerated} />
                 <FileText className="h-4 w-4 shrink-0" />
@@ -162,6 +179,30 @@ export function KaiserReferralQuickAction({
                 </Link>
               </Button>
             )}
+            {referralAlreadySent ? (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 space-y-2">
+                <div>
+                  Referral form already generated
+                  {kaiserReferralFormGeneratedAtLabel ? ` at ${kaiserReferralFormGeneratedAtLabel}` : ''}
+                  {kaiserStep5AcknowledgedAtLabel ? ` and sent ${kaiserStep5AcknowledgedAtLabel}` : ''}.
+                  Another send needs override.
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={resendOverrideEnabled ? 'default' : 'outline'}
+                  onClick={() => onResendOverrideEnabledChange(!resendOverrideEnabled)}
+                >
+                  {resendOverrideEnabled ? 'Override enabled' : 'Enable override'}
+                </Button>
+              </div>
+            ) : null}
+            <Link
+              href="/admin/email-logs/kaiser-referrals"
+              className="inline-flex text-xs font-medium text-sky-700 underline underline-offset-2"
+            >
+              Kaiser Referral Logs
+            </Link>
             {!referralGate.ready ? (
               <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
                 {referralBlockedReason}
@@ -187,7 +228,7 @@ export function KaiserReferralQuickAction({
                 {kaiserStep5Acknowledged ? (
                   <>
                     Referral send acknowledged {kaiserStep5AcknowledgedAtLabel ? `at ${kaiserStep5AcknowledgedAtLabel}` : ''}.<br />
-                    Resend is available when override is enabled in the pre-email dialog.
+                    Resend is available when override is enabled.
                   </>
                 ) : (
                   'Referral send pending: acknowledgment timestamp will appear after successful send.'
