@@ -10,6 +10,7 @@ import { appAlert } from '@/components/AppDialogHost';
 import { caregiverFromBestContact } from '@/lib/kaiser-referral-caregiver';
 import { isUsableKaiserReferralAddress } from '@/lib/kaiser-referral-addresses';
 import { downloadAuthedFile, fetchAuthedFile } from '@/lib/authed-file';
+import { kaiserReferralMemberApplicationHref } from '@/lib/kaiser-referral-return';
 
 const KAISER_NORTH_INTAKE_EMAIL = 'regmcdurns-kpnc@kp.org';
 const KAISER_SOUTH_INTAKE_EMAIL = 'RegCareCoordCaseMgmt@kp.org';
@@ -115,7 +116,18 @@ function KaiserReferralPrintableContent() {
     [searchParams]
   );
 
+  const applicationReturnHref = useMemo(
+    () =>
+      kaiserReferralMemberApplicationHref({
+        applicationId: formPrefill.applicationId,
+        userId: formPrefill.userId,
+        returnTo: formPrefill.returnTo,
+      }),
+    [formPrefill.applicationId, formPrefill.returnTo, formPrefill.userId]
+  );
+
   const backHref = useMemo(() => {
+    if (applicationReturnHref) return applicationReturnHref;
     if (formPrefill.returnTo) {
       return formPrefill.returnTo;
     }
@@ -123,16 +135,17 @@ function KaiserReferralPrintableContent() {
       return `/pathway?applicationId=${encodeURIComponent(formPrefill.applicationId)}`;
     }
     return '/admin/kaiser-referral-generator';
-  }, [formPrefill.applicationId, formPrefill.returnTo]);
+  }, [applicationReturnHref, formPrefill.applicationId, formPrefill.returnTo]);
 
   const backLabel = useMemo(() => {
+    if (applicationReturnHref) return 'Back to Application';
     const target = String(formPrefill.returnTo || '').toLowerCase();
     if (target.includes('/admin/kaiser-referral-generator')) return 'Back to Standalone Generator';
     if (target.includes('/admin/daily-tasks')) return 'Back to Daily Task Tracker';
     if (target.includes('/admin/applications')) return 'Back to Application';
     if (formPrefill.applicationId) return 'Back to Application Pathway';
     return 'Back to Standalone Generator';
-  }, [formPrefill.applicationId, formPrefill.returnTo]);
+  }, [applicationReturnHref, formPrefill.applicationId, formPrefill.returnTo]);
 
   const printableProps = useMemo(() => {
     return {
@@ -164,6 +177,7 @@ function KaiserReferralPrintableContent() {
       taskId: formPrefill.taskId,
       memberClientId: formPrefill.memberClientId,
       referralContext: formPrefill.referralContext,
+      returnTo: formPrefill.returnTo,
     };
   }, [formPrefill]);
   const [caregiverOverrides, setCaregiverOverrides] = useState<{ caregiverName: string; caregiverContact: string }>(
@@ -699,6 +713,10 @@ function KaiserReferralPrintableContent() {
         {!requiresKaiserReferralSendFlow ? (
           <div className="mt-1 text-xs text-slate-700">
             Authorization already received at intake. Referral send steps (Step 3-5) are not required.
+          </div>
+        ) : applicationReturnHref ? (
+          <div className="mt-1 text-xs text-slate-700">
+            After the initial referral form is generated and sent, you will return to this member application to Push to Caspio.
           </div>
         ) : null}
         <div className="mt-1 text-xs text-emerald-700">

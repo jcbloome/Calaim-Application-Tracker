@@ -25,6 +25,7 @@ import {
 } from '@/lib/kaiser-region';
 import { firebaseAuthHeaders } from '@/lib/admin-fetch';
 import { looksLikeNoticeEmail } from '@/lib/kaiser-referral-family-notice';
+import { kaiserReferralMemberApplicationHref } from '@/lib/kaiser-referral-return';
 
 type ReferralPrefill = {
   memberName?: string;
@@ -62,6 +63,7 @@ interface PrintableKaiserReferralFormProps extends ReferralPrefill {
   taskId?: string;
   memberClientId?: string;
   referralContext?: string;
+  returnTo?: string;
   showPrintButton?: boolean;
   hasReviewedPdfPreview?: boolean;
   onOpenPdfPreview?: () => Promise<void> | void;
@@ -477,6 +479,7 @@ export function PrintableKaiserReferralForm({
   taskId,
   memberClientId,
   referralContext,
+  returnTo,
   showPrintButton = true,
   hasReviewedPdfPreview = true,
   onOpenPdfPreview,
@@ -1338,7 +1341,9 @@ export function PrintableKaiserReferralForm({
         alft22Choice: lineValue(currentLivingLocation),
         section1AlfUsage: lineValue(requiredSection1AlfUsage),
         kaiserAuthAlreadyReceived: requiresKaiserReferralSendFlow ? '0' : '1',
-        returnTo: '/admin/email-logs/kaiser-referrals',
+        returnTo:
+          kaiserReferralMemberApplicationHref({ applicationId, userId, returnTo }) ||
+          '/admin/email-logs/kaiser-referrals',
       };
       const pdfBlob = await buildAttachmentBlob();
       const pdfBase64 = await blobToBase64(pdfBlob);
@@ -1404,6 +1409,14 @@ export function PrintableKaiserReferralForm({
             ? ` ${familyNotice.skippedReason}`
             : '';
       await appAlert(`Sent to ${toRecipients.join(' and ')} successfully.${familyNoticeLine}`);
+      const memberApplicationHref = kaiserReferralMemberApplicationHref({
+        applicationId,
+        userId,
+        returnTo,
+      });
+      if (requiresKaiserReferralSendFlow && memberApplicationHref && typeof window !== 'undefined') {
+        window.location.assign(memberApplicationHref);
+      }
     } catch (error: any) {
       await appAlert(`Send failed: ${String(error?.message || error)}`);
     } finally {

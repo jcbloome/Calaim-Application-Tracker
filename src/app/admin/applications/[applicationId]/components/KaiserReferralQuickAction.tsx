@@ -152,8 +152,6 @@ export function KaiserReferralQuickAction({
               >
                 <Link
                   href={`/forms/kaiser-referral/printable?${qaReferralQuery.toString()}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   onClick={() => {
                     void logKaiserReferralFormGenerated();
                   }}

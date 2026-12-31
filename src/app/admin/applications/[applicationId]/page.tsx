@@ -9611,7 +9611,7 @@ function ApplicationDetailPageContent() {
       return (
         <div className="space-y-2">
           <Button asChild className="w-full">
-            <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`} target="_blank" rel="noopener noreferrer">
+            <Link href={`/forms/kaiser-referral/printable?${referralQuery.toString()}`}>
               Generate + View PDF
             </Link>
           </Button>
@@ -10844,6 +10844,9 @@ function ApplicationDetailPageContent() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-2 [&_.qa-trigger]:h-auto [&_.qa-trigger]:w-full [&_.qa-trigger]:min-w-0 [&_.qa-trigger]:justify-start [&_.qa-trigger]:gap-2 [&_.qa-trigger]:py-2 [&_.qa-trigger]:text-left [&_.qa-trigger]:whitespace-normal [&_.qa-trigger]:break-words [&_.qa-trigger_svg]:shrink-0 [&_.qa-trigger_.qa-label]:min-w-0 [&_.qa-trigger_.qa-label]:whitespace-normal [&_.qa-trigger_.qa-label]:break-words">
+            <div className="order-0">
+              <MemberFilesTriggerButton label="See Files" className="qa-trigger" onOpen={openMemberFilesDialog} />
+            </div>
             <div className="order-[90]">
             <Dialog>
               <DialogTrigger asChild>
@@ -10871,7 +10874,6 @@ function ApplicationDetailPageContent() {
               isLoadingMemberPortalLoginLog={isLoadingMemberPortalLoginLog}
             />
             <MemberDocumentsQuickActions
-              onOpenMemberFiles={openMemberFilesDialog}
               isKaiserAuthReceivedIntake={isKaiserAuthReceivedIntake}
               application={application}
               effectiveCaspioCalAIMStatus={effectiveCaspioCalAIMStatus}
