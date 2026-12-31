@@ -32,7 +32,9 @@ Conventions: PowerShell needs `-LiteralPath` for `[applicationId]` paths; pushes
 
 ## Changes 2026-12-30
 
-- **Recorded the family login missing-account handoff hash commit in the handoff.** The hash record for `4dddb5c3` is in `62ef1d6b`. Files: `handoff.md`.
+- **Recorded the family login missing-account hash-record commit in the handoff.** The hash record for `62ef1d6b` is in `3bab0915`. Files: `handoff.md`.
+
+- **Recorded the family login missing-account handoff hash commit in the handoff.** The hash record for `4dddb5c3` is in `62ef1d6b`. Files: `handoff.md`. Commit: `3bab0915`.
 
 - **Recorded the family login missing-account commit hash.** That work is in `4dddb5c3`. Files: `handoff.md`. Commit: `62ef1d6b`.
 
